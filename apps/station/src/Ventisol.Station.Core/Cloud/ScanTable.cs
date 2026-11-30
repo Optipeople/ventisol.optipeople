@@ -136,6 +136,33 @@ public sealed class ScanTable(OptiCloudClient client, Action<string>? log = null
         return (await ReadSinceAsync(e.At - TimeSpan.FromMinutes(1), ct)).Any(s => s.ScanId == e.ScanId);
     }
 
+    // At most this many pages of an order's rows (ReadOrderAsync): a keyword the server does not
+    // hear gives every row, and the order's rows are then only those on these pages.
+    public const int MaxOrderPages = 10;
+
+    // The rows of one order, however old (docs/plan-packing-checklist.md §5, Reading an order's
+    // history): an order is often assembled days before it is packed, beyond the window read. Keyword
+    // search for the order number, the rows kept whose barcode is of that order (the keyword may match
+    // other columns, or other orders that hold the digits). Its matching is not documented: when it
+    // finds none of the order, the window since fallbackSince is read and filtered instead (the caller
+    // adds what this PC holds). Oldest first, each once.
+    public async Task<IReadOnlyList<ScanEvent>> ReadOrderAsync(int order, DateTimeOffset fallbackSince, CancellationToken ct = default)
+    {
+        var table = await TableAsync(ct);
+        var found = new Dictionary<Guid, ScanEvent>();
+        var keyword = order.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        for (var page = 1; page <= MaxOrderPages; page++)
+        {
+            var result = await client.GetRowsPagedAsync(table, page, PageSize, "ScanTime", ascending: false, keyword: keyword, ct: ct);
+            foreach (var row in result.Rows)
+                if (ScanEvent.TryFromValues(row.Values, out var e) && e.Barcode.Order == order) found.TryAdd(e.ScanId, e);
+            if (result.Rows.Count == 0 || (result.TotalPages is { } total ? page >= total : result.Rows.Count < PageSize)) break;
+        }
+        if (found.Count == 0)
+            return [.. (await ReadSinceAsync(fallbackSince, ct)).Where(e => e.Barcode.Order == order)];
+        return [.. found.Values.OrderBy(e => e.At).ThenBy(e => e.Direction)];
+    }
+
     static bool IsScan(CloudRow r, Guid id) => r.Values.TryGetValue("ScanId", out var v) && Guid.TryParse(v, out var g) && g == id;
 
     // The scans at or after since, oldest first, each once. There is no date filter, so pages are

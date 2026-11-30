@@ -304,6 +304,62 @@ public class ScanTableTests
     }
 }
 
+// ReadOrderAsync: an order's rows however old (docs/plan-packing-checklist.md §5).
+public class ScanTableOrderTests
+{
+    static readonly DateTimeOffset T0 = new(2026, 11, 25, 8, 0, 0, TimeSpan.Zero);
+
+    static async Task<(FakeOptiCloud Api, OptiCloudClient Client, ScanTable Table)> Ready(FakeOptiCloud.Search search)
+    {
+        var api = new FakeOptiCloud { Keyword = search };
+        var client = api.Client();
+        var table = new ScanTable(client);
+        await table.EnsureAsync(FakeOptiCloud.Account);
+        return (api, client, table);
+    }
+
+    [Fact(Timeout = 10000)]
+    public async Task The_keyword_finds_the_order_days_back_and_only_that_order()
+    {
+        var (api, client, table) = await Ready(FakeOptiCloud.Search.Works);
+        using var _ = client;
+        var old = In("058830010101", 1, T0.AddDays(-6));
+        var checkout = Scan("058830010101", 7, ScanDirection.Out, T0, 0) with { Event = ScanEventKind.CheckedOut };
+        api.AddRow(old);
+        api.AddRow(checkout);
+        api.AddRow(In("058831010101", 1, T0));
+        api.AddRow(In("005883010101", 2, T0));
+
+        Assert.Equal([old, checkout], await table.ReadOrderAsync(58830, T0.AddHours(-36)));
+        Assert.Equal(["005883010101"], (await table.ReadOrderAsync(5883, T0.AddHours(-36))).Select(e => e.Barcode.Raw));
+    }
+
+    [Fact(Timeout = 10000)]
+    public async Task A_keyword_that_is_not_heard_still_gives_only_the_order()
+    {
+        var (api, client, table) = await Ready(FakeOptiCloud.Search.Ignored);
+        using var _ = client;
+        var old = In("058830010101", 1, T0.AddDays(-6));
+        api.AddRow(old);
+        api.AddRow(In("058831010101", 1, T0));
+
+        Assert.Equal([old], await table.ReadOrderAsync(58830, T0.AddHours(-36)));
+    }
+
+    [Fact(Timeout = 10000)]
+    public async Task A_keyword_that_finds_nothing_falls_back_to_the_window()
+    {
+        var (api, client, table) = await Ready(FakeOptiCloud.Search.FindsNothing);
+        using var _ = client;
+        var recent = In("058830010102", 1, T0.AddHours(-2));
+        api.AddRow(In("058830010101", 1, T0.AddDays(-6)));
+        api.AddRow(recent);
+        api.AddRow(In("058831010101", 1, T0));
+
+        Assert.Equal([recent], await table.ReadOrderAsync(58830, T0.AddHours(-36)));
+    }
+}
+
 public class ScanTableRecoveryTests
 {
     static readonly DateTimeOffset T0 = new(2026, 10, 21, 6, 0, 0, TimeSpan.Zero);
