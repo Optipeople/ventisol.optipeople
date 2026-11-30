@@ -1233,4 +1233,125 @@ public sealed class MachineOrdersTests : IDisposable
         state.Scan(Code(B), T0.AddMinutes(5));
         Assert.Equal("", MachineOrders.DesiredFrom(setups, [state])[M1].Number);
     }
+
+    // ----- Session (docs/plan-scan-commands.md §7.7, §10 step 8): no code change, the rule holds.
+    // A machine's order is the element in progress scanned in last, else none.
+
+    static readonly StationConfig SessionStation = StationConfig.Defaults[0] with { MaxActive = 4, WorkMode = StationWorkMode.Session };
+    static readonly StationSetup[] SessionSetups = [new StationSetup(1, "Station 10", StationKind.Assembly, M1, MaxActive: 4, WorkMode: StationWorkMode.Session)];
+
+    static StationOutcome Card(StationState state, string raw, DateTimeOffset at) =>
+        StationWorkflow.For(state).Handle(ScanCodes.Classify(raw, null, state.Active.Select(a => a.Barcode).Concat(state.Paused.Select(p => p.Barcode))), at);
+
+    [Fact]
+    public async Task Pause_clears_the_machine_after_the_settle_start_sets_the_latest_again_and_hold_clears()
+    {
+        var state = new StationState(SessionStation);
+        var orders = new MachineOrders();
+        var api = new FakeApi();
+        var worker = Worker(orders, api);
+        async Task After(string raw)
+        {
+            Card(state, raw, _now);
+            orders.Want(MachineOrders.DesiredFrom(SessionSetups, [state]), _now);
+            _now += Settle;
+            await Drain(worker);
+        }
+
+        await After("VS-START");
+        Assert.Empty(api.Sets);
+        await After(A);
+        await After(B);
+        Assert.Equal([(M1, A), (M1, B)], api.Sets);
+
+        // PAUSE: nothing in progress, so OptiPeople's order time leaves the break out.
+        await After("VS-PAUSE");
+        Assert.Equal((M1, ""), api.Sets[^1]);
+
+        // START: the element scanned in last runs again (a new run), not the one resumed first.
+        await After("VS-START");
+        Assert.Equal((M1, B), api.Sets[^1]);
+
+        await After("VS-HOLD");
+        Assert.Equal([(M1, A), (M1, B), (M1, ""), (M1, B), (M1, "")], api.Sets);
+    }
+
+    [Fact]
+    public async Task A_pause_and_start_within_the_settle_send_nothing()
+    {
+        var state = new StationState(SessionStation);
+        var orders = new MachineOrders();
+        var api = new FakeApi();
+        var worker = Worker(orders, api);
+        Card(state, A, _now);
+        orders.Want(MachineOrders.DesiredFrom(SessionSetups, [state]), _now);
+        _now += Settle;
+        await Drain(worker);
+
+        // A nervous PAUSE taken back with START a second later.
+        Card(state, "VS-PAUSE", _now);
+        orders.Want(MachineOrders.DesiredFrom(SessionSetups, [state]), _now);
+        _now += TimeSpan.FromSeconds(1);
+        Card(state, "VS-START", _now);
+        orders.Want(MachineOrders.DesiredFrom(SessionSetups, [state]), _now);
+        _now += Settle;
+        await Drain(worker);
+
+        Assert.Equal([(M1, A)], api.Sets);
+    }
+
+    [Fact]
+    public async Task A_restart_while_paused_sets_nothing()
+    {
+        var rows = new[]
+        {
+            In(A, 1, T0), In(B, 1, T0.AddMinutes(1)),
+            Scan(A, 1, ScanDirection.Out, T0.AddMinutes(30), 1800) with { Event = ScanEventKind.Pause },
+            Scan(B, 1, ScanDirection.Out, T0.AddMinutes(30), 1740) with { Event = ScanEventKind.Pause },
+        };
+        var replay = ScanReplay.Replay(rows, [SessionStation]);
+        var state = new StationState(SessionStation);
+        state.Restore(replay.InProgress.GetValueOrDefault(1) ?? [], replay.Paused[1]);
+        Assert.Equal(SessionState.Paused, state.Session);
+
+        // The machine was cleared after the PAUSE, before the restart.
+        var api = new FakeApi();
+        api.Current[M1] = "";
+        var orders = new MachineOrders();
+        var worker = Worker(orders, api);
+        orders.Want(MachineOrders.DesiredFrom(SessionSetups, [state]), _now);
+        _now += Settle;
+        await Drain(worker);
+
+        Assert.Equal("", MachineOrders.DesiredFrom(SessionSetups, [state])[M1].Number);
+        Assert.Empty(api.Sets);
+        Assert.Equal(1, api.Reads);
+    }
+
+    [Fact]
+    public void The_resume_order_survives_a_restart()
+    {
+        // START after a pause: A resumed first, B 1 ms later, as they were first scanned in.
+        var state = new StationState(SessionStation);
+        Card(state, A, T0);
+        Card(state, B, T0.AddMinutes(1));
+        Card(state, "VS-PAUSE", T0.AddMinutes(30));
+        var resumed = Card(state, "VS-START", T0.AddMinutes(45));
+        var before = MachineOrders.DesiredFrom(SessionSetups, [state])[M1].Number;
+        Assert.Equal(B, before);
+
+        // The rows as OptiCloud has them, in any order: the restart gives the same element.
+        var rows = new[]
+        {
+            In(A, 1, T0), In(B, 1, T0.AddMinutes(1)),
+            Scan(A, 1, ScanDirection.Out, T0.AddMinutes(30), 1800) with { Event = ScanEventKind.Pause },
+            Scan(B, 1, ScanDirection.Out, T0.AddMinutes(30), 1740) with { Event = ScanEventKind.Pause },
+        }.Concat(resumed.Records.Select(r => ScanEvent.From(r, M1)!)).Reverse().ToList();
+        var replay = ScanReplay.Replay(rows, [SessionStation]);
+        var restarted = new StationState(SessionStation);
+        restarted.Restore(replay.InProgress[1], replay.Paused.GetValueOrDefault(1));
+
+        Assert.Equal(B, MachineOrders.DesiredFrom(SessionSetups, [restarted])[M1].Number);
+        Assert.Equal(state.Active, restarted.Active);
+    }
 }
