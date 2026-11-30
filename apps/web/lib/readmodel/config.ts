@@ -119,8 +119,9 @@ export async function loadCalendar(db: Db): Promise<WorkCalendar> {
  * order, assembly and packing stations that are active).
  *
  *   - Per element type: config.normal_times.
- *   - Any type: the median finished pass at the station over the last
- *     TYPICAL_WINDOW_DAYS whole days before today, from core.station_intervals;
+ *   - Any type: the median finished piece (a visit: its passes summed) at
+ *     the station over the last TYPICAL_WINDOW_DAYS whole days before today,
+ *     from core.station_intervals;
  *     with no history, the median of the station's normal times.
  *   - Share of elements that pass the station: from the same history, else 1.
  *   - Wait before packing: the median shift time an element waited before
@@ -142,13 +143,47 @@ export async function loadTypical(db: Db, now: number): Promise<TypicalTimes | n
   const normal = await db.query<{ station_no: number; element_type_id: string; seconds: number }>(
     "select station_no, element_type_id, seconds from config.normal_times order by station_no, element_type_id"
   );
+  // A piece is a visit (docs/read-model.md §7): the passes of one element at
+  // one station that make one visit, summed, counted when its last pass ended
+  // in the window and it is not on pause now. As the day and period figures.
   const history = await db.query<{ station_no: number; median: number | null; elements: number }>(
-    `select station_no,
-            percentile_cont(0.5) within group (order by duration_seconds) filter (where not is_checkout) as median,
-            count(distinct barcode) as elements
-       from core.station_intervals
-      where status = 'done' and local_day >= $1::date and local_day < $2::date
-      group by station_no`,
+    `with passes as (
+       select station_no, count(distinct barcode) as elements
+         from core.station_intervals
+        where status = 'done' and local_day >= $1::date and local_day < $2::date
+        group by station_no
+     ),
+     keys as (
+       select distinct station_no, barcode, visit
+         from core.station_intervals
+        where status = 'done' and visit is not null and local_day >= $1::date and local_day < $2::date
+     ),
+     visits as (
+       select k.station_no,
+              sum(i.duration_seconds) as seconds,
+              bool_and(i.status = 'done') as all_done,
+              (array_agg(i.local_day order by i.start_at desc, i.end_at desc nulls first))[1] as last_day,
+              (array_agg(i.is_checkout order by i.start_at desc, i.end_at desc nulls first))[1] as is_checkout,
+              (array_agg(i.out_scan_id order by i.start_at desc, i.end_at desc nulls first))[1] as last_out
+         from keys k
+         join core.station_intervals i
+           on i.station_no = k.station_no and i.barcode = k.barcode and i.visit = k.visit
+          and i.status in ('done', 'open')
+        group by k.station_no, k.barcode, k.visit
+     ),
+     timed as (
+       select v.station_no, percentile_cont(0.5) within group (order by v.seconds) as median
+         from visits v
+        where v.all_done and not v.is_checkout
+          and v.last_day >= $1::date and v.last_day < $2::date
+          and not exists (
+            select 1 from core.station_intervals z
+             where z.status = 'paused' and z.station_no = v.station_no and z.out_scan_id = v.last_out
+          )
+        group by v.station_no
+     )
+     select p.station_no, t.median, p.elements
+       from passes p left join timed t on t.station_no = p.station_no`,
     [from, today]
   );
   const totals = await db.query<{ elements: number; wait: number | null }>(

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, testClaims, type TestDb } from "@/lib/db/testing";
 import type { Scan } from "@/lib/scans";
 import { at, pass, PACKING, scan } from "@/lib/test-helpers";
+import { loadTypical } from "@/lib/readmodel/config";
 import { DEFAULT_CALENDAR } from "./calendar";
 import { deriveOrder } from "./order";
 import { CORE_TABLES, insertSql, toSnake, type CoreTable } from "./rows";
@@ -244,6 +245,75 @@ describe("core migration", () => {
       db.withService((tx) => tx.query("update core.orders set packed_source = 'pallet' where order_no = $1", [order]))
     ).rejects.toThrow(/check/i);
     await db.withService((tx) => tx.query("delete from core.orders where order_no = $1", [order]));
+  });
+
+  it("a period counts pieces by visit, as the day does: the same count and time per piece", async () => {
+    const order = 58559;
+    const day = "2026-10-22";
+    const S50 = { station: "Station 50", stationNo: 5 };
+    const piece = (n: number): Partial<Scan> => ({ ...el(n), ...S50, orderNo: order, barcode: `05855905010${n}` });
+    const t = (hhmm: string) => at(hhmm, day);
+    const scans = [
+      // Session: work, PAUSE, START, done: one piece of 50 minutes.
+      scan("In", t("07:00"), piece(1)),
+      scan("Out", t("07:30"), { ...piece(1), event: "Pause", durationSec: 1800 }),
+      scan("In", t("08:00"), { ...piece(1), event: "Resume" }),
+      scan("Out", t("08:20"), { ...piece(1), durationSec: 1200 }),
+      // Old rows: out 10:00, back in 10:30 (a short break): one piece of 70 minutes.
+      ...pass(t("09:00"), t("10:00"), piece(2)),
+      ...pass(t("10:30"), t("10:40"), piece(2)),
+      ...pass(t("11:00"), t("11:20"), piece(3)),
+    ];
+    const now = at("12:00", "2026-10-23");
+    const sessionCtx = { ...ctx, now };
+    const derivedSession = deriveOrder(scans, null, sessionCtx) as DerivedOrder;
+    const dayFacts = deriveStationDay(5, day, derivedSession.intervals, sessionCtx) as StationDayFactsRow;
+    expect(dayFacts).toMatchObject({ countThrough: 3, elementsThrough: 3, timePerPieceSeconds: 50 * 60 });
+    await db.withService(async (tx) => {
+      const rows = [
+        ["orders", [derivedSession.order]],
+        ["elements", derivedSession.elements],
+        ["stationIntervals", derivedSession.intervals],
+        ["stationDayFacts", [dayFacts]],
+      ] as const;
+      for (const [table, list] of rows) {
+        for (const row of list) {
+          const { sql, values } = insertSql(table, row);
+          await tx.query(sql, values);
+        }
+      }
+      await tx.query("insert into config.stations (station_no, name, kind, sort_order) values (5, 'Station 50', 'assembly', 50)");
+    });
+    try {
+      for (const bucket of ["all", "day", "week"]) {
+        const [period] = await db.withUser(testClaims("ledelse"), (tx) =>
+          tx.query<Record<string, unknown>>(
+            `select count_through, elements_through, time_per_piece_seconds, time_per_piece_working_seconds,
+                    mean_piece_seconds, pass_seconds_total, by_element_type
+               from rpt.station_performance($1, $1, 5, $2)`,
+            [day, bucket]
+          )
+        );
+        expect(period).toEqual({
+          count_through: dayFacts.countThrough,
+          elements_through: dayFacts.elementsThrough,
+          time_per_piece_seconds: dayFacts.timePerPieceSeconds,
+          time_per_piece_working_seconds: dayFacts.timePerPieceWorkingSeconds,
+          mean_piece_seconds: dayFacts.meanPieceSeconds,
+          pass_seconds_total: dayFacts.passSecondsTotal,
+          by_element_type: [expect.objectContaining({ count: 3, medianSeconds: dayFacts.byElementType[0].medianSeconds })],
+        });
+      }
+      // The forecast's typical time at the station is a piece too.
+      const typical = await db.withService((tx) => loadTypical(tx, now));
+      expect(typical?.stations.find((s) => s.stationNo === 5)?.seconds).toBe(50 * 60);
+    } finally {
+      await db.withService(async (tx) => {
+        await tx.query("delete from config.stations where station_no = 5");
+        await tx.query("delete from core.station_day_facts where station_no = 5");
+        await tx.query("delete from core.orders where order_no = $1", [order]);
+      });
+    }
   });
 
   it("every role reads, a user of another account reads nothing", async () => {
