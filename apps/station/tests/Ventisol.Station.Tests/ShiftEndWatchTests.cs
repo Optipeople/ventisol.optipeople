@@ -137,6 +137,28 @@ public class ShiftEndWatchTests
         Assert.Equal(ShiftEndVerdict.Nothing, watch.Check(Restored(rows), null, [], Grace, Local(18), Dk).Verdict);
     }
 
+    // A forgotten PAUSE at a Session station (plan §2.4): the paused set is judged as if it ran, from its pause.
+    [Fact]
+    public void A_station_with_only_paused_elements_is_stopped_too_unless_the_pause_was_closed_elsewhere()
+    {
+        var inA = In(A, 1, Local(13, 20));
+        var pause = Scan(A, 1, ScanDirection.Out, Local(13, 30), 600) with { Event = ScanEventKind.Pause };
+        var watch = new ShiftEndWatch(cloudSetUp: true, started: Local(6));
+        watch.Loaded(new LoadedScans([inA, pause], Local(6), FromCloud: true));
+        var state = new StationState(Station);
+        state.Restore([], [new PausedElement(new ActiveElement(Code(A), Local(13, 20), inA.ScanId), Local(13, 30))]);
+
+        var check = watch.Check(state, Day, [], Grace, Local(15, 10), Dk);
+
+        Assert.Equal(ShiftEndVerdict.Write, check.Verdict);
+        Assert.Equal(E, check.Due!.StopAt);
+
+        // A Mark closed the pause on another PC: nothing is written here.
+        var mark = Scan(A, 1, ScanDirection.Mark, Local(14, 5)) with { Event = ScanEventKind.Hold };
+        watch.Loaded(new LoadedScans([inA, pause, mark], Local(6), FromCloud: true));
+        Assert.Equal(ShiftEndVerdict.EndedElsewhere, watch.Check(state, Day, [], Grace, Local(15, 10), Dk).Verdict);
+    }
+
     [Fact]
     public void Activity_noted_on_this_pc_and_rows_recorded_since_the_load_move_the_stop()
     {

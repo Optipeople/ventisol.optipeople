@@ -161,14 +161,16 @@ public sealed class ShiftEndWatch(bool cloudSetUp, DateTimeOffset started, Shift
     public ShiftEndCheck Check(StationState state, ShiftSchedule? schedule, IEnumerable<ScanEvent> recorded, TimeSpan grace,
         DateTimeOffset now, TimeZoneInfo zone)
     {
-        if (schedule is null || !state.IsBusy) return ShiftEndCheck.None;
+        if (schedule is null || !state.HasWork) return ShiftEndCheck.None;
         var station = state.Station.Number;
-        var since = state.Active.Min(a => a.Since);
+        // A paused element (Session) counts from its pause: it is closed with a Mark at the stop.
+        var since = state.Active.Select(a => a.Since).Concat(state.Paused.Select(p => p.At)).Min();
         if (ShiftEndRule.Evaluate(station, schedule, Activity(station, recorded), since, grace, now, zone) is not { } due)
             return ShiftEndCheck.None;
         if (due.DueAt > now) return new(ShiftEndVerdict.Counting, due);
         if (!Ready(now)) return new(ShiftEndVerdict.Waiting, due);
-        if (state.Active.Any(a => EndedElsewhere(_rows, station, a))) return new(ShiftEndVerdict.EndedElsewhere, due);
+        if (state.Active.Any(a => EndedElsewhere(_rows, station, a)) || state.Paused.Any(p => EndedElsewhere(_rows, station, p)))
+            return new(ShiftEndVerdict.EndedElsewhere, due);
         return new(ShiftEndVerdict.Write, due);
     }
 
@@ -177,4 +179,10 @@ public sealed class ShiftEndWatch(bool cloudSetUp, DateTimeOffset started, Shift
     public static bool EndedElsewhere(IEnumerable<ScanEvent> rows, int station, ActiveElement element) =>
         rows.Any(r => r.StationNo == station && r.Barcode.Raw == element.Barcode.Raw && r.ScanId != element.InScanId
             && (r.Direction == ScanDirection.Out && r.At >= element.Since || r.Direction == ScanDirection.In && r.At > element.Since));
+
+    // The same for an element on pause (Session): after its pause the rows hold a Mark of it at the
+    // station (the pause was closed), or an In of it anywhere (resumed, or picked up elsewhere).
+    public static bool EndedElsewhere(IEnumerable<ScanEvent> rows, int station, PausedElement paused) =>
+        rows.Any(r => r.Barcode.Raw == paused.Barcode.Raw && r.At > paused.At
+            && (r.Direction == ScanDirection.In || r.Direction == ScanDirection.Mark && r.StationNo == station));
 }

@@ -1,0 +1,490 @@
+using Ventisol.Station.Core;
+
+namespace Ventisol.Station.Tests;
+
+// The engines behind a scan (docs/plan-scan-commands.md §5, §7.3): Enkel as every station worked
+// before, Session with the Start, Pause and Hold cards.
+public class StationWorkflowTests
+{
+    static readonly DateTimeOffset T0 = new(2026, 10, 21, 8, 0, 0, TimeSpan.FromHours(2));
+    static Barcode Code(string raw) => Barcode.TryParse(raw, out var b) ? b : throw new ArgumentException(raw);
+    static ScanCode Scan(string raw, params Barcode[] inProgress) => ScanCodes.Classify(raw, null, inProgress);
+    static readonly ScanCode Start = ScanCodes.Classify("VS-START", null);
+    static readonly ScanCode Pause = ScanCodes.Classify("VS-PAUSE", null);
+    static readonly ScanCode Hold = ScanCodes.Classify("VS-HOLD", null);
+
+    const string A = "058556050103", B = "058557010101", C = "058558020101", D = "058556050101", E = "058556050102";
+
+    static (StationState State, IStationWorkflow Flow) Station(StationWorkMode mode, int max = 4)
+    {
+        var state = new StationState(StationConfig.Defaults[2] with { MaxActive = max, WorkMode = mode });
+        return (state, StationWorkflow.For(state));
+    }
+
+    // ----- Enkel: today's behaviour through the workflow (StationStateTests hold the rule itself)
+
+    [Fact]
+    public void Enkel_is_picked_for_enkel_and_for_pakning_until_it_is_built()
+    {
+        Assert.IsType<EnkelWorkflow>(Station(StationWorkMode.Enkel).Flow);
+        Assert.IsType<EnkelWorkflow>(Station(StationWorkMode.Pakning).Flow);
+        Assert.IsType<SessionWorkflow>(Station(StationWorkMode.Session).Flow);
+    }
+
+    [Fact]
+    public void Enkel_first_scan_starts_second_ends_with_one_row_each()
+    {
+        var (s, flow) = Station(StationWorkMode.Enkel, max: 1);
+
+        var start = flow.Handle(Scan(A), T0);
+        Assert.Equal(OutcomeKind.In, start.Kind);
+        var row = Assert.Single(start.Records);
+        Assert.Equal((ScanKind.In, A, T0, ScanEventKind.Scan), (row.Kind, row.Barcode.Raw, row.At, row.Event));
+
+        var end = flow.Handle(Scan(A), T0.AddMinutes(12));
+        Assert.Equal(OutcomeKind.Out, end.Kind);
+        Assert.Equal(TimeSpan.FromMinutes(12), end.Duration);
+        Assert.Equal((ScanKind.Out, TimeSpan.FromMinutes(12)), (end.Records[0].Kind, end.Records[0].Duration!.Value));
+        var done = Assert.Single(end.Done);
+        Assert.Equal(new WorkRecord(s.Station, Code(A), T0, T0.AddMinutes(12)), done);
+        Assert.Null(done.Passes);
+        Assert.False(s.IsBusy);
+    }
+
+    [Fact]
+    public void Enkel_switch_records_the_out_then_the_in_and_the_stopped_one_is_done()
+    {
+        var (s, flow) = Station(StationWorkMode.Enkel, max: 1);
+        flow.Handle(Scan(A), T0);
+
+        var r = flow.Handle(Scan(B), T0.AddMinutes(5));
+
+        Assert.Equal(OutcomeKind.Switched, r.Kind);
+        Assert.Equal((A, B), (r.Previous!.Raw, r.Element!.Raw));
+        Assert.Equal(TimeSpan.FromMinutes(5), r.Duration);
+        Assert.Equal([(ScanKind.Out, A), (ScanKind.In, B)], r.Records.Select(x => (x.Kind, x.Barcode.Raw)));
+        Assert.Equal(TimeSpan.FromMinutes(5), r.Records[0].Duration);
+        Assert.Equal(new WorkRecord(s.Station, Code(A), T0, T0.AddMinutes(5)), Assert.Single(r.Done));
+        Assert.Equal(B, s.Current?.Raw);
+    }
+
+    [Fact]
+    public void Enkel_beyond_the_max_is_refused_with_nothing_to_record()
+    {
+        var (s, flow) = Station(StationWorkMode.Enkel, max: 2);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Scan(B), T0);
+
+        var r = flow.Handle(Scan(C), T0.AddMinutes(1));
+
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.Full, 2), (r.Kind, r.Reason, r.Count));
+        Assert.Empty(r.Records);
+        Assert.Equal(2, s.Active.Count);
+    }
+
+    [Theory]
+    [InlineData("VS-START")]
+    [InlineData("VS-PAUSE")]
+    [InlineData("vs+hold")]
+    [InlineData("VS-UNDO")]
+    [InlineData("VS-PL-2611251007")]
+    public void Enkel_refuses_every_card_and_stores_nothing(string raw)
+    {
+        var (s, flow) = Station(StationWorkMode.Enkel);
+        flow.Handle(Scan(A), T0);
+
+        var r = flow.Handle(Scan(raw), T0.AddMinutes(1));
+
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.NotUsedHere), (r.Kind, r.Reason));
+        Assert.Empty(r.Records);
+        Assert.Equal(raw, r.Code!.Raw);
+        Assert.Equal([A], s.Active.Select(a => a.Barcode.Raw));
+    }
+
+    [Theory]
+    [InlineData("VS-XYZ", OutcomeReason.UnknownCard)]
+    [InlineData("VS-HOLD-GLAS", OutcomeReason.UnknownCard)]
+    [InlineData("VS-PL-0042", OutcomeReason.UnknownCard)]
+    [InlineData("5701234567892", OutcomeReason.Unreadable)]
+    public void Unknown_payloads_are_refused_in_either_mode(string raw, OutcomeReason reason)
+    {
+        foreach (var mode in new[] { StationWorkMode.Enkel, StationWorkMode.Session })
+        {
+            var r = Station(mode).Flow.Handle(Scan(raw), T0);
+            Assert.Equal((OutcomeKind.Rejected, reason), (r.Kind, r.Reason));
+            Assert.Empty(r.Records);
+        }
+    }
+
+    // ----- Session: the normal day (plan §2.2)
+
+    [Fact]
+    public void Session_start_opens_the_session_and_stores_nothing()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        Assert.Equal(SessionState.Idle, s.Session);
+
+        var r = flow.Handle(Start, T0);
+
+        Assert.Equal(OutcomeKind.Started, r.Kind);
+        Assert.Empty(r.Records);
+        Assert.Equal(SessionState.Running, s.Session);
+        Assert.False(s.IsBusy);
+    }
+
+    [Fact]
+    public void Session_elements_start_at_their_own_scans_and_one_scanned_again_ends_alone()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Start, T0);
+        Assert.Equal(1, flow.Handle(Scan(A), T0.AddMinutes(1)).Count);
+        Assert.Equal(2, flow.Handle(Scan(B), T0.AddMinutes(2)).Count);
+        var third = flow.Handle(Scan(C), T0.AddMinutes(3));
+        Assert.Equal((OutcomeKind.In, 3), (third.Kind, third.Count));
+        Assert.Equal([T0.AddMinutes(1), T0.AddMinutes(2), T0.AddMinutes(3)], s.Active.Select(a => a.Since));
+
+        var early = flow.Handle(Scan(B, s.Active.Select(a => a.Barcode).ToArray()), T0.AddMinutes(10));
+
+        Assert.Equal(OutcomeKind.Out, early.Kind);
+        var row = Assert.Single(early.Records);
+        Assert.Equal((ScanKind.Out, ScanEventKind.Scan, TimeSpan.FromMinutes(8)), (row.Kind, row.Event, row.Duration!.Value));
+        Assert.Equal([A, C], s.Active.Select(a => a.Barcode.Raw));
+        Assert.Equal(SessionState.Running, s.Session);
+    }
+
+    [Fact]
+    public void Session_hold_scans_out_everything_in_progress_and_the_station_is_idle()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Start, T0);
+        flow.Handle(Scan(A), T0.AddMinutes(1));
+        flow.Handle(Scan(B), T0.AddMinutes(2));
+
+        var r = flow.Handle(Hold, T0.AddMinutes(61));
+
+        Assert.Equal((OutcomeKind.Held, 2), (r.Kind, r.Count));
+        Assert.Equal([(ScanKind.Out, A, ScanEventKind.Hold, 60), (ScanKind.Out, B, ScanEventKind.Hold, 59)],
+            r.Records.Select(x => (x.Kind, x.Barcode.Raw, x.Event, (int)x.Duration!.Value.TotalMinutes)));
+        Assert.Equal([ScanEventKind.Hold, ScanEventKind.Hold], r.Done.Select(d => d.EndEvent));
+        Assert.Equal(SessionState.Idle, s.Session);
+        Assert.False(s.HasWork);
+    }
+
+    [Fact]
+    public void Session_an_element_with_no_start_first_starts_the_session_at_once()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+
+        var r = flow.Handle(Scan(A), T0);
+
+        Assert.Equal((OutcomeKind.In, 1), (r.Kind, r.Count));
+        Assert.Equal(SessionState.Running, s.Session);
+    }
+
+    [Fact]
+    public void Session_never_switches_one_beyond_the_max_is_refused_also_with_one()
+    {
+        var (s, flow) = Station(StationWorkMode.Session, max: 1);
+        flow.Handle(Scan(A), T0);
+
+        var r = flow.Handle(Scan(B), T0.AddMinutes(1));
+
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.Full, 1), (r.Kind, r.Reason, r.Count));
+        Assert.Empty(r.Records);
+        Assert.Equal([A], s.Active.Select(a => a.Barcode.Raw));
+    }
+
+    // ----- Session: a break (plan §2.3)
+
+    [Fact]
+    public void Session_pause_scans_everything_out_with_pause_and_keeps_it_with_its_time()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Scan(B), T0.AddMinutes(10));
+
+        var r = flow.Handle(Pause, T0.AddMinutes(30));
+
+        Assert.Equal((OutcomeKind.Paused, 2), (r.Kind, r.Count));
+        Assert.Equal([(ScanKind.Out, A, ScanEventKind.Pause, 30), (ScanKind.Out, B, ScanEventKind.Pause, 20)],
+            r.Records.Select(x => (x.Kind, x.Barcode.Raw, x.Event, (int)x.Duration!.Value.TotalMinutes)));
+        Assert.Empty(r.Done);
+        Assert.Equal(SessionState.Paused, s.Session);
+        Assert.False(s.IsBusy);
+        Assert.Equal([A, B], s.Paused.Select(p => p.Barcode.Raw));
+        Assert.Equal([TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(20)], s.Paused.Select(p => p.Before));
+        Assert.Equal(T0.AddMinutes(30), s.PausedSince);
+    }
+
+    [Fact]
+    public void Session_start_after_a_pause_resumes_in_order_1_ms_apart_and_the_timers_go_on()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Scan(B), T0.AddMinutes(10));
+        flow.Handle(Scan(C), T0.AddMinutes(12));
+        flow.Handle(Pause, T0.AddMinutes(30));
+        var back = T0.AddMinutes(45);
+
+        var r = flow.Handle(Start, back);
+
+        Assert.Equal((OutcomeKind.Resumed, 3), (r.Kind, r.Count));
+        Assert.Equal([(A, back), (B, back.AddMilliseconds(1)), (C, back.AddMilliseconds(2))], r.Records.Select(x => (x.Barcode.Raw, x.At)));
+        Assert.All(r.Records, x => Assert.Equal((ScanKind.In, ScanEventKind.Resume), (x.Kind, x.Event)));
+        Assert.Equal(SessionState.Running, s.Session);
+        Assert.Empty(s.Paused);
+        // The one scanned in last stays the last.
+        Assert.Equal(C, s.Current?.Raw);
+        // A's timer: 30 min before the pause, 10 since.
+        Assert.Equal(TimeSpan.FromMinutes(30), s.Active[0].Before);
+        Assert.Equal(TimeSpan.FromMinutes(40), s.Active[0].Elapsed(back.AddMinutes(10)));
+    }
+
+    [Fact]
+    public void Session_an_element_out_after_a_resume_is_one_record_of_two_passes_without_the_pause()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Pause, T0.AddMinutes(30));
+        flow.Handle(Start, T0.AddMinutes(45));
+
+        var r = flow.Handle(Scan(A, Code(A)), T0.AddMinutes(60));
+
+        Assert.Equal(OutcomeKind.Out, r.Kind);
+        // The row carries its segment, the tile the time worked.
+        Assert.Equal(TimeSpan.FromMinutes(15), r.Records[0].Duration);
+        Assert.Equal(TimeSpan.FromMinutes(45), r.Duration);
+        var done = Assert.Single(r.Done);
+        Assert.Equal((T0, T0.AddMinutes(60), TimeSpan.FromMinutes(45)), (done.Start, done.End, done.Active));
+        Assert.Equal([new Pass(T0, T0.AddMinutes(30)), new Pass(T0.AddMinutes(45), T0.AddMinutes(60))], done.Passes!);
+    }
+
+    [Fact]
+    public void Session_an_element_while_paused_is_refused_and_nothing_stored()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Pause, T0.AddMinutes(5));
+
+        // A new one, and the paused one itself (§5.2: paused, element scanned).
+        var other = flow.Handle(Scan(B), T0.AddMinutes(6));
+        var paused = flow.Handle(Scan(A, Code(A)), T0.AddMinutes(7));
+
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.PauseFirst, B), (other.Kind, other.Reason, other.Element!.Raw));
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.PauseFirst, A), (paused.Kind, paused.Reason, paused.Element!.Raw));
+        Assert.Empty(other.Records);
+        Assert.Empty(paused.Records);
+        Assert.Equal(SessionState.Paused, s.Session);
+        Assert.Equal([A], s.Paused.Select(p => p.Barcode.Raw));
+    }
+
+    [Fact]
+    public void Session_hold_while_paused_closes_each_paused_element_with_a_mark()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Scan(B), T0.AddMinutes(10));
+        flow.Handle(Pause, T0.AddMinutes(30));
+
+        var r = flow.Handle(Hold, T0.AddMinutes(50));
+
+        Assert.Equal((OutcomeKind.Held, 2), (r.Kind, r.Count));
+        Assert.All(r.Records, x => Assert.Equal((ScanKind.Mark, ScanEventKind.Hold, T0.AddMinutes(50), (TimeSpan?)null), (x.Kind, x.Event, x.At, x.Duration)));
+        // Done at the pause, with the time worked before it.
+        Assert.Equal([(A, T0.AddMinutes(30), 30), (B, T0.AddMinutes(30), 20)],
+            r.Done.Select(d => (d.Barcode.Raw, d.End, (int)d.Active.TotalMinutes)));
+        Assert.Equal(SessionState.Idle, s.Session);
+    }
+
+    // ----- Session: commands set a state (plan §2.5, §5.3)
+
+    [Fact]
+    public void Session_start_twice_does_nothing_the_second_time()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Start, T0);
+        flow.Handle(Scan(A), T0.AddMinutes(1));
+
+        var r = flow.Handle(Start, T0.AddMinutes(2));
+
+        Assert.Equal((OutcomeKind.NoChange, OutcomeReason.AlreadyRunning, 1), (r.Kind, r.Reason, r.Count));
+        Assert.Empty(r.Records);
+        // Also with nothing in it yet.
+        var (_, empty) = Station(StationWorkMode.Session);
+        empty.Handle(Start, T0);
+        Assert.Equal(OutcomeReason.AlreadyRunning, empty.Handle(Start, T0.AddSeconds(5)).Reason);
+    }
+
+    [Fact]
+    public void Session_pause_twice_does_nothing_the_second_time()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Pause, T0.AddMinutes(1));
+
+        var r = flow.Handle(Pause, T0.AddMinutes(2));
+
+        Assert.Equal((OutcomeKind.NoChange, OutcomeReason.AlreadyPaused, 1), (r.Kind, r.Reason, r.Count));
+        Assert.Empty(r.Records);
+        Assert.Equal(T0.AddMinutes(1), s.PausedSince);
+    }
+
+    [Fact]
+    public void Session_pause_or_hold_with_nothing_in_progress_is_refused()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.NothingInProgress), Kind(flow.Handle(Pause, T0)));
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.NothingInProgress), Kind(flow.Handle(Hold, T0)));
+
+        // Running with nothing in it: PAUSE refused; HOLD refused too, and the empty session ends.
+        flow.Handle(Start, T0);
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.NothingInProgress), Kind(flow.Handle(Pause, T0.AddMinutes(1))));
+        Assert.Equal(SessionState.Running, s.Session);
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.NothingInProgress), Kind(flow.Handle(Hold, T0.AddMinutes(2))));
+        Assert.Equal(SessionState.Idle, s.Session);
+
+        static (OutcomeKind, OutcomeReason) Kind(StationOutcome o) => (o.Kind, o.Reason);
+    }
+
+    [Fact]
+    public void Session_the_last_element_out_leaves_the_session_open()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+
+        flow.Handle(Scan(A, Code(A)), T0.AddMinutes(5));
+
+        Assert.Equal(SessionState.Running, s.Session);
+        Assert.Equal(OutcomeReason.AlreadyRunning, flow.Handle(Start, T0.AddMinutes(6)).Reason);
+    }
+
+    [Theory]
+    [InlineData("VS-UNDO")]
+    [InlineData("VS-PRINT")]
+    [InlineData("VS-REPRINT")]
+    [InlineData("VS-CLEAR")]
+    [InlineData("VS-PL-2611251007")]
+    public void Session_refuses_the_packing_cards_and_pallet_labels(string raw)
+    {
+        var (_, flow) = Station(StationWorkMode.Session);
+        var r = flow.Handle(Scan(raw), T0);
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.NotUsedHere), (r.Kind, r.Reason));
+        Assert.Empty(r.Records);
+    }
+
+    // ----- One paused element (plan §5.2: the stop on a paused row)
+
+    [Fact]
+    public void Ending_one_paused_element_marks_only_that_one()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Scan(B), T0.AddMinutes(1));
+        flow.Handle(Pause, T0.AddMinutes(11));
+
+        var r = s.EndPaused(A, T0.AddMinutes(20))!;
+
+        Assert.Equal((ScanKind.Mark, A, ScanEventKind.Hold), (r.Records[0].Kind, r.Records[0].Barcode.Raw, r.Records[0].Event));
+        Assert.Single(r.Records);
+        Assert.Equal(TimeSpan.FromMinutes(11), r.Duration);
+        Assert.Equal([B], s.Paused.Select(p => p.Barcode.Raw));
+        Assert.Null(s.EndPaused(A, T0.AddMinutes(21)));
+        // A later START resumes the rest.
+        Assert.Equal([B], flow.Handle(Start, T0.AddMinutes(30)).Records.Select(x => x.Barcode.Raw));
+        Assert.Equal(TimeSpan.FromMinutes(10), s.Active[0].Before);
+    }
+
+    [Fact]
+    public void Ending_the_last_paused_element_leaves_the_station_idle()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Pause, T0.AddMinutes(5));
+
+        s.EndPaused(A, T0.AddMinutes(6));
+
+        Assert.Equal(SessionState.Idle, s.Session);
+        Assert.Equal(OutcomeKind.Started, flow.Handle(Start, T0.AddMinutes(7)).Kind);
+    }
+
+    [Fact]
+    public void A_changed_arbejdsform_ends_every_paused_element_and_keeps_those_in_progress()
+    {
+        var s = new StationState(StationConfig.Defaults[2] with { MaxActive = 4 });
+        s.Restore([new ActiveElement(Code(C), T0.AddMinutes(30))],
+            [new PausedElement(new ActiveElement(Code(A), T0), T0.AddMinutes(10)), new PausedElement(new ActiveElement(Code(B), T0), T0.AddMinutes(10))]);
+
+        var (records, done) = s.EndAllPaused(T0.AddMinutes(40));
+
+        Assert.Equal([(ScanKind.Mark, A), (ScanKind.Mark, B)], records.Select(r => (r.Kind, r.Barcode.Raw)));
+        Assert.Equal(2, done.Count);
+        Assert.Empty(s.Paused);
+        Assert.Equal([C], s.Active.Select(a => a.Barcode.Raw));
+    }
+
+    // ----- Shift end (docs/plan-shift-end.md §2.4)
+
+    [Fact]
+    public void Shift_end_stops_the_running_and_marks_the_paused_with_derived_ids()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Pause, T0.AddMinutes(30));
+        // A paused set and, from the rows, one in progress too.
+        s.Restore([new ActiveElement(Code(B), T0.AddMinutes(40), Guid.NewGuid())], s.Paused.ToList());
+
+        var (records, done) = s.EndAll(T0.AddHours(6), ScanEventKind.ShiftEnd);
+
+        Assert.Equal([(ScanKind.Out, B), (ScanKind.Mark, A)], records.Select(r => (r.Kind, r.Barcode.Raw)));
+        Assert.All(records, r => Assert.Equal((ScanEventKind.ShiftEnd, T0.AddHours(6)), (r.Event, r.At)));
+        Assert.All(records, r => Assert.NotNull(r.ScanId));
+        Assert.Equal([ScanEventKind.ShiftEnd, ScanEventKind.ShiftEnd], done.Select(d => d.EndEvent));
+        Assert.Equal(T0.AddMinutes(30), done[1].End);
+        Assert.Equal(SessionState.Idle, s.Session);
+        // The same stop again derives the same id (StopAll's rule for an In with no known id).
+        var again = new StationState(s.Station);
+        again.Restore([], [new PausedElement(new ActiveElement(Code(A), T0), T0.AddMinutes(30))]);
+        Assert.Equal(records[1].ScanId, again.EndAll(T0.AddHours(6), ScanEventKind.ShiftEnd).Records[0].ScanId);
+    }
+
+    [Fact]
+    public void Shift_end_at_an_enkel_station_is_stop_all()
+    {
+        var (s, flow) = Station(StationWorkMode.Enkel, max: 2);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Scan(B), T0.AddHours(20));
+        var copy = new StationState(s.Station);
+        copy.Restore(s.Active);
+
+        var (records, done) = s.EndAll(T0.AddHours(6), ScanEventKind.ShiftEnd);
+
+        Assert.Equal(copy.StopAll(T0.AddHours(6), ScanEventKind.ShiftEnd), records);
+        Assert.Equal([new WorkRecord(s.Station, Code(A), T0, T0.AddHours(6), ScanEventKind.ShiftEnd)], done);
+        Assert.Equal([B], s.Active.Select(a => a.Barcode.Raw));
+    }
+
+    // ----- ActiveElement.Before
+
+    [Fact]
+    public void An_element_counts_its_time_before_a_pause_and_equals_by_it()
+    {
+        var plain = new ActiveElement(Code(A), T0);
+        var resumed = plain with { Earlier = [new Pass(T0.AddHours(-1), T0.AddMinutes(-30))] };
+
+        Assert.Equal(TimeSpan.Zero, plain.Before);
+        Assert.Equal(TimeSpan.FromMinutes(5), plain.Elapsed(T0.AddMinutes(5)));
+        Assert.Equal(TimeSpan.FromMinutes(30), resumed.Before);
+        Assert.Equal(TimeSpan.FromMinutes(35), resumed.Elapsed(T0.AddMinutes(5)));
+        Assert.NotEqual(plain, resumed);
+        Assert.Equal(resumed, resumed with { InScanId = Guid.NewGuid(), Earlier = [new Pass(T0.AddHours(-1), T0.AddMinutes(-30))] });
+    }
+
+    [Fact]
+    public void A_record_of_one_pass_is_a_plain_record()
+    {
+        var one = WorkRecord.Chain(StationConfig.Defaults[0], Code(A), [new Pass(T0, T0.AddMinutes(5))], ScanEventKind.Scan);
+        Assert.Equal(new WorkRecord(StationConfig.Defaults[0], Code(A), T0, T0.AddMinutes(5)), one);
+        Assert.Null(one.Passes);
+        Assert.Equal(TimeSpan.FromMinutes(5), one.Active);
+    }
+}

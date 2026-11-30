@@ -1,0 +1,125 @@
+namespace Ventisol.Station.Core;
+
+// What one scan did at a station (docs/plan-scan-commands.md §7.3).
+// In, Out, Switched: an element scanned in, out, or in while it stopped the one before (Enkel, "Max i
+// gang" 1). Started: START opened a session, nothing stored. Paused, Resumed, Held: PAUSE, START
+// after a pause, HOLD (or the stop of one paused element). NoChange: a command that set the state
+// the station was already in. Rejected: refused, nothing stored; Reason says why.
+public enum OutcomeKind { In, Out, Switched, Started, Paused, Resumed, Held, NoChange, Rejected }
+
+// Why an outcome is NoChange or Rejected; the tile turns it into Danish (OutcomeTexts).
+// Full: "Max i gang" reached. NotUsedHere: a card or pallet label this Arbejdsform does not use.
+// PauseFirst: an element while the station is paused, or one on pause. NothingInProgress: PAUSE or
+// HOLD with nothing to stop. AlreadyRunning, AlreadyPaused: START while running, PAUSE while paused.
+// UnknownCard: a VS- payload the app does not know. Unreadable: not an element label.
+public enum OutcomeReason { None, Full, NotUsedHere, PauseFirst, NothingInProgress, AlreadyRunning, AlreadyPaused, UnknownCard, Unreadable }
+
+// The answer to one scan: what the tile flashes, and the rows to record, in order (Records).
+// Element: the element scanned, if one was. Previous: the element a switch stopped. Duration: an
+// Out's (or a switch's stopped element's) time worked, a pause left out. Count: In and Out, the
+// elements in progress after it; Paused, Resumed, Held, the elements it paused, resumed or ended;
+// AlreadyRunning, AlreadyPaused, how many are in progress or on pause; Full, the max reached.
+// Done: the records it finished, for the day's history. Code: what was scanned.
+public sealed record StationOutcome(OutcomeKind Kind, IReadOnlyList<ScanResult> Records)
+{
+    public OutcomeReason Reason { get; init; }
+    public Barcode? Element { get; init; }
+    public Barcode? Previous { get; init; }
+    public TimeSpan? Duration { get; init; }
+    public int Count { get; init; }
+    public IReadOnlyList<WorkRecord> Done { get; init; } = [];
+    public ScanCode? Code { get; init; }
+
+    public static StationOutcome Refused(OutcomeReason reason, Barcode? element = null) =>
+        new(OutcomeKind.Rejected, []) { Reason = reason, Element = element };
+
+    public static StationOutcome Unchanged(OutcomeReason reason) => new(OutcomeKind.NoChange, []) { Reason = reason };
+}
+
+// How a station answers a scan, by its Arbejdsform. One engine per mode, so no mode grows into one
+// long switch: EnkelWorkflow (scan in / scan out, as every station before), SessionWorkflow (Start,
+// Pause, Hold). The state they work on is the station's StationState, so the screen, the stop at
+// shift end and OptiPeople's machine orders read it the same whatever the mode.
+// Pakning (#14) plugs in at StationWorkflow.For.
+public interface IStationWorkflow
+{
+    StationWorkMode Mode { get; }
+
+    // One scan, classified (ScanCodes.Classify), at now. Every outcome carries Code.
+    StationOutcome Handle(ScanCode code, DateTimeOffset now);
+}
+
+public static class StationWorkflow
+{
+    // The engine for the station's Arbejdsform. Pakning is not built yet: until #14 routes it to its
+    // own engine, such a station (only from a newer app's file) works as Enkel.
+    public static IStationWorkflow For(StationState state) => state.Station.WorkMode switch
+    {
+        StationWorkMode.Session => new SessionWorkflow(state),
+        _ => new EnkelWorkflow(state),
+    };
+
+    // What every mode does with a code it has no use for: a card or pallet label of another mode is
+    // refused with the one shared message (plan §3.1); an unknown payload says what it looked like.
+    public static StationOutcome NotUsed(ScanCode code) => code switch
+    {
+        UnknownCode { LooksLikeCommand: true } => StationOutcome.Refused(OutcomeReason.UnknownCard),
+        UnknownCode => StationOutcome.Refused(OutcomeReason.Unreadable),
+        _ => StationOutcome.Refused(OutcomeReason.NotUsedHere),
+    };
+}
+
+// Enkel: scan in, scan out (StationState.Scan), exactly as every station worked before Arbejdsform.
+// No card is used here.
+public sealed class EnkelWorkflow(StationState state) : IStationWorkflow
+{
+    public StationWorkMode Mode => StationWorkMode.Enkel;
+
+    public StationOutcome Handle(ScanCode code, DateTimeOffset now) =>
+        (code is ElementCode e ? Scan(e.Barcode, now) : StationWorkflow.NotUsed(code)) with { Code = code };
+
+    StationOutcome Scan(Barcode barcode, DateTimeOffset now)
+    {
+        var running = state.Find(barcode.Raw);
+        var previous = state.Active.Count > 0 ? state.Active[0] : null;
+        var r = state.Scan(barcode, now);
+        return r.Kind switch
+        {
+            ScanKind.Out => new StationOutcome(OutcomeKind.Out, [r])
+            {
+                Element = barcode,
+                Duration = running!.Elapsed(now),
+                Count = state.Active.Count,
+                Done = [WorkRecord.Chain(r.Station, barcode, running.PassesTo(now), ScanEventKind.Scan)],
+            },
+            // The stopped element's Out, then the new one's In, at the same time.
+            ScanKind.Switched => new StationOutcome(OutcomeKind.Switched,
+                [new ScanResult(ScanKind.Out, r.Station, previous!.Barcode, now, r.Duration), new ScanResult(ScanKind.In, r.Station, barcode, now)])
+            {
+                Element = barcode,
+                Previous = previous.Barcode,
+                Duration = previous.Elapsed(now),
+                Count = 1,
+                Done = [WorkRecord.Chain(r.Station, previous.Barcode, previous.PassesTo(now), ScanEventKind.Scan)],
+            },
+            ScanKind.In => new StationOutcome(OutcomeKind.In, [r]) { Element = barcode, Count = r.ActiveCount },
+            _ => StationOutcome.Refused(OutcomeReason.Full, barcode) with { Count = state.MaxActive },
+        };
+    }
+}
+
+// Session: START, the elements one by one, PAUSE and START for a break, HOLD when done
+// (docs/plan-scan-commands.md §2, §5). The rules are StationState's Session methods.
+public sealed class SessionWorkflow(StationState state) : IStationWorkflow
+{
+    public StationWorkMode Mode => StationWorkMode.Session;
+
+    public StationOutcome Handle(ScanCode code, DateTimeOffset now) => (code switch
+    {
+        ElementCode e => state.SessionScan(e.Barcode, now),
+        CommandCode { Command: ScanCommand.Start } => state.Start(now),
+        CommandCode { Command: ScanCommand.Pause } => state.Pause(now),
+        CommandCode { Command: ScanCommand.Hold } => state.Hold(now),
+        _ => StationWorkflow.NotUsed(code),
+    }) with { Code = code };
+}

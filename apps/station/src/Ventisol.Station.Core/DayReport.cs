@@ -1,14 +1,44 @@
 namespace Ventisol.Station.Core;
 
+// One pass of an element at a station: from its In to its Out.
+public readonly record struct Pass(DateTimeOffset From, DateTimeOffset To)
+{
+    public TimeSpan Length => To - From;
+}
+
 // One element done at one station: scanned in, then out. EndEvent: the Event of the row that ended
 // it (Scan for an ordinary Out). One stopped at shift end (ShiftEnd) is done like any other.
+// At a Session station a pause makes one element several passes (an Out with Pause, an In with
+// Resume): they are one record, a chain (docs/plan-scan-commands.md §7.5). Start is its first In,
+// End its last Out, Passes its passes, and Active their sum, the pauses left out. Passes is null
+// for a record of one pass (every Enkel record), so Active is then End - Start.
 public sealed record WorkRecord(StationConfig Station, Barcode Barcode, DateTimeOffset Start, DateTimeOffset End,
     ScanEventKind EndEvent = ScanEventKind.Scan)
 {
+    // From the first In to the last Out, a pause included.
     public TimeSpan Duration => End - Start;
+
+    // The passes of a chain, oldest first; null for one pass.
+    public IReadOnlyList<Pass>? Passes { get; init; }
+
+    // The time worked: the passes' sum.
+    public TimeSpan Active => Passes is { } p ? p.Aggregate(TimeSpan.Zero, (t, x) => t + x.Length) : Duration;
+
+    // Each pass as worked time, for the union of a station's busy time.
+    public IEnumerable<Pass> Worked => Passes ?? [new Pass(Start, End)];
 
     // Stopped at shift end, not scanned out (docs/plan-shift-end.md).
     public bool AutoStopped => EndEvent == ScanEventKind.ShiftEnd;
+
+    // A chain made of passes: Start the first's From, End the last's To. One pass is a plain record.
+    public static WorkRecord Chain(StationConfig station, Barcode barcode, IReadOnlyList<Pass> passes, ScanEventKind endEvent) =>
+        new(station, barcode, passes[0].From, passes[^1].To, endEvent) { Passes = passes.Count > 1 ? passes : null };
+
+    public bool Equals(WorkRecord? other) =>
+        other is not null && Station == other.Station && Barcode == other.Barcode && Start == other.Start && End == other.End
+        && EndEvent == other.EndEvent && (Passes ?? []).SequenceEqual(other.Passes ?? []);
+
+    public override int GetHashCode() => HashCode.Combine(Station, Barcode, Start, End, EndEvent);
 }
 
 // An order as the scans show it: where it is being worked on now, else the station it was last scanned out at.

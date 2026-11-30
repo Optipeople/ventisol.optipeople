@@ -1,6 +1,7 @@
-namespace Ventisol.Station.ViewModels;
+namespace Ventisol.Station.Core;
 
-static class Format
+// Times as the screen writes them. In Core, so the tile's texts (OutcomeTexts) can be tested.
+public static class Format
 {
     // 04:09, or 1:04:09 once it passes an hour.
     public static string Duration(TimeSpan t) =>
