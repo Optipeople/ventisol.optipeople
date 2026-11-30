@@ -801,6 +801,36 @@ describe("check-outs at Pakning", () => {
     expect(d.order).toMatchObject({ status: "packed", packedSource: "checklist", elementsCheckedOut: 1, elementsExpected: 1 });
   });
 
+  it("a piece above Antal is an extra: not counted, never completes the list, as on the station and the order page", () => {
+    // Antal 2; piece 1 and piece 3 (an extra) checked out, piece 2 not.
+    const scans = [
+      ...pass(at("07:00"), at("07:20"), el(1)),
+      ...pass(at("07:20"), at("07:40"), el(3)),
+      checkOut(at("09:00"), 1),
+      checkOut(at("09:10"), 3),
+    ];
+    const d = derive(scans, info(2), ctx(at("12:00")));
+    expect(d.order.elementsCheckedOut).toBe(1);
+    expect(d.order.packedSource).not.toBe("checklist");
+    expect(d.order.missingElements).toEqual([expect.objectContaining({ position: 5, expected: 2, checkedOut: 1 })]);
+  });
+
+  it("only an extra checked out: the checklist is not in use, missing counts what is packed", () => {
+    // Antal 2, both packed the old way; piece 3 (an extra) checked out.
+    const scans = [
+      ...pass(at("07:00"), at("07:20"), el(1)),
+      ...pass(at("07:20"), at("07:40"), el(2)),
+      ...pass(at("08:00"), at("08:10"), { ...el(1), ...PACKING }),
+      ...pass(at("08:10"), at("08:20"), { ...el(2), ...PACKING }),
+      ...pass(at("07:40"), at("08:00"), el(3)),
+      checkOut(at("09:10"), 3),
+    ];
+    const d = derive(scans, info(2), ctx(at("12:00")));
+    expect(d.order.elementsCheckedOut).toBe(0);
+    // Not "0 af 2 tjekket ud": the export and the order notes read the same rule.
+    expect(d.order.missingElements).toEqual([]);
+  });
+
   it("without a document: packed after the quiet time as before, never the checklist", () => {
     const scans = [...assembled(), checkOut(at("09:00"), 1), checkOut(at("09:10"), 2), checkOut(at("09:20"), 3)];
     const d = derive(scans, null, ctx(at("09:20") + 12 * H * 1000));

@@ -526,8 +526,9 @@ export function deviationNotes(
   }
 
   const missing = order.missingElements ?? [];
-  // With the checklist (Pakning) an element is done when it is checked out.
-  const checklist = intervals.some((i) => i.isCheckout) || (order.elementsCheckedOut ?? 0) > 0;
+  // With the checklist (Pakning) an element is done when it is checked out:
+  // once an expected piece is, as the read model lists missing_elements.
+  const checklist = (order.elementsCheckedOut ?? 0) > 0;
   if ((order.elementsPacked > 0 || checklist) && missing.length > 0) {
     const pieces = missing.reduce((a, m) => a + Math.max(0, m.expected - (checklist ? (m.checkedOut ?? 0) : m.packed)), 0);
     const what = checklist ? "tjekket ud" : "pakket";

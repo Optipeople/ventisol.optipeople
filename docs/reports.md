@@ -157,9 +157,12 @@ SQL: `rpt.station_day`. One `StationRow` per active station:
 
 ### `getStationPerformance(claims, { from, to, stationNo?, clock? })`: `StationPeriodReport`
 
-SQL: `rpt.station_performance`. The same row over a period: counts summed,
-median and mean over all passes that ended in the period (check-outs counted
-through, left out of the times and of `byElementType`), `daysActive`.
+SQL: `rpt.station_performance`. The same row over a period: counts by visit
+as on a day (a visit counts in the bucket of the day it ended), median and
+mean over all visits that ended in the period (check-outs counted through,
+left out of the times and of `byElementType`), so a day gives the same count
+and time per piece here as in `getStationDay`; rework and waits per pass,
+`daysActive`.
 `isComplete` is null for a period. Any role.
 
 ### `getStationDetail(claims, { stationNo, day, weeks?, clock? })`: `StationDetail`
@@ -235,7 +238,9 @@ passes) and `rpt.order_documents`. Null when the order does not exist.
   (`lib/orders-view/packing.ts`, `packingList`): the positions of the 3E list
   with a chip per piece, lit when checked out (the time on hover), red
   outlined when it went back to production after its check-out, amber for an
-  extra (not on the list, never counted). The counter reads "12 af 18 tjekket
+  extra (not on the list, or a piece above Antal; never counted, as on the
+  station and in `elementsCheckedOut`). A position the list has twice is one
+  row with its Antal summed. The counter reads "12 af 18 tjekket
   ud", or "5 tjekket ud · listen kendes ikke" without a list or with an Antal
   unreadable. The elements table gets a "Tjekket ud" column, and the tile
   "Elementer pakket" reads "12 af 18 tjekket ud" (`order.elementsCheckedOut`).
@@ -254,7 +259,7 @@ and, where it applies, step, station, barcode and seconds.
 | `rework` | problem | an element came back to a station it had left |
 | `long_wait` | problem | an element waited longer than `long_dwell_threshold_minutes` before a station |
 | `slow_pass` | watch | a finished pass took more than `slow_threshold_percent` over the normal time |
-| `missing_elements` | watch | something is packed and a position on the 3E list is not fully packed; with check-outs on the order, "ikke tjekket ud" and counted on `checkedOut` |
+| `missing_elements` | watch | something is packed and a position on the 3E list is not fully packed; once an expected piece is checked out (`elementsCheckedOut > 0`), "ikke tjekket ud" and counted on `checkedOut` |
 
 The headline is "Her gik det galt" with at least one problem, "Hold øje med"
 with only watch notes, and "Ingen afvigelser" with none. A pass that lies

@@ -73,6 +73,19 @@ describe("packingList", () => {
     ]);
   });
 
+  it("a position listed twice is one row with Antal summed, as the read model counts it", () => {
+    // Pos. 1 twice, Antal 2 and 1: pieces 1 to 3 expected; piece 3 is no extra.
+    const third = element(1, 3, T);
+    const list = packingList([position(1, 2), position(1, 1)], [element(1, 1), element(1, 2), third], [checkout(third)])!;
+    expect(list).toMatchObject({ checked: 1, expected: 3, extras: 0, counter: "1 af 3 tjekket ud" });
+    expect(list.rows).toHaveLength(1);
+    expect(list.rows[0].chips.map((c) => [c.piece, c.state, c.extra])).toEqual([
+      [1, "open", false],
+      [2, "open", false],
+      [3, "checked", false],
+    ]);
+  });
+
   it("a sub-position line reads Pos. 5.1 and matches sub-position 2", () => {
     const e = element(5, 1, T, 2);
     const list = packingList([position(5, 1, { subNumber: 1 })], [e], [checkout(e)])!;

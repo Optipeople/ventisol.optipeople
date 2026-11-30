@@ -5,9 +5,10 @@
 //
 // Expected pieces: pieces 1 to Antal of every position, matched on (position,
 // sub-position, piece) as the read model does (subNumber null is sub-position
-// 1, n is n + 1). An element checked out that the list does not hold (a
-// position not on it, or a piece above Antal) is an extra: shown, amber, and
-// never counted in "12 af 18". Without a list the rows are the positions seen
+// 1, n is n + 1); a position listed twice is one row with the Antal summed.
+// An element checked out that the list does not hold (a position not on it,
+// or a piece above Antal) is an extra: shown, amber, and never counted in
+// "12 af 18", here, on the station or in the read model. Without a list the rows are the positions seen
 // in scans and the count is never complete.
 
 import type { OrderPosition } from "@/lib/orderdoc/types";
@@ -98,6 +99,23 @@ export function packingList(
   const source: PackingList["source"] = positions.length > 0 ? "document" : "scans";
   let unknownCount = source === "scans";
 
+  // A position the list has twice (same number and sub-position) is one row
+  // with the Antal summed, as the read model's groups and the station's
+  // Expected count it.
+  const antal = (p: OrderPosition) => (typeof p.quantity === "number" && p.quantity > 0 ? Math.round(p.quantity) : null);
+  const quantities = new Map<string, number | null>();
+  for (const p of positions) {
+    if (!p || typeof p.number !== "number") continue;
+    const key = posKey(p.number, p.subNumber == null ? 1 : p.subNumber + 1);
+    const q = antal(p);
+    if (!quantities.has(key)) quantities.set(key, q);
+    else {
+      // An unreadable Antal on either makes the row's unknown.
+      const before = quantities.get(key) ?? null;
+      quantities.set(key, before == null || q == null ? null : before + q);
+    }
+  }
+
   for (const p of positions) {
     if (!p || typeof p.number !== "number") continue;
     const sub = p.subNumber == null ? 1 : p.subNumber + 1;
@@ -105,7 +123,7 @@ export function packingList(
     if (taken.has(key)) continue;
     taken.add(key);
     const seen = byPos.get(key) ?? new Map<number, OrderElement>();
-    const quantity = typeof p.quantity === "number" && p.quantity > 0 ? Math.round(p.quantity) : null;
+    const quantity = quantities.get(key) ?? null;
     if (quantity == null) unknownCount = true;
     const chips: PackingChip[] = [];
     const upTo = quantity ?? Math.max(0, ...seen.keys());

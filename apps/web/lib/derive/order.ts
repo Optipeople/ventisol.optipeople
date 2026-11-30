@@ -272,6 +272,12 @@ function deriveOne(
   const all = [...elements.values()];
   const packedElements = all.filter((el) => el.packedAt != null);
   const checkedOutElements = all.filter((el) => el.checkedOutAt != null);
+  // Of those, the pieces the list expects: pieces 1 to Antal of a position on
+  // it (PackingList.Expects on the station, packingList on the order page). A
+  // piece above Antal is an extra and never counts.
+  const expectedCheckedOut = checkedOutElements.filter(
+    (el) => el.group != null && el.scan.piece != null && el.scan.piece >= 1 && el.scan.piece <= el.group.quantity
+  );
 
   // Packed.
   const inGroup = (g: ExpectedGroup, list: ElementState[]) => list.filter((el) => el.group === g).length;
@@ -293,9 +299,9 @@ function deriveOne(
   }
   const packedAt = packed ? Math.max(...packedElements.map((el) => el.packedAt as number)) : null;
   // Every expected element checked out (extras don't count, as on the station).
-  const checklistComplete = hasDocument && [...groups.values()].every((g) => inGroup(g, checkedOutElements) >= g.quantity);
+  const checklistComplete = hasDocument && [...groups.values()].every((g) => inGroup(g, expectedCheckedOut) >= g.quantity);
   const elementsCheckedOut = hasDocument
-    ? sum([...groups.values()].map((g) => Math.min(g.quantity, inGroup(g, checkedOutElements))))
+    ? sum([...groups.values()].map((g) => Math.min(g.quantity, inGroup(g, expectedCheckedOut))))
     : checkedOutElements.length;
 
   // The span and its split into steps. Check-outs have no length of their
@@ -440,10 +446,12 @@ function deriveOne(
           expected: g.quantity,
           seen: inGroup(g, all),
           packed: inGroup(g, packedElements),
-          checkedOut: inGroup(g, checkedOutElements),
+          checkedOut: inGroup(g, expectedCheckedOut),
         }))
-        // Once the checklist is in use, a position is missing until it is checked out.
-        .filter((m) => m.packed < m.expected || (checkoutEnds.length > 0 && m.checkedOut < m.expected))
+        // Once the checklist is in use (an expected piece is checked out: the
+        // rule every reader of missing_elements uses), a position is missing
+        // until it is checked out.
+        .filter((m) => m.packed < m.expected || (elementsCheckedOut > 0 && m.checkedOut < m.expected))
     : null;
 
   const workSeconds = seconds.asmWork.wall + seconds.packWork.wall;
