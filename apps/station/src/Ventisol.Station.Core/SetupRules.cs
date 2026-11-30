@@ -64,10 +64,9 @@ public static class SetupRules
 
     // ----- Arbejdsform
 
-    // The Arbejdsformer the drop-down offers. Pakning comes with the packing checklist; until then a
-    // station that has it (a newer app's file) keeps it and shows it, but it can't be picked.
-    // Enkel and Session (SessionWorkflow); #14 adds Pakning here in its own setup step.
-    public static IReadOnlyList<StationWorkMode> OfferedWorkModes { get; } = [StationWorkMode.Enkel, StationWorkMode.Session];
+    // The Arbejdsformer the drop-down offers: Enkel, Session (SessionWorkflow) and Pakning (the packing
+    // checklist, PackingWorkflow; only at a packing station, WorkModeAllowed).
+    public static IReadOnlyList<StationWorkMode> OfferedWorkModes { get; } = [StationWorkMode.Enkel, StationWorkMode.Session, StationWorkMode.Pakning];
 
     public static string WorkModeLabel(StationWorkMode mode) => mode switch
     {

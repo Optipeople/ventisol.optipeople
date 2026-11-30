@@ -117,11 +117,13 @@ public sealed class PackingStation
     }
 
     // The rows as OptiCloud, the journal and the outbox have them: every order with a check-out among
-    // them, and every order open here, is rebuilt (PackingChecklist.Apply). The active order stays.
-    public void Apply(IEnumerable<ScanEvent> events)
+    // them (at station, when given: another Pakning station's orders are not in this one's strip), and
+    // every order here, is rebuilt (PackingChecklist.Apply). The active order stays.
+    public void Apply(IEnumerable<ScanEvent> events, int? station = null)
     {
         var rows = events as IReadOnlyCollection<ScanEvent> ?? [.. events];
-        var orders = rows.Where(e => e.Event == ScanEventKind.CheckedOut).Select(e => e.Barcode.Order).Concat(_orders.Keys).Distinct().ToList();
+        var orders = rows.Where(e => e is { Direction: ScanDirection.Out, Event: ScanEventKind.CheckedOut } && (station is null || e.StationNo == station))
+            .Select(e => e.Barcode.Order).Concat(_orders.Keys).Distinct().ToList();
         foreach (var o in orders) Checklist(o).Apply(rows);
     }
 

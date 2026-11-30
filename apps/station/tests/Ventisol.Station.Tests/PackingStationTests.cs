@@ -217,4 +217,43 @@ public class PackingStationTests
         Assert.Equal("Åbne ordrer: 58830  1 af 8   ·   58831  1 tjekket ud · listen kendes ikke", PackingTexts.OpenStrip(p.OpenOrders(T0)));
         Assert.Null(PackingTexts.OpenStrip([]));
     }
+    [Fact]
+    public void The_sound_follows_the_flash_and_complete_has_its_own()
+    {
+        var p = new PackingStation();
+        p.SetList(PackingList.FromDocument(58830, PackingDocs.Document(58830, PackingDocs.Position(1, 2))));
+
+        Assert.Equal(PackingCue.Ok, PackingTexts.Cue(p.Scan(Pack, Code("058830010101"), T0), Pack));
+        Assert.Equal(PackingCue.Warn, PackingTexts.Cue(p.Scan(Pack, Code("058830010101"), T0), Pack));
+        Assert.Equal(PackingCue.Warn, PackingTexts.Cue(p.Scan(Pack, Code("058830090101"), T0), Pack));
+        Assert.Equal(PackingCue.Done, PackingTexts.Cue(p.Scan(Pack, Code("058830010102"), T0), Pack));
+        Assert.Equal(PackingCue.Warn, PackingTexts.Cue(StationOutcome.Refused(OutcomeReason.PalletsNotReady), Pack));
+    }
+
+    // A viewer shows the order of the newest check-out at that station, whatever else the rows hold.
+    [Fact]
+    public void The_viewer_takes_the_order_of_the_newest_check_out_at_its_station()
+    {
+        ScanEvent CheckOut(string b, int station, int minutes) =>
+            Scan(b, station, ScanDirection.Out, T0.AddMinutes(minutes), 0) with { Event = ScanEventKind.CheckedOut };
+        var rows = new[]
+        {
+            CheckOut("058830010101", 7, 0),
+            CheckOut("058831010101", 7, 5),
+            CheckOut("058832010101", 6, 9),
+            Out("058833010101", 7, T0.AddMinutes(10)),
+            In("058834010101", 7, T0.AddMinutes(11)),
+            Scan("058831010101", 7, ScanDirection.Mark, T0.AddMinutes(12)) with { Event = ScanEventKind.Undo },
+        };
+
+        Assert.Equal(58831, PackingStation.ActiveFromRows(rows, 7));
+        Assert.Equal(58832, PackingStation.ActiveFromRows(rows, 6));
+        Assert.Null(PackingStation.ActiveFromRows(rows, 1));
+
+        var viewer = new PackingStation();
+        viewer.Apply(rows, station: 7);
+        viewer.Activate(PackingStation.ActiveFromRows(rows, 7));
+        Assert.Equal(58831, viewer.ActiveOrder);
+        Assert.Equal([58830], viewer.OpenOrders(T0.AddMinutes(13)).Select(c => c.Order));
+    }
 }

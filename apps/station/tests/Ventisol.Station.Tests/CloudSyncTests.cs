@@ -51,6 +51,24 @@ public sealed class CloudSyncTests : IDisposable
 
     static int Count(List<LoadedScans> loaded) { lock (loaded) return loaded.Count; }
 
+    // Pakning: an order's rows however old, once connected (docs/plan-packing-checklist.md §5).
+    [Fact(Timeout = 10000)]
+    public async Task An_order_is_read_with_its_old_rows_once_connected()
+    {
+        var api = new FakeOptiCloud();
+        var old = In(A, 1, Now.AddDays(-5));
+        api.AddRow(old);
+        api.AddRow(In("058557010101", 1, Now.AddHours(-1)));
+        using var sync = Sync(api);
+        Assert.Null(await sync.ReadOrderAsync(58556));
+        var loaded = Watch(sync);
+
+        sync.Start();
+        await Until(() => sync.Status.State == CloudState.Online && Count(loaded) >= 1);
+
+        Assert.Equal([old], await sync.ReadOrderAsync(58556));
+    }
+
     [Fact(Timeout = 10000)]
     public async Task A_recorded_scan_becomes_a_row()
     {

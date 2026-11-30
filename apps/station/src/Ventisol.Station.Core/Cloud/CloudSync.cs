@@ -80,6 +80,8 @@ public sealed class CloudSync : IDisposable
     string _readError = "", _writeError = "";
     string? _fatal;
     OptiCloudClient? _client;
+    // The scans table while connected, for reading one order's rows (ReadOrderAsync).
+    ScanTable? _table;
     bool _connected;
     TimeSpan? _skewLogged;
     // Cancelled (and replaced) by Wake: ends a retry wait of the reads at once.
@@ -152,6 +154,23 @@ public sealed class CloudSync : IDisposable
     }
 
     public int Pending => _outbox.Pending;
+
+    // One order's rows however old (ScanTable.ReadOrderAsync), for a Pakning station's checklist: an
+    // order is often assembled days before it is packed. Null when not connected, or when the read
+    // failed (logged): the checklist then goes on with what the window and this PC hold.
+    public async Task<IReadOnlyList<ScanEvent>?> ReadOrderAsync(int order, CancellationToken ct = default)
+    {
+        ScanTable? table;
+        lock (_gate) table = _connected ? _table : null;
+        if (table is null) return null;
+        try { return await table.ReadOrderAsync(order, WindowStart(_clock()), ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception x)
+        {
+            _log($"OptiCloud: ordre {order} kunne ikke læses ({x.Message})");
+            return null;
+        }
+    }
 
     bool IsSetUp => _settings.IsConnected && !string.IsNullOrEmpty(_password);
 
@@ -468,7 +487,7 @@ public sealed class CloudSync : IDisposable
         await client.LoginAsync(ct);
         var (account, name) = await AccountAsync(client, _settings, ct);
         await table.EnsureAsync(account, ct);
-        lock (_gate) (_account, _accountId, _connected) = (name, account, true);
+        lock (_gate) (_account, _accountId, _connected, _table) = (name, account, true, table);
         _log($"OptiCloud: forbundet til {(name.Length > 0 ? name : account.ToString())}");
         ReadOk();
     }

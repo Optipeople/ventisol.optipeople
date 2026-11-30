@@ -121,6 +121,8 @@ public partial class MainWindow : Window
         _demoInput = !_settings.IsConnected;
         // Sample scans would be sent to OptiCloud like real ones, so only without it.
         _showcase = showcase && _demoInput;
+        // The checklists as this PC left them, before any network (packing.json).
+        if (!_showcase) RestorePacking();
         if (_showcase) _demo.Showcase(DateTimeOffset.Now);
         // After the samples, so their orders are not kept as this PC's last one.
         _vm.LastOrderChanged += (_, order) => { if (!_showcase) SaveLastOrder(order); };
@@ -156,8 +158,14 @@ public partial class MainWindow : Window
         _vm.Scanned += (_, _) => { CloseMenu(); ShowReport(false); FollowDocument(); };
         // The document of an element scanned in is fetched now, so a tap on the station shows it at once.
         _vm.Recorded += (_, r) => { if (r.Kind == ScanKind.In) PrefetchDocument(r.Barcode); };
-        // A Pakning station's checklists changed: the lists it lacks are read.
+        // A Pakning station's checklists changed: the lists it lacks are read, packing.json is saved.
         _vm.PackingChanged += (_, n) => OnPackingChanged(n);
+        // "Lyd ved pakning": a short sound for each answer at a Pakning station, on a scan PC only.
+        _vm.Answered += (_, a) =>
+        {
+            if (a.Station.IsPakning && _settings.PackingSound && _settings.Mode == StationMode.Scan && !_showcase)
+                Sounds.Play(PackingTexts.Cue(a.Outcome, a.Station.Config));
+        };
 
         _clock.Tick += Ui.SafeTick(OnTick);
         _clock.Start();
@@ -236,6 +244,7 @@ public partial class MainWindow : Window
         _shiftEnd.Loaded(loaded);
         // A refresh can bring a station's last element done; a document widget on an idle station shows it.
         _loadedEvents = loaded.Events;
+        ApplyPacking(events);
         if (loaded.Refresh)
         {
             _vm.ApplyDone(today);
@@ -358,7 +367,11 @@ public partial class MainWindow : Window
     void SendMachineOrders(bool fromCloud = false)
     {
         if (_settings.Mode != StationMode.Scan) return;
-        _cloud.SetMachineOrders(MachineOrders.DesiredFrom(_settings.Stations, _vm.Stations.Select(s => s.State)), fromCloud);
+        // A Pakning station's machine runs the order being packed while it is open (no per-element order there).
+        var packing = _vm.Stations.Where(s => s.Packing is not null)
+            .ToDictionary(s => s.Number, s => s.Packing!.Active is { IsComplete: false } a && PackingStation.IsOpen(a) ? a.Order : (int?)null);
+        _cloud.SetMachineOrders(MachineOrders.WithPacking(MachineOrders.DesiredFrom(_settings.Stations, _vm.Stations.Select(s => s.State)), _settings.Stations, packing),
+            fromCloud);
     }
 
     // The machine's order was stopped or changed in OptiPeople: the station with that element in
@@ -635,6 +648,7 @@ public partial class MainWindow : Window
             else _document.UpdateStatus(now);
         }
         foreach (var w in _vm.Widgets.OfType<DocumentWidget>()) w.Document.UpdateStatus(now);
+        if (now - _orderHistoryAt >= OrderHistoryEvery) ReadOrderHistories(now);
     }
 
     protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
@@ -718,9 +732,91 @@ public partial class MainWindow : Window
     readonly HashSet<int> _listLoading = [];
     readonly Dictionary<int, (string? FileKey, DateTimeOffset At)> _listRead = [];
 
+    static readonly string PackingFile = System.IO.Path.Combine(AppPaths.Data, PackingStore.FileName);
+    // The active order's history is read from OptiCloud when it becomes active, and this often while it is.
+    static readonly TimeSpan OrderHistoryEvery = TimeSpan.FromMinutes(1);
+    DateTimeOffset _orderHistoryAt = DateTimeOffset.MinValue;
+    // Per Pakning station, the active order whose history was read last; orders being read now.
+    readonly Dictionary<int, int?> _historyFor = [];
+    readonly HashSet<int> _historyReading = [];
+
+    Dictionary<int, PackingStation> PackingStations() =>
+        _vm.Stations.Where(s => s.Packing is not null).ToDictionary(s => s.Number, s => s.Packing!);
+
+    // packing.json brings the checklists back at once after a restart, before any network; the rows
+    // from the journal and OptiCloud follow (ApplyPacking). Only on a scan PC: a viewer has no store.
+    void RestorePacking()
+    {
+        var stations = PackingStations();
+        if (stations.Count == 0 || _settings.Mode != StationMode.Scan) return;
+        if (PackingStore.Load(AtomicFile.TryRead(PackingFile, Log.Write), stations, Log.Write))
+            Log.Write($"Pakning: {stations.Values.Sum(p => p.Checklists.Count)} ordrer hentet fra {PackingStore.FileName}");
+        foreach (var p in stations.Values) LoadPackingLists(p);
+    }
+
+    void SavePacking()
+    {
+        if (_settings.Mode != StationMode.Scan || _showcase) return;
+        var stations = PackingStations();
+        if (stations.Count == 0) return;
+        AtomicFile.TryWrite(PackingFile, PackingStore.Serialize(stations.Select(p => (p.Key, p.Value))), Log.Write);
+    }
+
     void OnPackingChanged(int station)
     {
-        if (_vm.Stations.FirstOrDefault(s => s.Number == station) is { Packing: { } packing }) LoadPackingLists(packing);
+        if (_vm.Stations.FirstOrDefault(s => s.Number == station) is not { Packing: { } packing }) return;
+        SavePacking();
+        LoadPackingLists(packing);
+        // A checklist opened or come back: its history from OptiCloud, however old.
+        if (_historyFor.GetValueOrDefault(station) != packing.ActiveOrder) ReadOrderHistory(station, packing);
+    }
+
+    // What the rows say (OptiCloud or the journal, and this PC's own): every Pakning station's
+    // checklists follow them. A viewer, or a scan PC with no active order kept, shows the order of the
+    // newest check-out at the station.
+    void ApplyPacking(IReadOnlyList<ScanEvent> events)
+    {
+        if (_showcase) return;
+        foreach (var (number, packing) in PackingStations())
+        {
+            packing.Apply(events, number);
+            if (_settings.Mode == StationMode.Viewer || packing.ActiveOrder is null)
+                packing.Activate(PackingStation.ActiveFromRows(events, number) ?? packing.ActiveOrder);
+            LoadPackingLists(packing);
+            if (_historyFor.GetValueOrDefault(number) != packing.ActiveOrder) ReadOrderHistory(number, packing);
+        }
+        SavePacking();
+        _vm.RefreshSoon();
+    }
+
+    void ReadOrderHistories(DateTimeOffset now)
+    {
+        _orderHistoryAt = now;
+        if (_showcase) return;
+        foreach (var (number, packing) in PackingStations()) ReadOrderHistory(number, packing);
+    }
+
+    // The active order's rows however old (an order is often assembled days before it is packed),
+    // in the background; its checklist follows them and this PC's own. Not connected: nothing.
+    void ReadOrderHistory(int station, PackingStation packing)
+    {
+        if (packing.ActiveOrder is not { } order || _showcase) return;
+        _historyFor[station] = order;
+        if (!_historyReading.Add(order)) return;
+        _ = Task.Run(async () =>
+        {
+            IReadOnlyList<ScanEvent>? rows = null;
+            try { rows = await _cloud.ReadOrderAsync(order); }
+            catch (Exception ex) { Log.Write($"Pakning: ordre {order} kunne ikke læses: {ex.Message}"); }
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _historyReading.Remove(order);
+                if (rows is null) return;
+                packing.Checklist(order).Apply(rows.Concat(_recorded.Where(e => e.Barcode.Order == order)));
+                SavePacking();
+                _vm.RefreshSoon();
+            });
+        });
     }
 
     // The lists the station lacks, and the active order's again when it was read a while ago.

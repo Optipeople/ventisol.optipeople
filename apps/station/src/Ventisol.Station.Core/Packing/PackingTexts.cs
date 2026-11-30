@@ -1,5 +1,10 @@
 namespace Ventisol.Station.Core.Packing;
 
+// The short sound a Pakning station plays after a scan ("Lyd ved pakning"): Ok, a piece checked out;
+// Done, the order complete; Warn, anything amber or refused. The scanner's own beep says "read";
+// this says "accepted" (docs/plan-packing-checklist.md §2.4, §6).
+public enum PackingCue { None, Ok, Done, Warn }
+
 // The Danish words of a Pakning station (docs/plan-packing-checklist.md §2.4), in Core so they are
 // tested. The tile's flash (OutcomeTexts.Flash) and the Pakkeliste widget both use them.
 public static class PackingTexts
@@ -89,6 +94,12 @@ public static class PackingTexts
             return new(false, $"{piece} tjekket ud igen", counter);
         return new(false, $"{piece} tjekket ud", counter);
     }
+
+    // The sound for an outcome at a Pakning station: as its flash is green or amber, Done for complete.
+    public static PackingCue Cue(StationOutcome o, StationConfig station) =>
+        o.Packing is { Completed: true } && o.Kind == OutcomeKind.CheckedOut ? PackingCue.Done
+        : OutcomeTexts.Flash(o, station, multi: false).Warn ? PackingCue.Warn
+        : o.Kind == OutcomeKind.CheckedOut ? PackingCue.Ok : PackingCue.None;
 
     // The flash at the packing station when the piece was still in progress at another station, which
     // got its Out at the check-out time.

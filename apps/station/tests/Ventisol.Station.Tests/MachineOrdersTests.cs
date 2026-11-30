@@ -1354,4 +1354,26 @@ public sealed class MachineOrdersTests : IDisposable
         Assert.Equal(B, MachineOrders.DesiredFrom(SessionSetups, [restarted])[M1].Number);
         Assert.Equal(state.Active, restarted.Active);
     }
+    // Pakning: the packing station's machine runs the order being packed, none when complete.
+    [Fact]
+    public void A_pakning_station_s_machine_runs_its_open_order()
+    {
+        var pack = Guid.NewGuid();
+        var ten = Guid.NewGuid();
+        StationSetup[] setups =
+        [
+            new(1, "Station 10", StationKind.Assembly, ten),
+            new(7, "Pakning", StationKind.Packing, pack, WorkMode: StationWorkMode.Pakning),
+        ];
+        var desired = new Dictionary<Guid, MachineOrder> { [ten] = new("058830010101"), [pack] = new("058830020101") };
+
+        var open = MachineOrders.WithPacking(desired, setups, new Dictionary<int, int?> { [7] = 58830 });
+        Assert.Equal("58830", open[pack].Number);
+        Assert.Equal([new OrderField("Ordre", "58830")], open[pack].Fields);
+        Assert.Equal("058830010101", open[ten].Number);
+
+        var done = MachineOrders.WithPacking(desired, setups, new Dictionary<int, int?> { [7] = null });
+        Assert.Equal(MachineOrder.None, done[pack]);
+        Assert.Equal("058830020101", MachineOrders.WithPacking(desired, setups, new Dictionary<int, int?>())[pack].Number);
+    }
 }

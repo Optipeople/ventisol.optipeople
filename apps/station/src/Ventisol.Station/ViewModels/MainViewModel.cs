@@ -120,10 +120,14 @@ public sealed partial class MainViewModel : ObservableObject
         if (stoppedAt is not null && outcome is { Kind: OutcomeKind.CheckedOut, Element: { } checkedOut, Packing.Completed: false })
             station.ShowFlash(Core.Packing.PackingTexts.StoppedElsewhere(checkedOut, stoppedAt), now);
         if (outcome.Kind == OutcomeKind.CheckedOut) PackingChanged?.Invoke(this, station.Number);
+        Answered?.Invoke(this, (station, outcome));
         // The Pakkeliste answers at the next tick, not a second later.
         if (station.IsPakning) _widgetsRefreshed = DateTimeOffset.MinValue;
         Scanned?.Invoke(this, EventArgs.Empty);
     }
+
+    // Raised for every scan a station answered, with its answer (the Pakning station's sound).
+    public event EventHandler<(StationViewModel Station, StationOutcome Outcome)>? Answered;
 
     // Raised after a change to a Pakning station's checklists (its number): a check-out there, or a
     // piece of it scanned in at an assembly station. The window saves packing.json and loads lists.

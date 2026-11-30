@@ -718,6 +718,24 @@
                                        Text="Elementer, der stadig er i gang, stoppes ved vagtens slut, når der ikke er sket noget på stationen i ventetiden. Standardvagt Ingen: stationen stoppes ikke." />
                         </StackPanel>
 
+                        <!-- ===== Pakning (docs/plan-packing-checklist.md §6) ===== -->
+                        <TextBlock Style="{StaticResource Section}" Text="PAKNING" />
+                        <StackPanel Width="880" HorizontalAlignment="Left">
+                            <Border Style="{StaticResource Row}">
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource Left}" Width="220" Text="Lyd ved pakning" />
+                                    <Border Style="{StaticResource Track}" Width="216" HorizontalAlignment="Left">
+                                        <UniformGrid Columns="2">
+                                            <RadioButton Style="{StaticResource Segment}" Content="Til" GroupName="packingsound" IsChecked="{Binding PackingSound}" />
+                                            <RadioButton Style="{StaticResource Segment}" Content="Fra" GroupName="packingsound" IsChecked="{Binding IsPackingSoundOff}" />
+                                        </UniformGrid>
+                                    </Border>
+                                </DockPanel>
+                            </Border>
+                            <TextBlock Style="{StaticResource Small}" Margin="220,16,0,0" TextWrapping="Wrap"
+                                       Text="En pakkestation med arbejdsform Pakning spiller en kort lyd, når et vindue er tjekket ud, når ordren er færdig, og ved en advarsel. Kun på scan-PC'en." />
+                        </StackPanel>
+
                         <!-- ===== Ordredokumenter ===== -->
                         <TextBlock Style="{StaticResource Section}" Text="ORDREDOKUMENTER" />
                         <StackPanel Width="880" HorizontalAlignment="Left">

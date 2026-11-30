@@ -145,6 +145,20 @@ public sealed class MachineOrders(TimeSpan? settle = null, bool held = false, Ti
         return desired;
     }
 
+    // A Pakning station's machine runs the order being packed while it is open (no per-element order
+    // at packing), none once it is complete or none is active (docs/plan-packing-checklist.md §6).
+    // packing: per Pakning station number, its open active order or null. Other machines as desired.
+    public static IReadOnlyDictionary<Guid, MachineOrder> WithPacking(IReadOnlyDictionary<Guid, MachineOrder> desired,
+        IEnumerable<StationSetup> setups, IReadOnlyDictionary<int, int?> packing)
+    {
+        var result = new Dictionary<Guid, MachineOrder>(desired);
+        foreach (var s in setups.Where(s => s.MachineId is not null && packing.ContainsKey(s.Number)))
+            result[s.MachineId!.Value] = packing[s.Number] is { } order
+                ? new MachineOrder(order.ToString(CultureInfo.InvariantCulture), [new("Ordre", order.ToString(CultureInfo.InvariantCulture))])
+                : MachineOrder.None;
+        return result;
+    }
+
     // The wish for each machine given. A change of Number starts the settle time again; the same
     // wish again changes nothing. Machines not given are left as they are. The same Number with
     // other fields (a new In time) never sets again, but its fields are sent again when the machine

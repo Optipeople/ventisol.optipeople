@@ -273,7 +273,10 @@ public sealed partial class SetupViewModel : ObservableObject
 
     // "Lyd ved pakning": a Pakning station plays a sound when a piece is accepted.
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPackingSoundOff))]
     public partial bool PackingSound { get; set; } = true;
+
+    public bool IsPackingSoundOff { get => !PackingSound; set { if (value) PackingSound = false; } }
 
     public bool IsShiftEndOff { get => !ShiftEndOn; set { if (value) ShiftEndOn = false; } }
 
@@ -695,7 +698,7 @@ public sealed partial class SetupStationViewModel : ObservableObject
         InitialScanner = s.ScannerSerial;
         MaxActive = s.MaxActive;
         _saved = s;
-        // Pakning isn't offered yet, but a station that has it (a newer app's file) keeps and shows it.
+        // Every offered Arbejdsform, and the station's own should a newer app's file have another.
         WorkModeOptions = [.. SetupRules.OfferedWorkModes.Append(s.WorkMode).Distinct().Select(m => new WorkModeOption(m))];
         WorkMode = WorkModeOptions.First(o => o.Mode == s.WorkMode);
     }
@@ -726,7 +729,7 @@ public sealed partial class SetupStationViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(WorkModeNote), nameof(IsWorkModeWarning))]
     public partial int MaxActive { get; set; } = 1;
 
-    // Arbejdsform: Enkel (scan in / scan out) or Session (Start / Pause / Hold).
+    // Arbejdsform: Enkel (scan in / scan out), Session (Start / Pause / Hold) or Pakning (only at a packing station).
     public IReadOnlyList<WorkModeOption> WorkModeOptions { get; }
 
     [ObservableProperty]
