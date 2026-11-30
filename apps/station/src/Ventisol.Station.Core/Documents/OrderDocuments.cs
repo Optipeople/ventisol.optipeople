@@ -58,6 +58,28 @@ public sealed record OrderDocumentLoad(
     internal IReadOnlyList<BsDrawingPage>? DrawingPages { get; init; }
 }
 
+// The files that give an order its positions (OrderDocuments.LoadListsAsync). Main: the order's
+// document as LoadAsync finds it. Bs: its newest BS list when Main is its list and the order has one
+// (the look's answer, whatever it was), else null.
+public sealed record OrderListsLoad(OrderDocumentLoad Main, OrderDocumentLoad? Bs)
+{
+    // The production list: the list, or a BS list standing alone for the order. Null when there is none.
+    public OrderDocument? List =>
+        Main is { Status: OrderDocumentLoadStatus.Ready, Kind: OrderDocumentKind.List or OrderDocumentKind.BsList, Document: { } d } ? d : null;
+
+    // The BS list beside the list, when it was read.
+    public OrderDocument? BsList => Bs is { Status: OrderDocumentLoadStatus.Ready, Kind: OrderDocumentKind.BsList, Document: { } d } ? d : null;
+
+    // The order has a BS list beside its list, and it could not be read now (not "there is none").
+    public bool BsUnread => Bs is { Status: not (OrderDocumentLoadStatus.Ready or OrderDocumentLoadStatus.NotFound or OrderDocumentLoadStatus.Off) };
+
+    // Changes when either file does: a newer print of the list or of the BS list.
+    public string? FileKey => List is null ? null : BsList is null ? Main.FileKey : $"{Main.FileKey}+{Bs!.FileKey}";
+
+    // Why there is no list, for the log.
+    public string Note => Main.Error ?? (Main is { Status: OrderDocumentLoadStatus.Ready, Kind: OrderDocumentKind.BsDrawings } ? "only BS drawings" : Main.Status.ToString());
+}
+
 // A PDF bigger than OrderDocuments.MaxPdfBytes: not read. An IOException, so it is handled as a
 // file that can't be read wherever nothing more is made of it.
 public sealed class OrderDocumentTooLargeException(string path, long size)
@@ -165,6 +187,20 @@ public sealed class OrderDocuments
             if (part is { Status: OrderDocumentLoadStatus.Ready, Position: not null, Kind: OrderDocumentKind.BsList }) load = part;
         }
         return load with { BsDrawings = await LoadBsDrawingsAsync(barcode, copies, ct).ConfigureAwait(false) };
+    }
+
+    // The files that give the order its positions, as the portal reads them (apps/web
+    // lib/orderdoc/order-lists.ts): its document (the list, else a BS list standing alone, else its
+    // drawings), and beside a list the newest BS list. Drawings are not read here.
+    public async Task<OrderListsLoad> LoadListsAsync(int order, CancellationToken ct = default)
+    {
+        var code = new Barcode($"0{order:D5}010101", order, 1, 1, 1);
+        var main = await LoadKindAsync(code, null, ct).ConfigureAwait(false);
+        if (main is not { Status: OrderDocumentLoadStatus.Ready, Kind: OrderDocumentKind.List } || !Knows(order, OrderDocumentKind.BsList))
+            return new(main, null);
+        // OptiCloud just failed to answer for the list: its BS list is not waited for too, its copy answers.
+        var bs = await LoadKindAsync(code, OrderDocumentKind.BsList, ct, main.FromCopy && Folder is null).ConfigureAwait(false);
+        return new(main, bs);
     }
 
     Task<OrderDocumentLoad> LoadKindAsync(Barcode barcode, OrderDocumentKind? kind, CancellationToken ct, bool copiesOnly = false) =>

@@ -82,6 +82,41 @@ public class PackingListTests
     }
 
     [Fact]
+    public void The_BS_list_adds_the_positions_the_list_lacks_with_their_antal()
+    {
+        // Order 58931: the list has 1 and 3, the BS list (bue/skrå) 2 and 3.1, and 1 again.
+        var list = PackingDocs.Document(58931, PackingDocs.Position(1, 3), PackingDocs.Position(3, 1));
+        var bs = PackingDocs.Document(58931, PackingDocs.Position(2, 2, system: "Bue"), PackingDocs.Position(1, 9), PackingDocs.Position(3, 1, sub: 1));
+
+        var merged = PackingList.FromDocuments(58931, list, bs);
+
+        Assert.Equal(["1", "3", "2", "3.1"], merged.Positions.Select(p => p.Label));
+        // The list wins for a position in both.
+        Assert.Equal([3, 1, 2, 1], merged.Positions.Select(p => p.Quantity!.Value));
+        Assert.Equal("Bue", merged.Positions[2].Text);
+        Assert.True(merged.Known);
+        Assert.Equal(7, merged.Expected);
+        Assert.True(merged.Expects(Code("058931020102")));
+        Assert.False(merged.Expects(Code("058931020103")));
+        Assert.True(merged.Expects(Code("058931030201")));
+        Assert.False(merged.Expects(Code("058931010104")));
+
+        Assert.Equal(["1", "3"], PackingList.FromDocuments(58931, list, null).Positions.Select(p => p.Label));
+    }
+
+    [Fact]
+    public void The_header_is_the_lists_else_the_BS_lists()
+    {
+        var bare = new OrderDocument(null, 1, OrderDocumentHeader.Empty with { OrderNumber = 58931 }, [PackingDocs.Position(1, 1)], []);
+        var bs = PackingDocs.Document(58931, PackingDocs.Position(2, 1));
+
+        var merged = PackingList.FromDocuments(58931, bare, bs);
+
+        Assert.Equal(("Jensen Byg ApS", 48), (merged.Customer, merged.DeliveryWeek));
+        Assert.Equal(2, merged.Expected);
+    }
+
+    [Fact]
     public void A_piece_code_is_the_label_digits()
     {
         Assert.Equal("002634010301", PackingList.Code(2634, 1, 3, 1).Raw);

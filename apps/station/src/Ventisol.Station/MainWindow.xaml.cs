@@ -828,9 +828,11 @@ public partial class MainWindow : Window
         foreach (var order in orders) LoadPackingList(packing, order);
     }
 
-    // The order's production list from its PDF, in the background (a scan never waits on it). No PDF,
-    // or no documents set up: the list is the pieces seen in the scans ("Uden produktionsliste"). A
-    // newer print of the PDF (another FileKey) replaces the list; the ticks stay.
+    // The order's production list from its PDF, plus the positions only its BS list has (bue/skrå), in
+    // the background (a scan never waits on it). No PDF, or no documents set up: the list is the pieces
+    // seen in the scans ("Uden produktionsliste"). A newer print of the PDF or of the BS list (another
+    // FileKey) replaces the list; the ticks stay. A BS list that can't be read just now leaves a list
+    // already shown as it is.
     void LoadPackingList(PackingStation packing, int order)
     {
         if (!_listLoading.Add(order)) return;
@@ -838,14 +840,14 @@ public partial class MainWindow : Window
         {
             PackingList? list = null;
             string? key = null, note = null;
+            var bsUnread = false;
             try
             {
                 if (_documents.IsOn)
                 {
-                    var load = await _documents.LoadAsync(PackingList.Code(order, 1, 1, 1));
-                    if (load is { Status: OrderDocumentLoadStatus.Ready, Kind: OrderDocumentKind.List, Document: { Positions.Count: > 0 } doc })
-                        (list, key) = (PackingList.FromDocument(order, doc), load.FileKey);
-                    else note = load.Error ?? load.Status.ToString();
+                    var load = await _documents.LoadListsAsync(order);
+                    if (PackingList.FromLoad(order, load) is { } l) (list, key, bsUnread) = (l, load.FileKey, load.BsUnread);
+                    else note = load.Note;
                 }
                 else note = "documents off";
             }
@@ -856,7 +858,8 @@ public partial class MainWindow : Window
                 var had = packing.Find(order)?.List;
                 if (list is not null)
                 {
-                    if (had is not { Source: PackingListSource.Document } || _listRead.GetValueOrDefault(order).FileKey != key) packing.SetList(list);
+                    if (had is { Source: PackingListSource.Document } && bsUnread) key = null;
+                    else if (had is not { Source: PackingListSource.Document } || _listRead.GetValueOrDefault(order).FileKey != key) packing.SetList(list);
                 }
                 else if (had is not { Source: PackingListSource.Document })
                 {

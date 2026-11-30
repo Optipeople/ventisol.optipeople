@@ -152,6 +152,29 @@ public class PackingChecklistTests
     }
 
     [Fact]
+    public void A_BS_list_that_comes_later_turns_its_extras_into_counted_pieces_and_keeps_the_ticks()
+    {
+        var list = PackingDocs.Document(58931, PackingDocs.Position(1, 1), PackingDocs.Position(3, 1));
+        var c = new PackingChecklist(58931, PackingList.FromDocument(58931, list));
+        c.Check(Code("058931010101"), T0);
+        var bue = c.Check(Code("058931020101"), T0);
+        Assert.True(bue.Extra);
+        Assert.Equal((1, 2), (c.Count, c.Expected));
+
+        c.SetList(PackingList.FromDocuments(58931, list, PackingDocs.Document(58931, PackingDocs.Position(2, 2, system: "Bue"))));
+
+        Assert.False(c.IsExtra(Code("058931020101")));
+        Assert.Equal((2, 4), (c.Count, c.Expected));
+        Assert.DoesNotContain(c.Rows(), r => r.Extra);
+        Assert.Equal(["1", "3", "2"], c.Rows().Select(r => r.Position.Label));
+        Assert.False(c.IsComplete);
+
+        c.Check(Code("058931030101"), T0);
+        c.Check(Code("058931020102"), T0);
+        Assert.True(c.IsComplete);
+    }
+
+    [Fact]
     public void Without_a_list_it_shows_the_pieces_checked_and_is_never_complete()
     {
         var c = new PackingChecklist(58830);

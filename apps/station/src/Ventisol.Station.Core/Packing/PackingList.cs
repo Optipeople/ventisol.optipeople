@@ -43,19 +43,38 @@ public sealed record PackingList(int Order, string? Customer, int? DeliveryWeek,
             : [];
 
     // From the order's production list. A position printed "5.1" is the barcode's sub-position 02.
-    public static PackingList FromDocument(int order, OrderDocument document) => new(
-        order,
-        document.Header.CustomerName,
-        document.Header.DeliveryWeek,
-        [.. document.Positions.Select(p => new PackingPosition(
+    public static PackingList FromDocument(int order, OrderDocument document) => FromDocuments(order, document, null);
+
+    // From the order's production list and its BS list (bue/skrå), as the portal counts an order's
+    // positions (apps/web lib/orderdoc/order-lists.ts, mergeBsPositions): the list's positions, then
+    // those of the BS list the list does not have. The same position is the same number and printed
+    // sub-number ("5" is not "5.1"); one in both is the list's. The header is the list's, else the BS
+    // list's. No BS list: the list alone.
+    public static PackingList FromDocuments(int order, OrderDocument document, OrderDocument? bs)
+    {
+        var taken = document.Positions.Select(p => (p.Number, p.SubNumber)).ToHashSet();
+        var positions = bs is null ? document.Positions : document.Positions.Concat(bs.Positions.Where(p => !taken.Contains((p.Number, p.SubNumber))));
+        return new(
+            order,
+            document.Header.CustomerName ?? bs?.Header.CustomerName,
+            document.Header.DeliveryWeek ?? bs?.Header.DeliveryWeek,
+            PositionsOf(positions),
+            PackingListSource.Document);
+    }
+
+    // The order's lists as read: null when there is no list (nor a BS list standing alone) with a position.
+    public static PackingList? FromLoad(int order, OrderListsLoad load) =>
+        load.List is { } list && FromDocuments(order, list, load.BsList) is { Positions.Count: > 0 } l ? l : null;
+
+    static PackingPosition[] PositionsOf(IEnumerable<OrderPosition> positions) =>
+        [.. positions.Select(p => new PackingPosition(
             p.Number,
             p.SubNumber is { } sub ? sub + 1 : 1,
             p.Label,
             p.System,
             p.Fields.Select(f => f.Opening).FirstOrDefault(o => !string.IsNullOrWhiteSpace(o)),
             p.SizeWithoutCoupling?.Text,
-            p.Quantity is > 0 ? p.Quantity : null))],
-        PackingListSource.Document);
+            p.Quantity is > 0 ? p.Quantity : null))];
 
     // No list: the positions of the order seen in any scan, in position order, Antal unknown.
     public static PackingList FromScans(int order, IEnumerable<ScanEvent> events) => new(

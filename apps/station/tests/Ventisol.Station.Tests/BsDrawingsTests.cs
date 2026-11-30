@@ -6,6 +6,7 @@ using UglyToad.PdfPig.Writer;
 using Ventisol.Station.Core;
 using Ventisol.Station.Core.Cloud;
 using Ventisol.Station.Core.Documents;
+using Ventisol.Station.Core.Packing;
 
 namespace Ventisol.Station.Tests;
 
@@ -441,5 +442,142 @@ public sealed class BsDrawingsTests : IDisposable
         Assert.Equal(2, load.Position!.Number);
         Assert.True(load.BsDrawings!.FromCopy);
         Assert.Equal(0, load.BsDrawingsPage);
+    }
+
+    // ---- The order's positions for the packing list: its list plus what only its BS list has
+
+    static IEnumerable<string> Labels(PackingList? list) => list!.Positions.Select(p => p.Label);
+
+    [Theory]
+    [InlineData("58931_20261127.pdf", "58931_20261127BS.pdf")]
+    [InlineData("58931_20261112.pdf", "B S 58931_20261112.pdf")]
+    [InlineData("58931_20261127.pdf", "58931_20261127_BS (1).pdf")]
+    public async Task The_packing_list_has_the_list_and_the_positions_only_the_BS_list_has(string list, string bsList)
+    {
+        Put(list, List(1, 3));
+        Put(bsList, List(2, 3, 4));
+        Put("58931_20261127BS tegninger.pdf", Drawings(2, 4));
+
+        var load = await Share().LoadListsAsync(58931);
+
+        Assert.Equal(OrderDocumentKind.List, load.Main.Kind);
+        Assert.Equal(OrderDocumentKind.BsList, load.Bs!.Kind);
+        Assert.Equal(["1", "3", "2", "4"], Labels(PackingList.FromLoad(58931, load)));
+        Assert.Equal($"{load.Main.FileKey}+{load.Bs.FileKey}", load.FileKey);
+        Assert.False(load.BsUnread);
+    }
+
+    [Fact]
+    public async Task Without_a_BS_list_the_packing_list_is_the_list_alone_and_a_BS_list_alone_stands_for_the_order()
+    {
+        Put("58931_20261127.pdf", List(1, 3));
+        Put("58931_20261127BS tegninger.pdf", Drawings(2));
+        var load = await Share().LoadListsAsync(58931);
+        Assert.Null(load.Bs);
+        Assert.Equal(["1", "3"], Labels(PackingList.FromLoad(58931, load)));
+        Assert.Equal(load.Main.FileKey, load.FileKey);
+
+        Put("58932_20261127BS.pdf", List(2, 4));
+        var alone = await Share().LoadListsAsync(58932);
+        Assert.Equal(OrderDocumentKind.BsList, alone.Main.Kind);
+        Assert.Equal(["2", "4"], Labels(PackingList.FromLoad(58932, alone)));
+
+        // Drawings never give positions.
+        Put("58933_20261127BS tegninger.pdf", Drawings(2));
+        var drawings = await Share().LoadListsAsync(58933);
+        Assert.Null(PackingList.FromLoad(58933, drawings));
+        Assert.Null(drawings.FileKey);
+        Assert.Equal("only BS drawings", drawings.Note);
+        Assert.Null(PackingList.FromLoad(58934, await Share().LoadListsAsync(58934)));
+    }
+
+    [Fact]
+    public async Task A_newer_BS_list_or_list_gives_another_file_key_and_its_positions()
+    {
+        Put("58931_20261127.pdf", List(1, 3));
+        Put("58931_20261127BS.pdf", List(2));
+        var docs = Share();
+        var first = await docs.LoadListsAsync(58931);
+        Assert.Equal(["1", "3", "2"], Labels(PackingList.FromLoad(58931, first)));
+
+        Put("58931_20261128BS.pdf", List(2, 5));
+        var newerBs = await docs.LoadListsAsync(58931);
+        Assert.Equal(["1", "3", "2", "5"], Labels(PackingList.FromLoad(58931, newerBs)));
+        Assert.NotEqual(first.FileKey, newerBs.FileKey);
+
+        Put("58931_20261129.pdf", List(1, 3, 5));
+        var newerList = await docs.LoadListsAsync(58931);
+        Assert.Equal(["1", "3", "5", "2"], Labels(PackingList.FromLoad(58931, newerList)));
+        Assert.NotEqual(newerBs.FileKey, newerList.FileKey);
+    }
+
+    [Fact]
+    public async Task A_BS_list_that_cannot_be_read_leaves_the_list_and_says_so()
+    {
+        Put("58931_20261127.pdf", List(1, 3));
+        Put("58931_20261127BS.pdf", "not a pdf"u8.ToArray());
+
+        var load = await Share().LoadListsAsync(58931);
+
+        Assert.Equal(["1", "3"], Labels(PackingList.FromLoad(58931, load)));
+        Assert.True(load.BsUnread);
+        Assert.Null(load.BsList);
+        Assert.Equal(load.Main.FileKey, load.FileKey);
+    }
+
+    [Fact(Timeout = 10000)]
+    public async Task From_opticloud_and_from_the_copies_the_packing_list_has_the_BS_positions_too()
+    {
+        var cacheDir = Path.Combine(_root, "cache");
+        var api = Cloud(new()
+        {
+            ["58931_20261127.pdf"] = List(1, 3),
+            ["58931_20261127BS.pdf"] = List(2),
+            ["58931_20261127BS tegninger.pdf"] = Drawings(2),
+        });
+        using (var client = api.Client())
+        {
+            var load = await FromCloud(client, new OrderDocumentCache(cacheDir)).LoadListsAsync(58931);
+            Assert.Equal(["1", "3", "2"], Labels(PackingList.FromLoad(58931, load)));
+            // The drawings are not fetched for the list.
+            Assert.Equal(2, api.Count("api/MasterDataBlob/Get"));
+        }
+
+        // After a restart, before the connection is up.
+        var copy = await FromCloud(null, new OrderDocumentCache(cacheDir)).LoadListsAsync(58931);
+        Assert.True(copy.Main.FromCopy);
+        Assert.Equal(["1", "3", "2"], Labels(PackingList.FromLoad(58931, copy)));
+    }
+
+    [BsSamplesFact]
+    public void Every_sample_BS_list_adds_only_positions_its_list_lacks()
+    {
+        foreach (var file in BsSamplesFactAttribute.BsLists())
+        {
+            OrderDocumentLocator.TryParseFileName(Path.GetFileName(file), out OrderFileName name);
+            var bs = OrderDocumentParser.Parse(file);
+            var listFile = Directory.GetFiles(OrderDocSamples.Folder!, "*.pdf").FirstOrDefault(f =>
+                OrderDocumentLocator.TryParseFileName(Path.GetFileName(f), out OrderFileName n) && n.Order == name.Order && n.Kind == OrderDocumentKind.List);
+            if (listFile is null) continue;
+            var list = OrderDocumentParser.Parse(listFile);
+            var merged = PackingList.FromDocuments(name.Order, list, bs);
+            Assert.Equal(list.Positions.Select(p => p.Label), merged.Positions.Take(list.Positions.Count).Select(p => p.Label));
+            var listLabels = list.Positions.Select(p => p.Label).ToHashSet();
+            Assert.All(merged.Positions.Skip(list.Positions.Count), p => Assert.DoesNotContain(p.Label, listLabels));
+            Assert.All(merged.Positions.Skip(list.Positions.Count), p => Assert.NotNull(p.Quantity));
+        }
+    }
+}
+
+// The sample folder holds a BS list ("58931_20261127BS.pdf"); else the test is skipped.
+public sealed class BsSamplesFactAttribute : FactAttribute
+{
+    public static IEnumerable<string> BsLists() => OrderDocSamples.Folder is not { } folder ? [] :
+        Directory.GetFiles(folder, "*.pdf").Where(f =>
+            OrderDocumentLocator.TryParseFileName(Path.GetFileName(f), out OrderFileName n) && n.Kind == OrderDocumentKind.BsList);
+
+    public BsSamplesFactAttribute()
+    {
+        if (!BsLists().Any()) Skip = "No BS list among the sample PDFs";
     }
 }

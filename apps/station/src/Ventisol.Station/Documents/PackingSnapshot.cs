@@ -36,9 +36,9 @@ static class PackingSnapshot
             PackingList? list = null;
             if (folder != "-")
             {
-                var load = await new OrderDocuments(new OrderDocumentLocator(folder)).LoadAsync(PackingList.Code(order, 1, 1, 1));
-                if (load is { Status: OrderDocumentLoadStatus.Ready, Document: { Positions.Count: > 0 } doc }) list = PackingList.FromDocument(order, doc);
-                else Log.Write($"Packing snapshot: no list for {order} in {folder} ({load.Status}), a made-up one is used");
+                var load = await new OrderDocuments(new OrderDocumentLocator(folder)).LoadListsAsync(order);
+                list = PackingList.FromLoad(order, load);
+                if (list is null) Log.Write($"Packing snapshot: no list for {order} in {folder} ({load.Note}), a made-up one is used");
             }
             list ??= PackingList.FromDocument(order, MadeUp(order));
 
