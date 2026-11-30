@@ -24,6 +24,37 @@ public static class PackingTexts
     public static string Counter(PackingChecklist c) =>
         Counter(c.List is { Known: true } ? c.Count : c.CheckedOut, c.Expected, c.List is null);
 
+    // "1485,0 * 1380,0" as printed: "1485 x 1380". Null or blank: "".
+    public static string Size(string? printed) =>
+        string.IsNullOrWhiteSpace(printed) ? "" : System.Text.RegularExpressions.Regex.Replace(printed.Trim(), @",0+(?!\d)", "").Replace(" * ", " x ").Replace("*", " x ");
+
+    // "Jensen Byg ApS · Lev. uge 48"; without a list "Uden produktionsliste"; while it loads, Loading.
+    public static string Header(PackingChecklist c) => c.List switch
+    {
+        null => Loading,
+        { Source: PackingListSource.Scans } => WithoutList,
+        var l => string.Join(" · ", new[] { l.Customer, l.DeliveryWeek is { } w ? $"Lev. uge {w}" : null }.Where(x => !string.IsNullOrWhiteSpace(x))),
+    };
+
+    // A row's count: "3 af 3" with Antal known, "ekstra" for extras, else how many are checked out
+    // ("2 tjekket ud", or Antal ukendt with none).
+    public static string RowCount(PackingRow r) =>
+        r.Extra ? Extra
+        : r.Position.Quantity is { } q ? $"{r.Checked} af {q}"
+        : r.Checked > 0 ? $"{r.Checked} tjekket ud" : QuantityUnknown;
+
+    // A chip's tooltip: when it was checked out, or where it went back to.
+    public static string? ChipTip(PackingChip c) => c.State switch
+    {
+        PieceState.Checked => $"Stk. {c.Piece} tjekket ud kl. {c.At:HH':'mm}",
+        PieceState.Returned => Returned(c.ReturnedTo ?? ""),
+        _ => null,
+    };
+
+    // "Åbne ordrer: 58831  3 af 9   ·   58790  7 af 8"; null with none.
+    public static string? OpenStrip(IReadOnlyList<PackingChecklist> open) =>
+        open.Count == 0 ? null : "Åbne ordrer: " + string.Join("   ·   ", open.Select(Strip));
+
     // "Tilbage i produktion (Station 30)"
     public static string Returned(string station) => $"Tilbage i produktion ({station})";
 

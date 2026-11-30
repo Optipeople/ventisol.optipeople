@@ -1,0 +1,98 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using Ventisol.Station.Core;
+using Ventisol.Station.Core.Packing;
+
+namespace Ventisol.Station.ViewModels;
+
+// One chip: a piece of a position. Text is its number.
+public sealed record PackingChipView(string Text, PieceState State, string? Tip)
+{
+    public bool Checked => State == PieceState.Checked;
+    public bool Returned => State == PieceState.Returned;
+}
+
+// One row of the checklist as the widget draws it (docs/plan-packing-checklist.md §2.2).
+// Last: the row of the piece scanned last, marked and scrolled into view.
+public sealed record PackingRowView(string Key, string Label, string Text, string Size, IReadOnlyList<PackingChipView> Chips, string Count,
+    bool Done, bool Extra, bool Returned, bool Last);
+
+// What the Pakkeliste widget binds to: the checklist of a Pakning station's active order, the
+// message line, and the open orders. Refreshed once a second (and after a scan) from the station's
+// PackingStation; the rows are only rebuilt when the checklist changed. The pallet panel waits for
+// pallets at packing (plan step 11) and is not shown yet.
+public sealed partial class PackingViewModel(StationViewModel station) : ObservableObject
+{
+    string? _shape;
+
+    public StationViewModel Station => station;
+    public string StationName => station.Name;
+    public string IdleText => PackingTexts.Idle;
+
+    [ObservableProperty] public partial bool HasOrder { get; private set; }
+    [ObservableProperty] public partial string OrderText { get; private set; } = "";
+    [ObservableProperty] public partial string HeaderText { get; private set; } = "";
+    [ObservableProperty] public partial string CounterText { get; private set; } = "";
+    [ObservableProperty] public partial bool IsComplete { get; private set; }
+    // A piece of the order went back to production: the order is open again.
+    [ObservableProperty] public partial bool HasReturned { get; private set; }
+    [ObservableProperty] public partial IReadOnlyList<PackingRowView> Rows { get; private set; } = [];
+
+    // The answer to the last scan at the station, and when; Warn colours it amber.
+    [ObservableProperty] public partial string MessageText { get; private set; } = "";
+    [ObservableProperty] public partial string MessageTime { get; private set; } = "";
+    [ObservableProperty] public partial bool IsMessageWarn { get; private set; }
+
+    // "Åbne ordrer: 58831  3 af 9 · ..."; empty with none.
+    [ObservableProperty] public partial string StripText { get; private set; } = "";
+
+    // Pallets at packing are not built yet (plan step 11): the panel stays hidden.
+    public bool ShowsPallet => false;
+
+    public void Refresh(DateTimeOffset now)
+    {
+        var packing = station.Packing;
+        var c = packing?.Shown(now);
+
+        if (station.LastAnswer is { } answer)
+        {
+            MessageText = string.IsNullOrEmpty(answer.Flash.Detail) ? answer.Flash.Title : $"{answer.Flash.Title} · {answer.Flash.Detail}";
+            MessageTime = answer.At.ToString("HH':'mm");
+            IsMessageWarn = answer.Flash.Warn;
+        }
+        StripText = packing is null ? "" : PackingTexts.OpenStrip(packing.OpenOrders(now)) ?? "";
+
+        HasOrder = c is not null;
+        if (c is null)
+        {
+            if (_shape is null) return;
+            _shape = null;
+            Rows = [];
+            OrderText = HeaderText = CounterText = "";
+            IsComplete = HasReturned = false;
+            return;
+        }
+
+        OrderText = $"Ordre {c.Order}";
+        HeaderText = PackingTexts.Header(c);
+        CounterText = PackingTexts.Counter(c);
+        IsComplete = c.IsComplete;
+        HasReturned = c.HasReturned;
+
+        // Rows only when something in them changed: the order, a tick, the list, the piece scanned last.
+        var last = station.LastPiece is { } p && p.Order == c.Order ? p : null;
+        var shape = $"{c.Order}|{c.List?.GetHashCode()}|{string.Join(",", c.Ticks.Select(t => $"{t.Barcode.Raw}{t.ReturnedTo}"))}|{last?.Raw}";
+        if (shape == _shape) return;
+        _shape = shape;
+        Rows = [.. c.Rows().Select(r => new PackingRowView(
+            $"{r.Position.Number}.{r.Position.SubPosition}{(r.Extra ? "+" : "")}",
+            $"Pos. {r.Position.Label}",
+            r.Extra && r.Position.Text is null ? "Ikke på listen" : r.Position.Text ?? "",
+            PackingTexts.Size(r.Position.Size),
+            [.. r.Chips.Select(x => new PackingChipView($"{x.Piece}", x.State, PackingTexts.ChipTip(x)))],
+            PackingTexts.RowCount(r),
+            r.Done,
+            r.Extra,
+            r.Chips.Any(x => x.State == PieceState.Returned),
+            last is not null && r.Position.Holds(last) && r.Extra == c.IsExtra(last)))];
+    }
+}

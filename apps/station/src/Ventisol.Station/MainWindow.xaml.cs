@@ -9,6 +9,7 @@ using System.Windows.Threading;
 using Ventisol.Station.Core;
 using Ventisol.Station.Core.Cloud;
 using Ventisol.Station.Core.Documents;
+using Ventisol.Station.Core.Packing;
 using Ventisol.Station.Documents;
 using Ventisol.Station.Scanning;
 using Ventisol.Station.ViewModels;
@@ -101,7 +102,7 @@ public partial class MainWindow : Window
         foreach (var spec in widgets)
         {
             // A document widget for a station that has since been taken out of the setup goes with it.
-            if (spec.Kind == WidgetKind.Document && !_vm.Stations.Any(s => s.Number == spec.Station)) { _layout.Remove(spec.Id); continue; }
+            if (spec.Kind is WidgetKind.Document or WidgetKind.Packing && !_vm.Stations.Any(s => s.Number == spec.Station)) { _layout.Remove(spec.Id); continue; }
             _vm.AddWidget(MakeWidget(spec));
         }
         _document = new OrderDocumentViewModel(_documents);
@@ -155,6 +156,8 @@ public partial class MainWindow : Window
         _vm.Scanned += (_, _) => { CloseMenu(); ShowReport(false); FollowDocument(); };
         // The document of an element scanned in is fetched now, so a tap on the station shows it at once.
         _vm.Recorded += (_, r) => { if (r.Kind == ScanKind.In) PrefetchDocument(r.Barcode); };
+        // A Pakning station's checklists changed: the lists it lacks are read.
+        _vm.PackingChanged += (_, n) => OnPackingChanged(n);
 
         _clock.Tick += Ui.SafeTick(OnTick);
         _clock.Start();
@@ -232,6 +235,7 @@ public partial class MainWindow : Window
         var today = ScanReplay.Replay(events, _vm.Stations.Select(s => s.Config), CloudSync.Midnight(now));
         _shiftEnd.Loaded(loaded);
         // A refresh can bring a station's last element done; a document widget on an idle station shows it.
+        _loadedEvents = loaded.Events;
         if (loaded.Refresh)
         {
             _vm.ApplyDone(today);
@@ -701,7 +705,73 @@ public partial class MainWindow : Window
     }
 
     WidgetViewModel MakeWidget(WidgetSpec spec) =>
-        WidgetViewModel.Create(spec, () => new OrderDocumentViewModel(_documents) { ShowsPages = false });
+        WidgetViewModel.Create(spec, () => new OrderDocumentViewModel(_documents) { ShowsPages = false },
+            n => _vm.Stations.FirstOrDefault(s => s.Number == n && s.IsPakning));
+
+    // ===== Pakning (docs/plan-packing-checklist.md) =====
+
+    // A list read is checked again for a newer print (or a share that is back) after this long.
+    static readonly TimeSpan ListRecheck = TimeSpan.FromMinutes(2);
+    // The rows read last from OptiCloud (or the journal), for a list made from the scans.
+    IReadOnlyList<ScanEvent> _loadedEvents = [];
+    // Orders whose list is being read now, and per order the file read last and when.
+    readonly HashSet<int> _listLoading = [];
+    readonly Dictionary<int, (string? FileKey, DateTimeOffset At)> _listRead = [];
+
+    void OnPackingChanged(int station)
+    {
+        if (_vm.Stations.FirstOrDefault(s => s.Number == station) is { Packing: { } packing }) LoadPackingLists(packing);
+    }
+
+    // The lists the station lacks, and the active order's again when it was read a while ago.
+    void LoadPackingLists(PackingStation packing)
+    {
+        var orders = packing.NeedList().ToList();
+        if (packing.ActiveOrder is { } active && !orders.Contains(active)
+            && (!_listRead.TryGetValue(active, out var read) || DateTimeOffset.Now - read.At > ListRecheck)) orders.Add(active);
+        foreach (var order in orders) LoadPackingList(packing, order);
+    }
+
+    // The order's production list from its PDF, in the background (a scan never waits on it). No PDF,
+    // or no documents set up: the list is the pieces seen in the scans ("Uden produktionsliste"). A
+    // newer print of the PDF (another FileKey) replaces the list; the ticks stay.
+    void LoadPackingList(PackingStation packing, int order)
+    {
+        if (!_listLoading.Add(order)) return;
+        _ = Task.Run(async () =>
+        {
+            PackingList? list = null;
+            string? key = null, note = null;
+            try
+            {
+                if (_documents.IsOn)
+                {
+                    var load = await _documents.LoadAsync(PackingList.Code(order, 1, 1, 1));
+                    if (load is { Status: OrderDocumentLoadStatus.Ready, Kind: OrderDocumentKind.List, Document: { Positions.Count: > 0 } doc })
+                        (list, key) = (PackingList.FromDocument(order, doc), load.FileKey);
+                    else note = load.Error ?? load.Status.ToString();
+                }
+                else note = "documents off";
+            }
+            catch (Exception ex) { note = ex.Message; }
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _listLoading.Remove(order);
+                var had = packing.Find(order)?.List;
+                if (list is not null)
+                {
+                    if (had is not { Source: PackingListSource.Document } || _listRead.GetValueOrDefault(order).FileKey != key) packing.SetList(list);
+                }
+                else if (had is not { Source: PackingListSource.Document })
+                {
+                    packing.SetList(PackingList.FromScans(order, _loadedEvents.Concat(_recorded)));
+                    if (had is null) Log.Write($"Pakning: ingen produktionsliste for ordre {order} ({note}), viser de scannede");
+                }
+                _listRead[order] = (key ?? _listRead.GetValueOrDefault(order).FileKey, DateTimeOffset.Now);
+                _vm.RefreshSoon();
+            });
+        });
+    }
 
     // Finds and reads the element's document and renders its drawing, in the background. A scan never waits on it.
     void PrefetchDocument(Barcode barcode)
@@ -835,6 +905,11 @@ public partial class MainWindow : Window
         PickerItems.Children.Add(PickerHeader("Dokument for station"));
         foreach (var s in _vm.Stations)
             PickerItems.Children.Add(PickerItem(s.Name, () => AddWidget(new WidgetSpec(NewWidgetId(), WidgetKind.Document, Station: s.Number), 4, 3)));
+        // A Pakning station's checklist (docs/plan-packing-checklist.md §2.2), about 8 x 4 cells.
+        var packing = _vm.Stations.Where(s => s.IsPakning).ToList();
+        if (packing.Count > 0) PickerItems.Children.Add(PickerHeader("Pakkeliste"));
+        foreach (var s in packing)
+            PickerItems.Children.Add(PickerItem(s.Name, () => AddWidget(new WidgetSpec(NewWidgetId(), WidgetKind.Packing, Station: s.Number), 8, 4)));
     }
 
     static string NewWidgetId() => $"widget-{Guid.NewGuid():N}"[..15];

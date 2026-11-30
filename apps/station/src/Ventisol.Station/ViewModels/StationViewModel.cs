@@ -40,6 +40,22 @@ public sealed partial class StationViewModel : ObservableObject
 
     // A Pakning station: its checklists (docs/plan-packing-checklist.md); null at any other.
     public Core.Packing.PackingStation? Packing => (Workflow as PackingWorkflow)?.Packing;
+    public bool IsPakning => Packing is not null;
+
+    // Pakning: the tile's short form of the active order ("Ordre 58830 · 12 af 18"), null with none shown.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPackingText))]
+    public partial string? PackingText { get; private set; }
+    public bool HasPackingText => PackingText is not null;
+
+    // Pakning: the words of the last answer here and when, for the Pakkeliste's message line, and the
+    // piece scanned last (its row is marked).
+    public (OutcomeFlash Flash, DateTimeOffset At)? LastAnswer { get; private set; }
+    public Barcode? LastPiece { get; private set; }
+
+    // The short form follows the checklists: after a scan, a list that arrived, two minutes after complete.
+    public void RefreshPacking(DateTimeOffset now) =>
+        PackingText = Packing?.Shown(now) is { } c ? Core.Packing.PackingTexts.Short(c) : null;
 
     public StationConfig Config => _state.Station;
     public int Number => config.Number;
@@ -153,6 +169,12 @@ public sealed partial class StationViewModel : ObservableObject
         else
         {
             var flash = OutcomeTexts.Flash(outcome, Config, IsMulti);
+            if (IsPakning)
+            {
+                LastAnswer = (flash, now);
+                if (outcome.Packing is not null) LastPiece = outcome.Element;
+                RefreshPacking(now);
+            }
             ShowFlash(flash.Warn ? FlashKind.Rejected : outcome.Kind switch
             {
                 OutcomeKind.Out or OutcomeKind.Paused or OutcomeKind.Held => FlashKind.Out,
@@ -288,13 +310,17 @@ public sealed partial class StationViewModel : ObservableObject
         if (IsPaused && _state.PausedSince is { } since) PauseText = OutcomeTexts.PauseTime(now - since);
         if (_due is not null || ShiftEndState != ShiftEndState.None) ShowShiftEnd(now);
         foreach (var r in Rows) r.Tick(now, MarkAfter);
+        if (IsPakning) RefreshPacking(now);
         if (Flash != FlashKind.None && now >= _flashUntil) Flash = FlashKind.None;
     }
 
     // A flash of words worked out elsewhere (the Pakning station's when the piece was stopped at
     // another station on its check-out).
-    public void ShowFlash(OutcomeFlash flash, DateTimeOffset now) =>
+    public void ShowFlash(OutcomeFlash flash, DateTimeOffset now)
+    {
+        if (IsPakning) LastAnswer = (flash, now);
         ShowFlash(flash.Warn ? FlashKind.Rejected : FlashKind.In, flash.Title, flash.Detail, now);
+    }
 
     void ShowFlash(FlashKind kind, string title, string detail, DateTimeOffset now)
     {

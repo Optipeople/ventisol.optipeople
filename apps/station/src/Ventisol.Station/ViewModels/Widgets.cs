@@ -3,12 +3,13 @@ using Ventisol.Station.Core;
 
 namespace Ventisol.Station.ViewModels;
 
-public enum WidgetKind { Clock, Kpi, RecentOrders, Document }
+public enum WidgetKind { Clock, Kpi, RecentOrders, Document, Packing }
 
 // OrdersPacked keeps its name so layouts saved with it still load; it counts orders scanned out at packing.
 public enum KpiMetric { Elements, AverageTime, StationsBusy, OrdersPacked }
 
-// What a widget is, as saved with the layout. Station: whose element a Document widget shows.
+// What a widget is, as saved with the layout. Station: whose element a Document widget shows, or
+// whose checklist a Packing widget shows.
 public sealed record WidgetSpec(string Id, WidgetKind Kind, KpiMetric? Metric = null, int? Station = null);
 
 // A block that is not a station. Updated once a second from the same numbers as the report page.
@@ -31,9 +32,12 @@ public abstract class WidgetViewModel(WidgetSpec spec) : ObservableObject
     ];
 
     // A Document widget needs its own document view model, which the window makes (it has the folder).
-    public static WidgetViewModel Create(WidgetSpec spec, Func<OrderDocumentViewModel> document) => spec.Kind switch
+    // A Packing widget needs its station's checklists (packing: by station number; null for a station
+    // that is not set to Pakning, which then shows an empty list).
+    public static WidgetViewModel Create(WidgetSpec spec, Func<OrderDocumentViewModel> document, Func<int, StationViewModel?>? station = null) => spec.Kind switch
     {
         WidgetKind.Document => new DocumentWidget(spec, document()),
+        WidgetKind.Packing => new PackingWidget(spec, station?.Invoke(spec.Station ?? 0) is { } s ? new PackingViewModel(s) : null),
         WidgetKind.Clock => new ClockWidget(spec),
         WidgetKind.RecentOrders => new RecentOrdersWidget(spec),
         _ => new KpiWidget(spec),
@@ -74,6 +78,18 @@ public sealed class DocumentWidget(WidgetSpec spec, OrderDocumentViewModel docum
 
     // Fed by the window, which knows each station's element (TargetFor), not from the day's numbers.
     public override void Update(DateTimeOffset now, Kpis kpis, IReadOnlyList<OrderLine> orders) { }
+}
+
+// A Pakning station's checklist (docs/plan-packing-checklist.md §2.2): the active order with a row per
+// position and a chip per piece, the message line and the open orders. Packing null: the station is
+// not set to Pakning (or is gone), and the block says so.
+public sealed class PackingWidget(WidgetSpec spec, PackingViewModel? packing) : WidgetViewModel(spec)
+{
+    public int Station => Spec.Station ?? 0;
+    public PackingViewModel? Packing => packing;
+    public bool IsOff => packing is null;
+
+    public override void Update(DateTimeOffset now, Kpis kpis, IReadOnlyList<OrderLine> orders) => packing?.Refresh(now);
 }
 
 public sealed record RecentOrderRow(string Order, string Where, string Total, bool Active);

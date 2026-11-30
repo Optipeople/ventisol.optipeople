@@ -73,6 +73,14 @@ public partial class App : Application
             return;
         }
 
+        // A developer's picture of the Pakkeliste widget (Documents/PackingSnapshot.cs), then exit.
+        if (e.Args.Contains(Documents.PackingSnapshot.Flag, StringComparer.OrdinalIgnoreCase))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Documents.PackingSnapshot.Run(this, e.Args);
+            return;
+        }
+
         // --kiosk on the shop floor PC: full screen, no window buttons. The installed app is set to
         // start that way at login (Autostart), and then every start of it is a kiosk: the first one
         // after the install and the one after an update too. --window opens it as a window anyway.

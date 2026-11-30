@@ -25,6 +25,25 @@
         </Border>
     </DataTemplate>
 
+    <!-- A Pakning station's checklist (PackingWidgetView). A station not set to Pakning says so -->
+    <DataTemplate DataType="{x:Type vm:PackingWidget}">
+        <Border Style="{StaticResource WidgetPanel}" ClipToBounds="True">
+            <Grid>
+                <local:PackingWidgetView x:Name="View" DataContext="{Binding Packing}" />
+                <Viewbox x:Name="Off" StretchDirection="DownOnly" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource TextBase}" FontSize="22" Foreground="{StaticResource Quiet}" Margin="24"
+                               Text="Stationen kører ikke Pakning" />
+                </Viewbox>
+            </Grid>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsOff}" Value="True">
+                <Setter TargetName="View" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Off" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
     <!-- One number: what it is, the number, how it is counted -->
     <DataTemplate DataType="{x:Type vm:KpiWidget}">
         <Border Style="{StaticResource WidgetPanel}">

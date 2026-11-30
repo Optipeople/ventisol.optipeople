@@ -166,6 +166,9 @@
                             <!-- A Session station (Start / Pause / Hold), told from an Enkel one -->
                             <TextBlock Style="{StaticResource Kicker}" Text="SESSION" Margin="0,2,0,0"
                                        Visibility="{Binding IsSession, Converter={x:Static vm:Present.Instance}}" />
+                            <!-- A Pakning station (the packing checklist) -->
+                            <TextBlock Style="{StaticResource Kicker}" Text="PAKNING" Margin="0,2,0,0"
+                                       Visibility="{Binding IsPakning, Converter={x:Static vm:Present.Instance}}" />
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
                                 <local:StatusDot x:Name="Dot" Fill="{StaticResource Off}" VerticalAlignment="Center" Margin="0,2,14,0"
                                                  RenderTransformOrigin="0.5,0.5">
@@ -213,6 +216,8 @@
                                 <TextBlock Style="{StaticResource TextBase}" FontSize="26" VerticalAlignment="Center" Margin="0,0,22,0" Text="{Binding Name}" />
                                 <TextBlock Style="{StaticResource Kicker}" Text="SESSION" VerticalAlignment="Center" Margin="-12,0,22,0"
                                            Visibility="{Binding IsSession, Converter={x:Static vm:Present.Instance}}" />
+                                <TextBlock Style="{StaticResource Kicker}" Text="PAKNING" VerticalAlignment="Center" Margin="-12,0,22,0"
+                                           Visibility="{Binding IsPakning, Converter={x:Static vm:Present.Instance}}" />
                                 <local:StatusDot x:Name="MultiDot" Fill="{StaticResource Off}" VerticalAlignment="Center" Margin="0,2,12,0" />
                                 <TextBlock x:Name="MultiState" Style="{StaticResource TextBase}" FontSize="34" FontWeight="Bold" VerticalAlignment="Center" Text="Ledig" />
                             </StackPanel>
@@ -437,6 +442,14 @@
                     <Setter TargetName="Order" Property="Foreground" Value="{StaticResource Ink3}" />
                     <Setter TargetName="MultiState" Property="Text" Value="{Binding PauseText}" />
                     <Setter TargetName="MultiHint" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+
+                <!-- Pakning: the active order's short form in place of the idle text ("Ordre 58830 · 12 af 18") -->
+                <DataTrigger Binding="{Binding HasPackingText}" Value="True">
+                    <Setter TargetName="Hint" Property="Text" Value="{Binding PackingText}" />
+                    <Setter TargetName="Hint" Property="Foreground" Value="{StaticResource Ink}" />
+                    <Setter TargetName="MultiHintText" Property="Text" Value="{Binding PackingText}" />
+                    <Setter TargetName="MultiHintText" Property="Foreground" Value="{StaticResource Ink}" />
                 </DataTrigger>
 
                 <!-- Later than IsBusy, so a missing scanner wins: red state and the alarm glow -->

@@ -193,4 +193,28 @@ public class PackingStationTests
         Assert.Equal(new OutcomeFlash(true, "Pos. 3 stk. 2 var stadig i gang på Station 30", "stoppet dér · tjekket ud her"),
             PackingTexts.StoppedElsewhere(Code("058830030102"), "Station 30"));
     }
+    [Fact]
+    public void The_widget_texts()
+    {
+        var p = WithList();
+        Assert.Equal("1485 x 1380", PackingTexts.Size("1485,0 * 1380,0"));
+        Assert.Equal("1485,5 x 1380", PackingTexts.Size("1485,5 * 1380,0"));
+        Assert.Equal("", PackingTexts.Size(null));
+
+        p.Scan(Pack, Code("058830010101"), T0);
+        p.Scan(Pack, Code("058830070101"), T0);
+        var c = p.Active!;
+        Assert.Equal("Jensen Byg ApS · Lev. uge 48", PackingTexts.Header(c));
+        Assert.Equal(["1 af 3", "0 af 4", "0 af 1", "ekstra"], c.Rows().Select(PackingTexts.RowCount));
+        Assert.Equal("Stk. 1 tjekket ud kl. 10:42", PackingTexts.ChipTip(c.Rows()[0].Chips[0]));
+        Assert.Null(PackingTexts.ChipTip(c.Rows()[0].Chips[1]));
+        Assert.Equal("Henter produktionslisten …", PackingTexts.Header(new PackingChecklist(1)));
+        Assert.Equal("Uden produktionsliste", PackingTexts.Header(new PackingChecklist(1, PackingList.FromScans(1, []))));
+
+        p.Scan(Pack, Code("058831010101"), T0);
+        p.SetList(PackingList.FromScans(58831, []));
+        p.Scan(Pack, Code("058832010101"), T0);
+        Assert.Equal("Åbne ordrer: 58830  1 af 8   ·   58831  1 tjekket ud · listen kendes ikke", PackingTexts.OpenStrip(p.OpenOrders(T0)));
+        Assert.Null(PackingTexts.OpenStrip([]));
+    }
 }

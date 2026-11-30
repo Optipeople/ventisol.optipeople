@@ -120,6 +120,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (stoppedAt is not null && outcome is { Kind: OutcomeKind.CheckedOut, Element: { } checkedOut, Packing.Completed: false })
             station.ShowFlash(Core.Packing.PackingTexts.StoppedElsewhere(checkedOut, stoppedAt), now);
         if (outcome.Kind == OutcomeKind.CheckedOut) PackingChanged?.Invoke(this, station.Number);
+        // The Pakkeliste answers at the next tick, not a second later.
+        if (station.IsPakning) _widgetsRefreshed = DateTimeOffset.MinValue;
         Scanned?.Invoke(this, EventArgs.Empty);
     }
 
@@ -249,6 +251,9 @@ public sealed partial class MainViewModel : ObservableObject
             _reportRefreshed = now;
         }
     }
+
+    // The widgets refresh at the next tick (a list arrived for a Pakkeliste).
+    public void RefreshSoon() => _widgetsRefreshed = DateTimeOffset.MinValue;
 
     public WidgetViewModel AddWidget(WidgetViewModel w)
     {
