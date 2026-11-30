@@ -56,6 +56,37 @@ public class PackingListTests
     }
 
     [Fact]
+    public void A_position_listed_twice_is_one_position_with_the_antal_summed()
+    {
+        var list = PackingList.FromDocument(58830, PackingDocs.Document(58830,
+            PackingDocs.Position(1, 2), PackingDocs.Position(2, 1, system: "Fast karm"), PackingDocs.Position(1, 3, system: "Andet")));
+
+        Assert.Equal(["1", "2"], list.Positions.Select(p => p.Label));
+        Assert.Equal(("Drej Kip", 5), (list.Positions[0].Text, list.Positions[0].Quantity));
+        Assert.Equal(6, list.Expected);
+        Assert.True(list.Expects(Code("058830010103")));
+        Assert.True(list.Expects(Code("058830010105")));
+        Assert.False(list.Expects(Code("058830010106")));
+        Assert.Equal(6, list.ExpectedPieces().Count());
+
+        var c = new PackingChecklist(58830, list);
+        foreach (var b in list.ExpectedPieces()) Assert.False(c.Check(b, new DateTimeOffset(2026, 11, 25, 8, 0, 0, TimeSpan.Zero)).Extra);
+        Assert.True(c.IsComplete);
+        Assert.Equal([5, 1], c.Rows().Select(r => r.Chips.Count));
+        Assert.DoesNotContain(c.Rows(), r => r.Extra);
+    }
+
+    [Fact]
+    public void A_position_listed_twice_with_one_antal_unreadable_is_unknown()
+    {
+        var list = PackingList.FromDocument(58830, PackingDocs.Document(58830, PackingDocs.Position(1, 2), PackingDocs.Position(1, null)));
+
+        Assert.Single(list.Positions);
+        Assert.False(list.Known);
+        Assert.False(list.Expects(Code("058830010101")));
+    }
+
+    [Fact]
     public void An_unreadable_antal_makes_the_count_unknown()
     {
         var list = PackingList.FromDocument(58830, PackingDocs.Document(58830, PackingDocs.Position(1, 3), PackingDocs.Position(2, null)));

@@ -627,6 +627,8 @@ Station app:
 - Pallet cards (`VS-UNDO`, `VS-PRINT`, `VS-REPRINT`, `VS-CLEAR`) and `VS-PL-` labels are refused with
   `Palle-scanning ved pakning er ikke klar endnu`. The pallet panel is not drawn.
 - BS-only positions are on the list (§3, BS positions).
+- A position the list has twice (same number and printed sub-number) is one position with Antal
+  summed: pieces 1 to the sum are expected, one widget row (`PackingList` positions), as the portal.
 
 Portal:
 

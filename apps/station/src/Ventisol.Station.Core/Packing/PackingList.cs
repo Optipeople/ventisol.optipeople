@@ -66,15 +66,25 @@ public sealed record PackingList(int Order, string? Customer, int? DeliveryWeek,
     public static PackingList? FromLoad(int order, OrderListsLoad load) =>
         load.List is { } list && FromDocuments(order, list, load.BsList) is { Positions.Count: > 0 } l ? l : null;
 
+    // A position the list has twice (same number and printed sub-number) is one position with the
+    // Antal summed, its pieces 1 to the sum, the rest as its first row; an unreadable Antal on either
+    // makes it unknown. As the portal's Pakkeliste panel and read model (apps/web
+    // lib/orders-view/packing.ts, lib/derive/order.ts expectedGroups).
     static PackingPosition[] PositionsOf(IEnumerable<OrderPosition> positions) =>
-        [.. positions.Select(p => new PackingPosition(
-            p.Number,
-            p.SubNumber is { } sub ? sub + 1 : 1,
-            p.Label,
-            p.System,
-            p.Fields.Select(f => f.Opening).FirstOrDefault(o => !string.IsNullOrWhiteSpace(o)),
-            p.SizeWithoutCoupling?.Text,
-            p.Quantity is > 0 ? p.Quantity : null))];
+        [.. positions
+            .Select(p => new PackingPosition(
+                p.Number,
+                p.SubNumber is { } sub ? sub + 1 : 1,
+                p.Label,
+                p.System,
+                p.Fields.Select(f => f.Opening).FirstOrDefault(o => !string.IsNullOrWhiteSpace(o)),
+                p.SizeWithoutCoupling?.Text,
+                p.Quantity is > 0 ? p.Quantity : null))
+            .GroupBy(p => (p.Number, p.SubPosition))
+            .Select(g => g.First() with
+            {
+                Quantity = g.Aggregate((int?)0, (sum, p) => sum is null || p.Quantity is null ? null : sum + p.Quantity),
+            })];
 
     // No list: the positions of the order seen in any scan, in position order, Antal unknown.
     public static PackingList FromScans(int order, IEnumerable<ScanEvent> events) => new(
