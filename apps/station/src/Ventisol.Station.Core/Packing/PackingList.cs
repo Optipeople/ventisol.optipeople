@@ -1,0 +1,75 @@
+using Ventisol.Station.Core.Cloud;
+using Ventisol.Station.Core.Documents;
+
+namespace Ventisol.Station.Core.Packing;
+
+// Where an order's list of pieces comes from (docs/plan-packing-checklist.md §3). Document: the 3E
+// production list. Scans: no list was found, so it is the pieces seen in the scans ("Uden
+// produktionsliste"); such a list never makes the order complete on the station.
+public enum PackingListSource { Document, Scans }
+
+// One position of the list. Number and SubPosition as on the label (sub-position 01 is the position
+// itself; a "5.1" in the PDF is sub-position 02). Label as printed ("5", "5.1"). Text: the element
+// type (System), Opening: the first field's opening, Size: "Mål u/kobling" as printed. Quantity: Antal,
+// null when the PDF's could not be read or the list comes from the scans.
+public sealed record PackingPosition(int Number, int SubPosition, string Label, string? Text, string? Opening, string? Size, int? Quantity)
+{
+    // The barcode of piece n of this position in order.
+    public Barcode Piece(int order, int n) => PackingList.Code(order, Number, SubPosition, n);
+
+    public bool Holds(Barcode b) => b.Position == Number && b.SubPosition == SubPosition;
+}
+
+// The pieces an order is expected to have at packing: pieces 1 to Antal of every position.
+public sealed record PackingList(int Order, string? Customer, int? DeliveryWeek, IReadOnlyList<PackingPosition> Positions, PackingListSource Source)
+{
+    // Every position's Antal is known: the order can be complete.
+    public bool Known => Source == PackingListSource.Document && Positions.Count > 0 && Positions.All(p => p.Quantity is not null);
+
+    // How many pieces the list expects; null when that is not known (Known false).
+    public int? Expected => Known ? Positions.Sum(p => p.Quantity!.Value) : null;
+
+    public PackingPosition? PositionFor(Barcode b) => Positions.FirstOrDefault(p => p.Holds(b));
+
+    // A piece the list expects: its position is on the list (as printed, not from the scans) and its
+    // piece number within Antal. A position whose Antal is unknown expects none of its pieces.
+    public bool Expects(Barcode b) =>
+        b.Order == Order && Source == PackingListSource.Document && PositionFor(b) is { Quantity: { } q } && b.Piece >= 1 && b.Piece <= q;
+
+    // The pieces it expects, position by position as the PDF has them.
+    public IEnumerable<Barcode> ExpectedPieces() =>
+        Source == PackingListSource.Document
+            ? Positions.Where(p => p.Quantity is not null).SelectMany(p => Enumerable.Range(1, p.Quantity!.Value).Select(n => p.Piece(Order, n)))
+            : [];
+
+    // From the order's production list. A position printed "5.1" is the barcode's sub-position 02.
+    public static PackingList FromDocument(int order, OrderDocument document) => new(
+        order,
+        document.Header.CustomerName,
+        document.Header.DeliveryWeek,
+        [.. document.Positions.Select(p => new PackingPosition(
+            p.Number,
+            p.SubNumber is { } sub ? sub + 1 : 1,
+            p.Label,
+            p.System,
+            p.Fields.Select(f => f.Opening).FirstOrDefault(o => !string.IsNullOrWhiteSpace(o)),
+            p.SizeWithoutCoupling?.Text,
+            p.Quantity is > 0 ? p.Quantity : null))],
+        PackingListSource.Document);
+
+    // No list: the positions of the order seen in any scan, in position order, Antal unknown.
+    public static PackingList FromScans(int order, IEnumerable<ScanEvent> events) => new(
+        order, null, null,
+        [.. events.Where(e => e.Barcode.Order == order)
+            .Select(e => (e.Barcode.Position, e.Barcode.SubPosition)).Distinct()
+            .OrderBy(p => p.Position).ThenBy(p => p.SubPosition)
+            .Select(p => new PackingPosition(p.Position, p.SubPosition, Label(p.Position, p.SubPosition), null, null, null, null))],
+        PackingListSource.Scans);
+
+    // "5", or "5.1" for sub-position 02.
+    public static string Label(int position, int subPosition) => subPosition <= 1 ? $"{position}" : $"{position}.{subPosition - 1}";
+
+    // The 12-digit label of a piece: 0, the order in 5 digits, position, sub-position, piece.
+    public static Barcode Code(int order, int position, int subPosition, int piece) =>
+        new($"0{order:D5}{position:D2}{subPosition:D2}{piece:D2}", order, position, subPosition, piece);
+}
