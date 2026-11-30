@@ -4,28 +4,28 @@ All software for the Ventisol MES project lives in this monorepo. The hardware i
 
 **The OptiCloud platform is the single source of truth.** Every scan, order and time ends up there, through the OptiPeople API. The station app builds no backend or database of its own. Whether the web portal adds its own Supabase read model on top is undecided (see `web-portal-plan.md` §3.1); OptiCloud stays the system of record either way.
 
-Updated 2026-11-25.
+Updated 2026-11-30.
 
 ## What we build
 
 | # | Part | Where it lives | Status |
 |---|---|---|---|
-| 1 | Station app | Native Windows app (this repo) | Built, tested against a fake OptiCloud |
+| 1 | Station app | Native Windows app (this repo) | Built, tested against a fake OptiCloud; kiosk switch, machine names and BS drawings added 2026-11-23 to 27 |
 | 2 | Scanner handling | Inside the station app | Built (COM port + keyboard mode); untested on real cradles |
 | 3 | Backend | OptiPeople API and DB | Exists |
 | 4 | Admin setup | Inside the station app | Built |
-| 5 | Reports site | Next.js app, ventisol.optipeople.dk (this repo) | Built, not deployed; full portal planned in `web-portal-plan.md` |
+| 5 | Web portal | Next.js app, ventisol.optipeople.dk (this repo) | Phases 0 to 3 of `web-portal-plan.md` built and deployed (login with two-factor, read model, four tabs, Ugeplan); phase 4 (hardening, go-live) left |
 | 6 | Schirmer start/stop | OptiPeople Dashboards | Exists |
 | 7 | KMW connector | With Mads Wested (IoT) | Blocked on KMW |
-| 8 | 3E connector | Inside the station app | Build last |
-| 9 | Chat interface | In the portal (see `web-portal-plan.md`) | Planned |
-| 10 | SchirmerFix | Done, signed off by Bente | Done |
+| 8 | 3E connector | Inside the station app | Partly built: the station shows an order's PDF and its BS drawings |
+| 9 | Chat interface | In the portal (see `web-portal-plan.md`) | Built |
+| 10 | SchirmerFix | Done, signed off by Bente | Done; source not yet moved into the monorepo |
 | 11 | CI/CD and auto-update | GitHub Actions | Built; needs the update repo and secrets |
 | 12 | Technical docs | OptiCore | Ongoing |
-| 13 | Command cards Start, Pause, Hold | Station app + portal, [`plan-scan-commands.md`](plan-scan-commands.md) | Planned (2026-11-25) |
-| 14 | Packing checklist | Station app + portal, [`plan-packing-checklist.md`](plan-packing-checklist.md) | Planned (2026-11-25) |
-| 15 | Pallet labels | Station app + portal, [`plan-pallet-labels.md`](plan-pallet-labels.md) | Planned (2026-11-25) |
-| 16 | Stop at shift end | Station app + portal, [`plan-shift-end.md`](plan-shift-end.md) | Planned (2026-11-25) |
+| 13 | Command cards Start, Pause, Hold | Station app + portal, [`plan-scan-commands.md`](plan-scan-commands.md) | Steps 1 to 4 built (classification, Arbejdsform, `Event` column); Session engine, screen and portal steps left |
+| 14 | Packing checklist | Station app + portal, [`plan-packing-checklist.md`](plan-packing-checklist.md) | Planned, not started |
+| 15 | Pallet labels | Station app + portal, [`plan-pallet-labels.md`](plan-pallet-labels.md) | Planned, not started; waits on a printer |
+| 16 | Stop at shift end | Station app + portal, [`plan-shift-end.md`](plan-shift-end.md) | Built (station and portal), 2026-11-25 |
 
 ### 1. Station app (native Windows)
 
@@ -99,7 +99,7 @@ Short technical descriptions in OptiCore, written as we build.
 
 ### 13 to 16. Feedback from the floor, 2026-11-25
 
-Four features from a visit at Ventisol. Each has a plan of its own, ready to build. Nothing is built yet.
+Four features from a visit at Ventisol. Each has a plan of its own. As of 2026-11-30: #16 is built, #13 steps 1 to 4 are built, #14 and #15 are not started.
 
 | # | Feature | What Ventisol asked for | Plan |
 |---|---|---|---|
