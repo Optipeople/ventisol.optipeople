@@ -80,6 +80,24 @@ function prepareParam(value: unknown): unknown {
   return prepareValue(value);
 }
 
+// PGlite runs each query synchronously in WASM and resolves it as a
+// microtask, so a long run of queries (a full rebuild, the fixture seed) never
+// hands the event loop a turn: timers, I/O and IPC wait until it ends. Vitest's
+// worker answers the runner over IPC and gives up after 60 s ("Timeout calling
+// onTaskUpdate"); the dev server in fixture mode stops answering requests.
+// So a query lets the event loop in first, once at least YIELD_EVERY_MS has
+// passed since it last did. setImmediate is taken at load, so a test's fake
+// timers cannot hold a query back.
+const YIELD_EVERY_MS = 50;
+const realSetImmediate = globalThis.setImmediate;
+let lastYield = performance.now();
+
+async function letEventLoopIn(): Promise<void> {
+  if (performance.now() - lastYield < YIELD_EVERY_MS) return;
+  await new Promise<void>((resolve) => realSetImmediate(() => resolve()));
+  lastYield = performance.now();
+}
+
 export function pgliteDriver(db: PGlite): Driver {
   return {
     transaction<T>(fn: (db: Db) => Promise<T>): Promise<T> {
@@ -87,6 +105,7 @@ export function pgliteDriver(db: PGlite): Driver {
       return db.transaction(async (tx) => {
         const handle: Db = {
           async query<R = Record<string, unknown>>(sql: string, params?: unknown[]) {
+            await letEventLoopIn();
             const result = await tx.query<R>(sql, params?.map(prepareParam));
             return result.rows;
           },
