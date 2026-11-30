@@ -160,7 +160,7 @@ public sealed class ScanTable(OptiCloudClient client, Action<string>? log = null
         }
         if (found.Count == 0)
             return [.. (await ReadSinceAsync(fallbackSince, ct)).Where(e => e.Barcode.Order == order)];
-        return [.. found.Values.OrderBy(e => e.At).ThenBy(e => e.Direction)];
+        return [.. found.Values.OrderBy(e => e.At).ThenBy(ScanReplay.TieRank)];
     }
 
     static bool IsScan(CloudRow r, Guid id) => r.Values.TryGetValue("ScanId", out var v) && Guid.TryParse(v, out var g) && g == id;
@@ -261,7 +261,7 @@ public sealed class ScanTable(OptiCloudClient client, Action<string>? log = null
         }
 
         if (skipped > 0) log?.Invoke($"OptiCloud: {skipped} rækker i {Name} kunne ikke læses som scanninger");
-        return [.. found.Values.OrderBy(e => e.At).ThenBy(e => e.Direction)];
+        return [.. found.Values.OrderBy(e => e.At).ThenBy(ScanReplay.TieRank)];
 
         // Said once: a newer app's Event value, read as an ordinary scan.
         void UnknownEvent(string text)

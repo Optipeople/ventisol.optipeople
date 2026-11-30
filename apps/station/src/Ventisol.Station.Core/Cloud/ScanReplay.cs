@@ -31,7 +31,7 @@ public sealed record LoadedScans(IReadOnlyList<ScanEvent> Events, DateTimeOffset
 // against the same vectors (docs/scan-rules-vectors.json).
 public static class ScanReplay
 {
-    // Pairs by station number and barcode, oldest first, In before Out at the same time.
+    // Pairs by station number and barcode, oldest first; at the same time as TieRank.
     // - In then Out: one pass. Scanning it in again later (rework) makes another record.
     // - A second In while one is open: the earlier never got its Out (a missed scan), the later wins.
     // - An Out with no In: its In is older than the scans given, so the start is put back from
@@ -60,6 +60,17 @@ public static class ScanReplay
     // equal to the screen's; a station number the settings don't know is built from the scan.
     // "Max i gang" per station number: maxOpen when it has the station, else the station's own
     // (StationConfig.MaxActive), else 1.
+    // The order of rows at the same time: an ordinary In, a Pause Out, a Resume In, any other Out, a
+    // Mark. A Pause Out and a Resume In of one START in the same second then pause and resume the
+    // running pass, whichever came in first. As the portal's pairing (apps/web lib/derive/pairing.ts
+    // tieRank).
+    public static int TieRank(ScanEvent e) => e switch
+    {
+        { Direction: ScanDirection.Mark } => 4,
+        { Direction: ScanDirection.In } => e.Event == ScanEventKind.Resume ? 2 : 0,
+        _ => e.Event == ScanEventKind.Pause ? 1 : 3,
+    };
+
     public static ReplayResult Replay(IEnumerable<ScanEvent> events, IEnumerable<StationConfig> stations, DateTimeOffset? today = null,
         IReadOnlyDictionary<int, int>? maxOpen = null)
     {
@@ -94,7 +105,7 @@ public static class ScanReplay
             return Add(key, WorkRecord.Chain(StationOf(pause), pause.Barcode, passes, endEvent));
         }
 
-        foreach (var e in events.DistinctBy(e => e.ScanId).OrderBy(e => e.At).ThenBy(e => e.Direction))
+        foreach (var e in events.DistinctBy(e => e.ScanId).OrderBy(e => e.At).ThenBy(ScanReplay.TieRank))
         {
             var key = (e.StationNo, e.Barcode.Raw);
 

@@ -393,6 +393,21 @@
       }
     },
     {
+      "name": "session: PAUSE and START in the same second, the Resume In handed in first, still one record running",
+      "needs": "events",
+      "now": "2026-10-21T10:00:00Z", "todayStart": "2026-10-20T22:00:00Z", "windowStart": "2026-10-19T22:00:00Z",
+      "events": [
+        { "id": "00000000-0000-0000-0036-000000000001", "barcode": "058556050103", "stationNo": 3, "station": "Station 30", "stationKind": "Assembly", "direction": "In", "time": "2026-10-21T06:00:00Z", "durationSec": null },
+        { "id": "00000000-0000-0000-0036-000000000003", "barcode": "058556050103", "stationNo": 3, "station": "Station 30", "stationKind": "Assembly", "direction": "In", "event": "Resume", "time": "2026-10-21T06:30:00Z", "durationSec": null },
+        { "id": "00000000-0000-0000-0036-000000000002", "barcode": "058556050103", "stationNo": 3, "station": "Station 30", "stationKind": "Assembly", "direction": "Out", "event": "Pause", "time": "2026-10-21T06:30:00Z", "durationSec": 1800 }
+      ],
+      "expected": {
+        "done": [],
+        "inProgress": [ { "stationNo": 3, "barcode": "058556050103", "since": "2026-10-21T06:30:00Z", "beforeSec": 1800 } ],
+        "paused": []
+      }
+    },
+    {
       "name": "shift end: a ShiftEnd Out pairs like any Out and marks the record auto-stopped",
       "needs": "shift-end",
       "now": "2026-10-21T14:00:00Z", "todayStart": "2026-10-20T22:00:00Z", "windowStart": "2026-10-20T02:00:00Z",

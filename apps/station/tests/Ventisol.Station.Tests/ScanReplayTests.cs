@@ -289,6 +289,37 @@ public class ScanReplayTests
         Assert.Equal(TimeSpan.Zero, Assert.Single(r.InProgress[3]).Before);
     }
 
+    // At the same time the order is: In, Pause Out, Resume In, any other Out, Mark (as the portal's
+    // pairing, apps/web lib/derive/pairing.ts tieRank), whatever order the rows come in.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_pause_and_a_resume_in_the_same_second_keep_the_pass_and_run_on_in_either_order(bool resumeFirst)
+    {
+        var pause = PauseOut(A, 3, T0.AddMinutes(30), 1800);
+        var resume = ResumeIn(A, 3, T0.AddMinutes(30));
+        ScanEvent[] tie = resumeFirst ? [resume, pause] : [pause, resume];
+
+        var running = Replay([In(A, 3, T0), .. tie]);
+        Assert.Empty(running.Paused);
+        Assert.Empty(running.Done);
+        var a = Assert.Single(running.InProgress[3]);
+        Assert.Equal((T0.AddMinutes(30), TimeSpan.FromMinutes(30)), (a.Since, a.Before));
+
+        var done = Replay([In(A, 3, T0), .. tie, Out(A, 3, T0.AddMinutes(40)) with { Event = ScanEventKind.Hold }]);
+        var d = Assert.Single(done.Done);
+        Assert.Equal((T0, T0.AddMinutes(40), TimeSpan.FromMinutes(40), ScanEventKind.Hold), (d.Start, d.End, d.Active, d.EndEvent));
+    }
+
+    [Fact]
+    public void At_the_same_time_an_in_comes_first_and_a_mark_last()
+    {
+        var at = T0.AddMinutes(30);
+        ScanEvent[] rows = [Mark(A, 3, at, ScanEventKind.Hold), Out(B, 3, at), ResumeIn(A, 3, at), PauseOut(A, 3, at, 0), In(B, 3, at)];
+
+        Assert.Equal([rows[4], rows[3], rows[2], rows[1], rows[0]], rows.OrderBy(e => e.At).ThenBy(ScanReplay.TieRank));
+    }
+
     [Fact]
     public void A_pause_whose_in_is_before_the_window_is_timed_from_its_duration()
     {

@@ -586,7 +586,7 @@ public sealed class CloudSync : IDisposable
     // Each ScanId once, oldest first, nothing from before since.
     void Raise(IEnumerable<ScanEvent> events, DateTimeOffset since, bool fromCloud = false, bool refresh = false)
     {
-        List<ScanEvent> list = [.. events.Where(e => e.At >= since).DistinctBy(e => e.ScanId).OrderBy(e => e.At).ThenBy(e => e.Direction)];
+        List<ScanEvent> list = [.. events.Where(e => e.At >= since).DistinctBy(e => e.ScanId).OrderBy(e => e.At).ThenBy(ScanReplay.TieRank)];
         Learn(list);
         if (!_disposed) Loaded?.Invoke(this, new LoadedScans(list, since, fromCloud, refresh));
     }

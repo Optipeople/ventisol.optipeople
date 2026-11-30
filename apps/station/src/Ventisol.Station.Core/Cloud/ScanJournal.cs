@@ -51,7 +51,7 @@ public sealed class ScanJournal(string folder, Action<string>? log = null)
                 catch (Exception x) when (x is IOException or UnauthorizedAccessException) { log?.Invoke($"Journal: {Path.GetFileName(path)}: {x.Message}"); }
             }
         }
-        return [.. found.DistinctBy(e => e.ScanId).OrderBy(e => e.At).ThenBy(e => e.Direction)];
+        return [.. found.DistinctBy(e => e.ScanId).OrderBy(e => e.At).ThenBy(ScanReplay.TieRank)];
     }
 
     // The scan with this ScanId, newest day first; null if no day kept has it.
