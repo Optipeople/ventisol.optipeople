@@ -122,6 +122,8 @@ interface ElementState {
   assembled: boolean;
   assembledAt: number | null;
   packedAt: number | null;
+  /** Its standing check-out at a Pakning station, or null. */
+  checkedOutAt: number | null;
   group: ExpectedGroup | undefined;
 }
 
@@ -142,7 +144,9 @@ interface BucketTotals {
  *   2. else one is at the packing station: Pakning, work
  *   3. else nothing is being worked on: Montage (wait) while assembly work
  *      still lies ahead, otherwise Venter før pakning.
- * So assembly wins an overlap with packing.
+ * So assembly wins an overlap with packing. With check-outs, the caller hands
+ * in the span from the first to the last as one packing pass (Pakning work
+ * while no element is at assembly, docs/read-model.md §5).
  */
 function partition(
   counted: PairedInterval[],
@@ -224,9 +228,18 @@ function deriveOne(
         assembled: false,
         assembledAt: null,
         packedAt: null,
+        checkedOutAt: null,
         group: groups.get(groupKey(scan.position, scan.subPosition)),
       });
     }
+  }
+  // When each element was scanned in at an assembly station (also an In never scanned out).
+  const elementAssemblyIns = new Map<string, number[]>();
+  for (const iv of intervals) {
+    if (iv.stationKind !== "assembly" || iv.inScanId == null) continue;
+    const list = elementAssemblyIns.get(iv.barcode);
+    if (list) list.push(iv.start);
+    else elementAssemblyIns.set(iv.barcode, [iv.start]);
   }
   for (const iv of intervals) {
     const el = elements.get(iv.barcode);
@@ -249,9 +262,16 @@ function deriveOne(
       packingDone.length > 0 && !el.counted.some((iv) => iv.status === "open") && el.paused == null
         ? Math.max(...packingDone.map((iv) => iv.end as number))
         : null;
+    // The latest check-out stands unless the element was scanned in at an
+    // assembly station since (rework). An undone check-out has no pass here.
+    const checkouts = packingDone.filter((iv) => iv.isCheckout);
+    const lastCheckout = checkouts.length > 0 ? Math.max(...checkouts.map((iv) => iv.end as number)) : null;
+    el.checkedOutAt =
+      lastCheckout != null && !elementAssemblyIns.get(el.barcode)?.some((t) => t > lastCheckout) ? lastCheckout : null;
   }
   const all = [...elements.values()];
   const packedElements = all.filter((el) => el.packedAt != null);
+  const checkedOutElements = all.filter((el) => el.checkedOutAt != null);
 
   // Packed.
   const inGroup = (g: ExpectedGroup, list: ElementState[]) => list.filter((el) => el.group === g).length;
@@ -272,11 +292,22 @@ function deriveOne(
     assemblyComplete = all.length > 0 && all.every((el) => el.assembled);
   }
   const packedAt = packed ? Math.max(...packedElements.map((el) => el.packedAt as number)) : null;
+  // Every expected element checked out (extras don't count, as on the station).
+  const checklistComplete = hasDocument && [...groups.values()].every((g) => inGroup(g, checkedOutElements) >= g.quantity);
+  const elementsCheckedOut = hasDocument
+    ? sum([...groups.values()].map((g) => Math.min(g.quantity, inGroup(g, checkedOutElements))))
+    : checkedOutElements.length;
 
-  // The span and its split into steps.
+  // The span and its split into steps. Check-outs have no length of their
+  // own: from the first to the last, loading the order is Pakning work.
   const start = Math.min(firstScan, ...counted.map((iv) => iv.start));
   const end = Math.max(start, packedAt ?? now);
-  const totals = partition(counted, start, end, now, !packed && !assemblyComplete, calendar);
+  const checkoutEnds = counted.filter((iv) => iv.isCheckout && iv.status === "done").map((iv) => iv.end as number);
+  const packingSpan: PairedInterval[] =
+    checkoutEnds.length > 1
+      ? [{ ...counted[0], stationKind: "packing", status: "done", start: Math.min(...checkoutEnds), end: Math.max(...checkoutEnds) }]
+      : [];
+  const totals = partition([...counted, ...packingSpan], start, end, now, !packed && !assemblyComplete, calendar);
   const totalSeconds = Math.round((end - start) / 1000);
   const totalWorkingSeconds = Math.round(workingMsBetween(start, end, calendar) / 1000);
   const wall = roundParts(BUCKETS.map((b) => totals[b].ms), totalSeconds);
@@ -407,8 +438,10 @@ function deriveOne(
           expected: g.quantity,
           seen: inGroup(g, all),
           packed: inGroup(g, packedElements),
+          checkedOut: inGroup(g, checkedOutElements),
         }))
-        .filter((m) => m.packed < m.expected)
+        // Once the checklist is in use, a position is missing until it is checked out.
+        .filter((m) => m.packed < m.expected || (checkoutEnds.length > 0 && m.checkedOut < m.expected))
     : null;
 
   const workSeconds = seconds.asmWork.wall + seconds.packWork.wall;
@@ -423,12 +456,13 @@ function deriveOne(
     deliveryWeek: info?.deliveryWeek ?? null,
     dueAt: due ? iso(due.dueAt) : null,
     status: packed ? "packed" : "in_progress",
-    packedSource: packed ? (hasDocument ? "document" : "scans") : null,
+    packedSource: packed ? (checklistComplete ? "checklist" : hasDocument ? "document" : "scans") : null,
     expectedSource: hasDocument ? "document" : "scans",
     elementsExpected: hasDocument ? sum([...groups.values()].map((g) => g.quantity)) : null,
     elementsSeen: all.length,
     elementsAssembled: all.filter((el) => el.assembled).length,
     elementsPacked: packedElements.length,
+    elementsCheckedOut,
     missingElements,
     firstScanAt: iso(firstScan),
     lastScanAt: iso(lastScan),
@@ -492,6 +526,7 @@ function deriveOne(
         currentStationNo: openIv?.stationNo ?? el.paused?.stationNo ?? null,
         assembledAt: el.assembledAt != null ? iso(el.assembledAt) : null,
         packedAt: el.packedAt != null ? iso(el.packedAt) : null,
+        checkedOutAt: el.checkedOutAt != null ? iso(el.checkedOutAt) : null,
       };
     })
     .sort((a, b) => a.barcode.localeCompare(b.barcode));
@@ -531,6 +566,7 @@ function deriveOne(
       outScanId: iv.outScanId,
       endEvent: iv.status === "done" ? iv.endEvent : null,
       startEvent: iv.startEvent,
+      isCheckout: iv.isCheckout,
     };
   });
 

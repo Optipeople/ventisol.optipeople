@@ -125,7 +125,7 @@ interface FinishedRaw {
   reworkCount: number;
   missingScanOutCount: number;
   onTime: boolean | null;
-  packedSource: "document" | "scans" | null;
+  packedSource: "document" | "scans" | "checklist" | null;
   expectedSource: "document" | "scans";
   totalCount: number;
 }

@@ -418,7 +418,7 @@ export interface FinishedOrderRow {
   status: DeliveryStatusKey;
   /** "Til tiden", "Forsinket" or "Ingen leveringsuge". */
   statusLabel: string;
-  packedSource: "document" | "scans" | null;
+  packedSource: "document" | "scans" | "checklist" | null;
   /** scans: no 3E document, say "uden produktionsliste". */
   expectedSource: "document" | "scans";
 }
@@ -808,8 +808,10 @@ export interface IncompletePackedOrder {
   elementsExpected: number | null;
   elementsSeen: number;
   elementsPacked: number;
-  /** The 3E positions not fully packed. */
-  missingElements: { position: number; subPosition: number; expected: number; seen: number; packed: number }[];
+  /** Checked out at a Pakning station (0 before the checklist). */
+  elementsCheckedOut: number;
+  /** The 3E positions not fully packed, or, once anything is checked out, not fully checked out. */
+  missingElements: { position: number; subPosition: number; expected: number; seen: number; packed: number; checkedOut?: number }[];
   lastScanAt: Iso;
 }
 

@@ -144,7 +144,7 @@ export async function loadTypical(db: Db, now: number): Promise<TypicalTimes | n
   );
   const history = await db.query<{ station_no: number; median: number | null; elements: number }>(
     `select station_no,
-            percentile_cont(0.5) within group (order by duration_seconds) as median,
+            percentile_cont(0.5) within group (order by duration_seconds) filter (where not is_checkout) as median,
             count(distinct barcode) as elements
        from core.station_intervals
       where status = 'done' and local_day >= $1::date and local_day < $2::date

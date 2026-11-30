@@ -541,7 +541,8 @@ export const REPORT_TOOL_DEFS: Record<ReportQueryName, ReportToolDef<z.ZodObject
   }),
 
   incomplete_packed_orders: def<Paged<IncompletePackedOrder>>()({
-    description: "Ordrer hvor noget er pakket, men elementer stadig mangler.",
+    description:
+      "Ordrer hvor noget er pakket (eller tjekket ud ved pakning), men elementer stadig mangler. En ordre kan ikke forlade pakning med manglende elementer, så det er de ordrer der venter på elementer.",
     inputSchema: z.object({
       quietHours: z.number().int().min(0).max(8760).optional().describe("Timer uden scanning før ordren tæller. Standard 12."),
       page,
@@ -554,12 +555,14 @@ export const REPORT_TOOL_DEFS: Record<ReportQueryName, ReportToolDef<z.ZodObject
           { key: "order", label: "Ordre" },
           { key: "customer", label: "Kunde" },
           { key: "packed", label: "Pakket", align: "right" },
+          { key: "checkedOut", label: "Tjekket ud", align: "right" },
           { key: "expected", label: "Forventet", align: "right" },
         ],
         p.rows.map((r) => ({
           order: String(r.orderNo),
           customer: text(r.customer),
           packed: formatNumber(r.elementsPacked),
+          checkedOut: formatNumber(r.elementsCheckedOut),
           expected: formatNumber(r.elementsExpected),
         })),
         p.total

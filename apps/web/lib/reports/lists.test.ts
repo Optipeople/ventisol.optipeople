@@ -4,6 +4,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, testClaims, type TestDb } from "@/lib/db/testing";
+import type { Scan } from "@/lib/scans";
 import { PACKING, pass, scan } from "@/lib/test-helpers";
 import {
   getBaselineSuggestion,
@@ -181,6 +182,69 @@ describe("getBaselineSuggestion", () => {
     expect((await getBaselineSuggestion(viewer, { ...OCTOBER, minSamples: 4 })).rows.map((r) => r.stationNo)).toEqual([1]);
     // The default is five samples.
     expect((await getBaselineSuggestion(viewer, OCTOBER)).rows).toEqual([]);
+  });
+});
+
+/**
+ * 50011: three elements expected, assembled on Thursday 12 November and two
+ * of them checked out at Pakning (Arbejdsform Pakning), the third not yet.
+ * 50012: three check-outs in October, at the packing station's time per piece.
+ */
+const checkOut = (time: number, over: Partial<Scan>): Scan =>
+  scan("Out", time, { ...over, ...PACKING, event: "CheckedOut", durationSec: 0 });
+const HALF_CHECKED_OUT = {
+  scans: [
+    ...[1, 2, 3].flatMap((piece) =>
+      pass(local("2026-11-12", "07:00", CET), local("2026-11-12", "07:20", CET), element(50011, piece))
+    ),
+    checkOut(local("2026-11-12", "09:00", CET), element(50011, 1)),
+    checkOut(local("2026-11-12", "09:05", CET), element(50011, 2)),
+  ],
+  info: {
+    orderNo: 50011,
+    customer: "Holm Byg",
+    caseName: "Søvej 3",
+    deliveryWeek: 47,
+    deliveryYear: 2026,
+    expectedElements: [{ position: 1, quantity: 3, elementTypeId: TYPE_A }],
+  },
+};
+const OCTOBER_CHECKOUTS = {
+  scans: [1, 2, 3].map((piece) => checkOut(local("2026-10-22", `09:0${piece}`), element(50012, piece))),
+  info: {
+    orderNo: 50012,
+    customer: "Holm Byg",
+    caseName: "Søvej 5",
+    deliveryWeek: 44,
+    deliveryYear: 2026,
+    expectedElements: [{ position: 1, quantity: 3, elementTypeId: TYPE_A }],
+  },
+};
+
+describe("check-outs at Pakning in the lists", () => {
+  beforeEach(async () => {
+    await db.reset();
+    await seedConfig(db);
+    await seedOctober(db, [...IN_PROGRESS_ORDERS, HALF_PACKED, HALF_CHECKED_OUT, OCTOBER_CHECKOUTS]);
+  });
+
+  it("an order half checked out is listed after the quiet hours, with what is checked out", async () => {
+    const list = await listIncompletePackedOrders(viewer, { now: NOW });
+    expect(list.rows.map((r) => r.orderNo)).toEqual([50011, 50009]);
+    expect(list.rows[0]).toMatchObject({
+      status: "in_progress",
+      elementsExpected: 3,
+      elementsPacked: 2,
+      elementsCheckedOut: 2,
+      missingElements: [{ position: 1, subPosition: 1, expected: 3, seen: 3, packed: 2, checkedOut: 2 }],
+    });
+    expect(list.rows[1].elementsCheckedOut).toBe(0);
+    expect((await listIncompletePackedOrders(viewer, { now: local("2026-11-12", "12:00", CET) })).total).toBe(0);
+  });
+
+  it("check-outs are no samples for a normal time", async () => {
+    const b = await getBaselineSuggestion(viewer, { ...OCTOBER, minSamples: 1 });
+    expect(b.rows.find((r) => r.stationNo === 7)).toMatchObject({ samples: 3, suggestedSeconds: 600 });
   });
 });
 

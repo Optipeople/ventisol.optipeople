@@ -133,7 +133,9 @@ SQL: `rpt.station_day`. One `StationRow` per active station:
 - `timePerPiece`: the median pass time, in split time (read-model.md §2,
   Split time: at a station with several elements in progress at once each
   pass counts its share). `meanPieceSeconds` is the mean. Utilisation, busy
-  time and standstill stay wall clock.
+  time and standstill stay wall clock. A check-out at Pakning
+  (`is_checkout`) counts through but in no time per piece (read-model.md
+  §7); a day of check-outs only has `timePerPiece` null.
 - `normalSeconds` and `deviationPercent`: the normal time weighted by the
   day's element types, and the headline time per piece against it.
 - `standstillSeconds`, `gaps`, `utilisationPercent`, `availableSeconds`,
@@ -149,7 +151,8 @@ SQL: `rpt.station_day`. One `StationRow` per active station:
 ### `getStationPerformance(claims, { from, to, stationNo?, clock? })`: `StationPeriodReport`
 
 SQL: `rpt.station_performance`. The same row over a period: counts summed,
-median and mean over all passes that ended in the period, `daysActive`.
+median and mean over all passes that ended in the period (check-outs counted
+through, left out of the times and of `byElementType`), `daysActive`.
 `isComplete` is null for a period. Any role.
 
 ### `getStationDetail(claims, { stationNo, day, weeks?, clock? })`: `StationDetail`
@@ -339,14 +342,19 @@ reason in Danish. The period is on the local day of the In scan.
 ### `listIncompletePackedOrders(claims, { now, quietHours?, page?, pageSize? })`: `Paged<IncompletePackedOrder>`
 
 SQL: `rpt.incomplete_packed_orders`. Orders where something is packed, a
-position on the 3E list is not fully packed, and nothing was scanned for
-`quietHours` (12). `missingElements` lists the positions with expected, seen
-and packed.
+position on the 3E list is not fully packed (or, once anything on the order is
+checked out at Pakning, not fully checked out), and nothing was scanned for
+`quietHours` (12). `elementsCheckedOut` beside `elementsPacked`;
+`missingElements` lists the positions with expected, seen, packed and
+`checkedOut` (missing on rows from before the checklist). An order can't leave
+Pakning short, so this is the office's list of orders still waiting for
+pieces.
 
 ### `getBaselineSuggestion(claims, { from, to, minSamples?, clock? })`: `BaselineSuggestion`
 
 SQL: `rpt.baseline_suggestion`. Per station and element type: the number of
-finished passes that ended in the period, median (the suggestion), mean,
+finished passes that ended in the period (not check-outs: they have no
+measured time), median (the suggestion), mean,
 quartiles (all in split time) and the normal time in force with its source. Pairs with fewer than
 `minSamples` (5) passes are left out. `weeks` is the length of the period.
 

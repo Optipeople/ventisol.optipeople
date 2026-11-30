@@ -24,6 +24,8 @@ A **pass** (a row in `core.station_intervals`) is one element at one station fro
 - An Out with no In: the start is put back from `DurationSec` (`start_estimated`). Without `DurationSec` it is skipped.
 - A re-scan of the same element at the same station is another pass. Passes are numbered per element and station (`visit`); 2 and up are rework (`is_rework`).
 - A scan with no station number gets station 0.
+- **Check-out** (Arbejdsform Pakning, `docs/plan-packing-checklist.md` §5): an Out with Event `CheckedOut` at a packing station pairs like any Out. With no In it is a pass of no length (`DurationSec` 0); it is never a late Out. Its pass has `end_event = 'checked_out'` and `is_checkout = true`.
+- **Undo**: a Mark with Event `Undo` cancels the latest check-out of the same element at the same station that ends at or before it and is not cancelled yet. Both drop: no pass is written for either. With none to cancel it does nothing. The old pairing (`lib/report.ts`) ignores Marks, so it still counts an undone check-out.
 
 What differs from the old reports: the read model pairs an order's **whole history**, with no read window.
 
@@ -86,10 +88,11 @@ One row per order. `core.order_facts` of the first plan is merged into it: both 
 
 - **With a 3E document:** the order is packed when every expected element has a finished pass at a packing station, and nothing on the order is on a station. Expected elements are counted per position (and sub-position): a position with quantity 3 needs 3 different barcodes packed. `packed_source = 'document'`.
 - **Without a document** (fallback): packed when every element *seen in a scan* is packed, nothing is on a station, and the order has had no scan for 12 hours (`packedQuietSeconds`). `packed_source = 'scans'` and `expected_source = 'scans'`, so the UI can say "uden produktionsliste". Reason for the quiet time: without the list we cannot know more elements are coming, and the first element is often packed before the last one is first scanned.
-- `packed_at` is the last packing Out among the packed elements.
+- **With the checklist** (Arbejdsform Pakning): a check-out is a finished pass at packing, so the rules above hold as they are, and orders packed before the checklist still count. When the order is packed and every expected element (per position, extras left out) has a standing check-out, `packed_source = 'checklist'`. `elements_checked_out` counts the elements with a standing check-out (with a document only the expected ones, at most the quantity per position), the "12 af 18 tjekket ud" of the order page. Without a document it is never `checklist`: we can't know the count.
+- `packed_at` is the last packing Out among the packed elements; with the checklist, the last check-out. That is the end of lead time Ventisol asked for.
 - An element scanned that the document does not list never blocks packed (`in_document = false` on the element).
 - A later scan reopens the order: packed is derived, not latched. When the document arrives after the fallback said packed, the order is judged again by the document.
-- `missing_elements` lists the document positions not fully packed (`expected`, `seen`, `packed`): the source for "pakket ordre med manglende element".
+- `missing_elements` lists the document positions not fully packed (`expected`, `seen`, `packed`, `checkedOut`): the source for "pakket ordre med manglende element". Once anything on the order is checked out, a position is also listed while it is not fully checked out (an order can't leave Pakning short, so this is the office's list of orders still waiting for pieces). Rows written before the checklist have no `checkedOut` (read it as 0).
 
 ### Lead time, work and waiting
 
@@ -144,6 +147,7 @@ Every instant between start and packed goes to exactly one step:
 
 So:
 
+- **Check-outs** have no length of their own, but loading an order's windows is work: the span from the order's first check-out to its last counts as an element at the packing station (rule 2), so it is **Pakning** work wherever no element is at an assembly station. With one check-out there is no span. Without this rule all of it would read as Venter før pakning.
 - **Overlap:** when the first elements are being packed while the last is still being assembled, that time is Montage. Assembly wins. Reason: one rule, and the order is not "in packing" while it still needs assembly. Packing gets the packing time that assembly did not take.
 - Idle time between two elements in assembly is waiting *inside* Montage (`wait_seconds` on the assembly row). It is not called Buffer: the buffer is a machine step with no data yet.
 - "Assembly work still lies ahead" means: a later assembly pass exists, or (for an order in progress) not every expected element has been through assembly. An element that reached packing counts as through assembly, also when an assembly scan was missed.
@@ -158,6 +162,7 @@ One row per barcode seen in a scan. Elements on the 3E list that were never scan
 - `total_seconds`: first In to last Out of its passes (to now while one is open). `touch_seconds`: the sum of its passes, in split time.
 - `element_type_id`, `system`, `width_mm`, `height_mm` come from the document line of its position. Null without a document.
 - `assembled_at`: its last assembly Out. `packed_at`: its last packing Out, null while it is on a station.
+- `checked_out_at`: its standing check-out at a Pakning station, the latest one not undone. Null if it has none, or if it was scanned in at an assembly station since (rework: it is back in production until it is checked out again).
 
 ## 7. Stations (`core.station_day_facts`)
 
@@ -173,6 +178,7 @@ One row per station per Copenhagen day with activity. A day with nothing has no 
   - Breaks: model them as two shift blocks, or every lunch is a standstill.
 - `longest_wait_before_seconds`: the longest time an element waited between its previous Out (any station) and its In here. The source for "Lang liggetid".
 - `by_element_type`: count, median and mean per element type, for comparing with normal times.
+- **Check-outs** (`is_checkout`, Pakning) count in Gennem i dag and `elements_through`, and in nothing that is a time per piece: not in `time_per_piece_seconds`, `mean_piece_seconds`, `pass_seconds_total` or `by_element_type`, nor in `rpt.station_performance`, `rpt.station_type_distribution`, `rpt.calc_vs_measured`, `rpt.baseline_suggestion` (Normaltid) or the typical times of the forecast. They have no measured length, and counting them as 0 would drag the packing median down. A day of check-outs only has no time per piece (null, never 0). This is also so for a check-out that ended an In at packing, as on the station screen (`WorkRecord.IsCheckout`).
 
 ### Normal, deviation and status: at read time
 

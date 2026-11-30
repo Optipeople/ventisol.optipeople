@@ -190,6 +190,62 @@ describe("core migration", () => {
     await db.withService((tx) => tx.query("delete from core.orders where order_no = 58557"));
   });
 
+  it("stores a checklist order: is_checkout, checked_out_at, elements_checked_out, packed_source checklist", async () => {
+    const order = 58558;
+    const piece = (n: number): Partial<Scan> => ({ ...el(n), orderNo: order, barcode: `05855805010${n}` });
+    const checkOut = (time: number, n: number) =>
+      scan("Out", time, { ...piece(n), ...PACKING, event: "CheckedOut", durationSec: 0 });
+    const checklist = deriveOrder(
+      [...pass(at("07:00"), at("07:20"), piece(1)), ...pass(at("07:20"), at("07:40"), piece(2)), checkOut(at("09:00"), 1), checkOut(at("09:10"), 2)],
+      { ...info, orderNo: order, expectedElements: [{ position: 5, quantity: 2, elementTypeId: "vindue_1_fag" }] },
+      ctx
+    ) as DerivedOrder;
+    await db.withService(async (tx) => {
+      for (const [table, rows] of [["orders", [checklist.order]], ["elements", checklist.elements], ["stationIntervals", checklist.intervals]] as const) {
+        for (const row of rows) {
+          const { sql, values } = insertSql(table, row);
+          await tx.query(sql, values);
+        }
+      }
+    });
+    const read = await db.withUser(testClaims("viewer"), async (tx) => ({
+      order: await tx.query<Record<string, unknown>>(
+        "select status, packed_source, elements_checked_out, missing_elements from core.orders where order_no = $1",
+        [order]
+      ),
+      elements: await tx.query<{ checked_out_at: Date | null }>(
+        "select checked_out_at from core.elements where order_no = $1 order by barcode",
+        [order]
+      ),
+      intervals: await tx.query<Record<string, unknown>>(
+        "select station_no, is_checkout, end_event from core.station_intervals where order_no = $1 order by start_at",
+        [order]
+      ),
+      // Time per piece at packing leaves the check-outs out; they still count through.
+      performance: await tx.query<Record<string, unknown>>(
+        "select count_through, time_per_piece_seconds, by_element_type from rpt.station_performance('2026-10-21', '2026-10-21', 7, 'all')"
+      ),
+    }));
+    expect(read.order).toEqual([{ status: "packed", packed_source: "checklist", elements_checked_out: 2, missing_elements: [] }]);
+    expect(read.elements.map((e) => e.checked_out_at?.toISOString())).toEqual([
+      new Date(at("09:00")).toISOString(),
+      new Date(at("09:10")).toISOString(),
+    ]);
+    expect(read.intervals).toEqual([
+      { station_no: 1, is_checkout: false, end_event: null },
+      { station_no: 1, is_checkout: false, end_event: null },
+      { station_no: 7, is_checkout: true, end_event: "checked_out" },
+      { station_no: 7, is_checkout: true, end_event: "checked_out" },
+    ]);
+    // Order 58556's two packing passes of 10 minutes, and the two check-outs.
+    expect(read.performance).toEqual([{ count_through: 4, time_per_piece_seconds: 600, by_element_type: expect.any(Array) }]);
+    expect((read.performance[0].by_element_type as { count: number }[]).reduce((n, t) => n + t.count, 0)).toBe(2);
+    await expect(
+      db.withService((tx) => tx.query("update core.orders set packed_source = 'pallet' where order_no = $1", [order]))
+    ).rejects.toThrow(/check/i);
+    await db.withService((tx) => tx.query("delete from core.orders where order_no = $1", [order]));
+  });
+
   it("every role reads, a user of another account reads nothing", async () => {
     for (const role of ["admin", "ledelse", "planner", "viewer"] as const) {
       const [{ n }] = await db.withUser(testClaims(role), (tx) => tx.query<{ n: number }>("select count(*)::int as n from core.orders"));

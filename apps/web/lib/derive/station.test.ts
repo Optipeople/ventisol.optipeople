@@ -337,3 +337,37 @@ describe("deriveStationDay with pauses and visits (command cards)", () => {
     expect(deriveStationDay(1, DAY, list, ctx)).toMatchObject({ countThrough: 1, timePerPieceSeconds: 60 * MIN });
   });
 });
+
+describe("deriveStationDay with check-outs (Pakning)", () => {
+  const checkOut = (time: number, piece: number, durationSec = 0) =>
+    scan("Out", time, { ...el(piece), ...PACKING, event: "CheckedOut", durationSec });
+
+  it("a check-out counts through but in no time per piece", () => {
+    const scans = [
+      ...pass(at("08:00"), at("08:10"), { ...el(1), ...PACKING }), // packed the old way, 10 min
+      checkOut(at("09:00"), 2),
+      checkOut(at("09:05"), 3),
+    ];
+    const f = facts(scans, at("12:00"), {}, DAY, 7) as StationDayFactsRow;
+    expect(f).toMatchObject({
+      countThrough: 3,
+      elementsThrough: 3,
+      timePerPieceSeconds: 10 * MIN,
+      meanPieceSeconds: 10 * MIN,
+      passSecondsTotal: 10 * MIN,
+    });
+    expect(f.byElementType).toEqual([{ elementTypeId: null, count: 1, medianSeconds: 10 * MIN, meanSeconds: 10 * MIN }]);
+  });
+
+  it("a day of check-outs only has no time per piece, never 0", () => {
+    const f = facts([checkOut(at("09:00"), 1), checkOut(at("09:05"), 2)], at("12:00"), {}, DAY, 7) as StationDayFactsRow;
+    expect(f).toMatchObject({ countThrough: 2, timePerPieceSeconds: null, meanPieceSeconds: null, passSecondsTotal: 0 });
+    expect(f.byElementType).toEqual([]);
+  });
+
+  it("a check-out ending a pass with an In at packing is a check-out too: out of time per piece", () => {
+    const scans = [scan("In", at("09:00"), { ...el(1), ...PACKING }), checkOut(at("09:10"), 1, 600)];
+    const f = facts(scans, at("12:00"), {}, DAY, 7) as StationDayFactsRow;
+    expect(f).toMatchObject({ countThrough: 1, timePerPieceSeconds: null, busySeconds: 10 * MIN });
+  });
+});

@@ -288,7 +288,7 @@ describe("packed", () => {
     });
     const d = derive(scans, twoPositions, ctx(at("12:00")));
     expect(d.order.status).toBe("in_progress");
-    expect(d.order.missingElements).toEqual([{ position: 2, subPosition: 1, expected: 1, seen: 0, packed: 0 }]);
+    expect(d.order.missingElements).toEqual([{ position: 2, subPosition: 1, expected: 1, seen: 0, packed: 0, checkedOut: 0 }]);
   });
 
   it("an element the document does not list never blocks packed", () => {
@@ -649,5 +649,129 @@ describe("forecast v1", () => {
 
   it("a packed order has no forecast", () => {
     expect(derive(twoElements(), info(2), ctx(at("12:00"), { typical })).order).toMatchObject({ forecastReadyAt: null, atRisk: null });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The packing checklist, Arbejdsform Pakning (docs/plan-packing-checklist.md §7)
+// ---------------------------------------------------------------------------
+
+describe("check-outs at Pakning", () => {
+  const checkOut = (time: number, piece: number) =>
+    scan("Out", time, { ...el(piece), ...PACKING, event: "CheckedOut", durationSec: 0 });
+  const undo = (time: number, piece: number) => scan("Mark", time, { ...el(piece), ...PACKING, event: "Undo" });
+  // Three pieces assembled, then checked out one by one at packing.
+  const assembled = () => [
+    ...pass(at("07:00"), at("07:20"), el(1)),
+    ...pass(at("07:20"), at("07:40"), el(2)),
+    ...pass(at("07:40"), at("08:00"), el(3)),
+  ];
+
+  it("every expected piece checked out: packed at the last check-out, packed_source checklist", () => {
+    const scans = [...assembled(), checkOut(at("09:00"), 1), checkOut(at("09:10"), 2), checkOut(at("09:30"), 3)];
+    const d = derive(scans, info(3), ctx(at("12:00")));
+    expect(d.order).toMatchObject({
+      status: "packed",
+      packedSource: "checklist",
+      packedAt: iso(at("09:30")),
+      elementsPacked: 3,
+      elementsCheckedOut: 3,
+      missingElements: [],
+    });
+    expect(d.elements.map((e) => e.checkedOutAt)).toEqual([iso(at("09:00")), iso(at("09:10")), iso(at("09:30"))]);
+    expect(d.intervals.filter((iv) => iv.isCheckout).map((iv) => [iv.stationNo, iv.durationSeconds, iv.endEvent])).toEqual([
+      [7, 0, "checked_out"],
+      [7, 0, "checked_out"],
+      [7, 0, "checked_out"],
+    ]);
+    expectStepsAddUp(d);
+  });
+
+  it("the span from the first check-out to the last is Pakning work, not Venter før pakning", () => {
+    const scans = [...assembled(), checkOut(at("09:00"), 1), checkOut(at("09:10"), 2), checkOut(at("09:30"), 3)];
+    const d = derive(scans, info(3), ctx(at("12:00")));
+    expect(step(d, "wait_packing")).toMatchObject({ durationSeconds: 60 * MIN, workSeconds: 0 });
+    expect(step(d, "packing")).toMatchObject({
+      startAt: iso(at("09:00")),
+      endAt: iso(at("09:30")),
+      workSeconds: 30 * MIN,
+      waitSeconds: 0,
+      touchSeconds: 0,
+    });
+    expectStepsAddUp(d);
+  });
+
+  it("assembly still wins an overlap with the check-out span", () => {
+    const scans = [
+      ...pass(at("07:00"), at("07:20"), el(1)),
+      ...pass(at("07:20"), at("07:40"), el(2)),
+      checkOut(at("08:00"), 1),
+      ...pass(at("08:10"), at("08:40"), el(3)),
+      checkOut(at("08:50"), 2),
+      checkOut(at("09:00"), 3),
+    ];
+    const d = derive(scans, info(3), ctx(at("12:00")));
+    expect(step(d, "assembly").workSeconds).toBe(70 * MIN);
+    expect(step(d, "packing").workSeconds).toBe(30 * MIN); // 08:00-08:10 and 08:40-09:00
+    expectStepsAddUp(d);
+  });
+
+  it("half checked out: in progress, counted, the rest missing", () => {
+    const scans = [...assembled(), checkOut(at("09:00"), 1), checkOut(at("09:10"), 2)];
+    const d = derive(scans, info(3), ctx(at("12:00")));
+    expect(d.order).toMatchObject({
+      status: "in_progress",
+      packedSource: null,
+      elementsCheckedOut: 2,
+      missingElements: [{ position: 5, subPosition: 1, expected: 3, seen: 3, packed: 2, checkedOut: 2 }],
+    });
+    expectStepsAddUp(d);
+  });
+
+  it("an undone check-out is no check-out: the element is not packed", () => {
+    const scans = [...assembled(), checkOut(at("09:00"), 1), checkOut(at("09:10"), 2), checkOut(at("09:20"), 3), undo(at("09:21"), 3)];
+    const d = derive(scans, info(3), ctx(at("12:00")));
+    expect(d.order).toMatchObject({ status: "in_progress", elementsCheckedOut: 2, elementsPacked: 2 });
+    expect(d.elements.find((e) => e.piece === 3)).toMatchObject({ checkedOutAt: null, packedAt: null });
+    expect(d.intervals.filter((iv) => iv.isCheckout)).toHaveLength(2);
+  });
+
+  it("scanned in at assembly after its check-out: no longer checked out; checked out again, the end moves", () => {
+    const back = [...assembled(), checkOut(at("09:00"), 1), checkOut(at("09:10"), 2), checkOut(at("09:20"), 3)];
+    const rework = [...back, ...pass(at("10:00"), at("10:30"), { ...el(3), ...S2 })];
+    const d = derive(rework, info(3), ctx(at("12:00")));
+    expect(d.elements.find((e) => e.piece === 3)?.checkedOutAt).toBeNull();
+    expect(d.order.elementsCheckedOut).toBe(2);
+    // Packed keeps its rule (a finished pass at packing), so it is not the checklist.
+    expect(d.order).toMatchObject({ status: "packed", packedSource: "document" });
+    expect(d.order.missingElements).toEqual([{ position: 5, subPosition: 1, expected: 3, seen: 3, packed: 3, checkedOut: 2 }]);
+
+    const again = derive([...rework, checkOut(at("11:00"), 3)], info(3), ctx(at("12:00")));
+    expect(again.order).toMatchObject({ packedSource: "checklist", packedAt: iso(at("11:00")), elementsCheckedOut: 3 });
+    expect(again.elements.find((e) => e.piece === 3)?.checkedOutAt).toBe(iso(at("11:00")));
+  });
+
+  it("an extra piece is checked out but does not count beyond Antal", () => {
+    const scans = [
+      ...pass(at("07:00"), at("07:20"), el(1)),
+      ...pass(at("07:20"), at("07:40"), el(2)),
+      checkOut(at("09:00"), 1),
+      checkOut(at("09:10"), 2),
+    ];
+    const d = derive(scans, info(1), ctx(at("12:00")));
+    expect(d.order).toMatchObject({ status: "packed", packedSource: "checklist", elementsCheckedOut: 1, elementsExpected: 1 });
+  });
+
+  it("without a document: packed after the quiet time as before, never the checklist", () => {
+    const scans = [...assembled(), checkOut(at("09:00"), 1), checkOut(at("09:10"), 2), checkOut(at("09:20"), 3)];
+    const d = derive(scans, null, ctx(at("09:20") + 12 * H * 1000));
+    expect(d.order).toMatchObject({ status: "packed", packedSource: "scans", elementsCheckedOut: 3, missingElements: null });
+  });
+
+  it("orders packed in the old way are untouched: no check-outs, document", () => {
+    const d = derive(twoElements(), info(2), ctx(at("12:00")));
+    expect(d.order).toMatchObject({ packedSource: "document", elementsCheckedOut: 0 });
+    expect(d.elements.every((e) => e.checkedOutAt == null)).toBe(true);
+    expect(d.intervals.every((iv) => !iv.isCheckout)).toBe(true);
   });
 });

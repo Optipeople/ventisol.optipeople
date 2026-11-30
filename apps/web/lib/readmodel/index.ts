@@ -108,8 +108,10 @@ export const REBUILD_STATE = "readmodel_rebuild";
  * (continueRebuild), so a deploy brings every past figure in line.
  *
  * 2026-11-30: pieces counted by visit, pause time (docs/plan-scan-commands.md §8.3).
+ * 2026-11-30: check-outs at Pakning (is_checkout, checked_out_at, elements_checked_out,
+ * packed_source checklist, the Pakning span; docs/plan-packing-checklist.md §7).
  */
-export const DERIVE_VERSION = "2026-11-30-visits";
+export const DERIVE_VERSION = "2026-11-30-checklist";
 
 /** An unfinished rebuild older than this is not resumed: it starts over. */
 const RESUME_MAX_AGE_MS = 24 * 3_600_000;

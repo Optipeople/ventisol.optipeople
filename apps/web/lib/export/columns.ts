@@ -431,10 +431,18 @@ export const REPORT_EXPORTS: Record<ReportQueryName, AnyExportDefinition> = {
       col("Forventet", "int", (r) => r.elementsExpected),
       col("Set", "int", (r) => r.elementsSeen),
       col("Pakket", "int", (r) => r.elementsPacked),
+      col("Tjekket ud", "int", (r) => r.elementsCheckedOut),
       col(
         "Mangler",
         "text",
-        (r) => r.missingElements.map((m) => `Pos. ${m.position}.${m.subPosition}: ${m.packed} af ${m.expected} pakket`).join("; "),
+        (r) =>
+          r.missingElements
+            .map((m) =>
+              r.elementsCheckedOut > 0
+                ? `Pos. ${m.position}.${m.subPosition}: ${m.checkedOut ?? 0} af ${m.expected} tjekket ud`
+                : `Pos. ${m.position}.${m.subPosition}: ${m.packed} af ${m.expected} pakket`
+            )
+            .join("; "),
         40
       ),
       col("Seneste scanning", "datetime", (r) => r.lastScanAt),

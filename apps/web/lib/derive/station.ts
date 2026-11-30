@@ -176,16 +176,19 @@ export function deriveStationDay(
   // Time per piece is split time (docs/read-model.md §2): with several
   // elements on the station at once, each pass counts its share. A row not
   // split yet counts its wall-clock time. A piece is a visit: its passes summed.
-  const durations = ended.map((passes) =>
+  // A visit ended by a check-out (Pakning) is a moment, not a measured time:
+  // it counts through, but in no time per piece (it would drag the median to 0).
+  const timed = ended.filter((passes) => !passes[passes.length - 1].row.isCheckout);
+  const durations = timed.map((passes) =>
     sum(passes.map((m) => m.row.allocatedSeconds ?? m.row.durationSeconds ?? seconds((m.end as number) - m.start)))
   );
-  const workingDurations = ended
+  const workingDurations = timed
     .map((passes) => passes.map((m) => m.row.allocatedWorkingSeconds ?? m.row.durationWorkingSeconds))
     .filter((list): list is number[] => list.every((v) => v != null))
     .map(sum);
 
   const byType = new Map<string | null, number[]>();
-  ended.forEach((passes, i) => {
+  timed.forEach((passes, i) => {
     const type = passes[passes.length - 1].row.elementTypeId;
     const list = byType.get(type);
     if (list) list.push(durations[i]);

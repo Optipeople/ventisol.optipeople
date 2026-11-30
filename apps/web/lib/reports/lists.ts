@@ -94,8 +94,9 @@ export const incompletePackedParams = z.object({
 type IncompleteRaw = IncompletePackedOrder & { totalCount: number };
 
 /**
- * Orders where something is packed, a 3E position is still not fully packed,
- * and nothing has been scanned for `quietHours`. Newest last scan first.
+ * Orders where something is packed, a 3E position is still not fully packed
+ * (or, once anything is checked out at Pakning, not fully checked out), and
+ * nothing has been scanned for `quietHours`. Newest last scan first.
  */
 export async function listIncompletePackedOrders(
   claims: Claims,
@@ -116,7 +117,11 @@ export async function listIncompletePackedOrders(
       (raw): IncompletePackedOrder => {
         const { totalCount, ...row } = raw;
         void totalCount;
-        return { ...row, missingElements: Array.isArray(row.missingElements) ? row.missingElements : [] };
+        return {
+          ...row,
+          elementsCheckedOut: row.elementsCheckedOut ?? 0,
+          missingElements: Array.isArray(row.missingElements) ? row.missingElements : [],
+        };
       }
     )
   );

@@ -200,6 +200,12 @@ export interface MissingElement {
   expected: number;
   seen: number;
   packed: number;
+  /**
+   * Checked out at a Pakning station (docs/plan-packing-checklist.md §4): a
+   * standing check-out, not undone and not back at assembly since. Missing on
+   * rows written before the checklist (read as 0).
+   */
+  checkedOut: number;
 }
 
 /** core.orders: one row per order, identity and facts together. */
@@ -213,8 +219,12 @@ export interface OrderRow {
   /** The first instant that is too late. Null without a delivery week. */
   dueAt: Iso | null;
   status: OrderStatus;
-  /** How "packed" was decided: the 3E element list, or the scans alone. Null while not packed. */
-  packedSource: "document" | "scans" | null;
+  /**
+   * How "packed" was decided: the 3E element list, or the scans alone; checklist
+   * when, on top of the list, every expected element is checked out at a
+   * Pakning station. Null while not packed.
+   */
+  packedSource: "document" | "scans" | "checklist" | null;
   /** Where the expected element count comes from. scans: no document, so only what was seen. */
   expectedSource: "document" | "scans";
   /** From the document. Null without one. */
@@ -222,7 +232,12 @@ export interface OrderRow {
   elementsSeen: number;
   elementsAssembled: number;
   elementsPacked: number;
-  /** Document positions not fully packed yet. Null without a document. */
+  /**
+   * Elements with a standing check-out at a Pakning station (ElementRow.checkedOutAt).
+   * With a document only expected ones, at most Antal per position: "12 af 18 tjekket ud".
+   */
+  elementsCheckedOut: number;
+  /** Document positions not fully packed (or, once checked out at all, not fully checked out) yet. Null without a document. */
   missingElements: MissingElement[] | null;
   firstScanAt: Iso;
   lastScanAt: Iso;
@@ -296,6 +311,11 @@ export interface ElementRow {
   currentStationNo: number | null;
   assembledAt: Iso | null;
   packedAt: Iso | null;
+  /**
+   * Its standing check-out at a Pakning station: the latest one not undone,
+   * null if none or if it was scanned in at an assembly station since (rework).
+   */
+  checkedOutAt: Iso | null;
 }
 
 /** core.station_intervals: one element at one station, In to Out. */
@@ -349,6 +369,12 @@ export interface StationIntervalRow {
    * an ordinary scan-in, and on rows written before the column (read as a scan).
    */
   startEvent: EndEvent | null;
+  /**
+   * Ended by a check-out at a Pakning station (end_event checked_out): a
+   * moment, not a measured time. It counts as a pass ("Gennem i dag"), never
+   * in a time per piece.
+   */
+  isCheckout: boolean;
 }
 
 /** core.order_steps: always seven rows per order. */

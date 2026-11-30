@@ -417,7 +417,7 @@ const INTERVAL_COLUMNS = `interval_id, order_no, barcode, station_no, station, s
             status, missing_reason, start_at, end_at, start_estimated, duration_seconds,
             duration_working_seconds, allocated_seconds, allocated_working_seconds,
             wait_before_seconds, wait_before_working_seconds,
-            element_type_id, local_day, in_scan_id, out_scan_id, end_event, start_event`;
+            element_type_id, local_day, in_scan_id, out_scan_id, end_event, start_event, is_checkout`;
 
 interface IntervalDbRow {
   interval_id: string;
@@ -445,6 +445,7 @@ interface IntervalDbRow {
   out_scan_id: string | null;
   end_event: StationIntervalRow["endEvent"];
   start_event: StationIntervalRow["startEvent"];
+  is_checkout: boolean | null;
 }
 
 function toIntervalRow(r: IntervalDbRow): StationIntervalRow {
@@ -474,6 +475,7 @@ function toIntervalRow(r: IntervalDbRow): StationIntervalRow {
     outScanId: r.out_scan_id,
     endEvent: r.end_event,
     startEvent: r.start_event ?? null,
+    isCheckout: r.is_checkout ?? false,
   };
 }
 
