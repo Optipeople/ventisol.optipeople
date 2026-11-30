@@ -690,6 +690,11 @@ export async function getOrderStatus(
       stepsDone: parts.steps
         .filter((s) => s.countsInLead && s.durationSeconds != null && !s.isOpen && (o.status === "packed" || s.endAt != null))
         .map((s) => s.label),
+      pausedElements: parts.intervals
+        .filter((i) => i.status === "paused")
+        .map((i) => ({ barcode: i.barcode, stationNo: i.stationNo, stationName: i.stationName, since: i.startAt })),
+      pauses: parts.intervals.filter((i) => i.status === "done" && i.endEvent === "pause").length,
+      held: parts.intervals.filter((i) => i.status === "done" && i.endEvent === "hold").length,
       computedAt: o.computedAt,
     };
   });

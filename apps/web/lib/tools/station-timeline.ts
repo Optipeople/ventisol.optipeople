@@ -9,11 +9,13 @@
 import { z } from "zod";
 import { can } from "@/lib/portal/roles";
 import {
+  endEventLabel,
   formatDayTime,
   formatDuration,
   getStationDetail,
   listStations,
   ReportAccessError,
+  startEventLabel,
   type Clock,
   type TimelineInterval,
 } from "@/lib/reports";
@@ -52,11 +54,21 @@ export interface TimelinePass {
   subPosition: number | null;
   piece: number | null;
   elementType: string | null;
-  /** done, open (still in progress) or missing_out (never scanned Out). */
+  /**
+   * done, open (still in progress), missing_out (never scanned Out) or paused
+   * (on pause at the station now: `start` is the pause, no end, no time).
+   */
   status: TimelineInterval["status"];
   isRework: boolean;
   /** The station stopped it at shift end: `end` is the shift end, not a scan-out. */
   autoStopped: boolean;
+  /**
+   * How it ended when not by a scan-out: pause (PAUSE card: the operator took
+   * a break, the time stopped), hold (HOLD card: all stopped), shift_end.
+   */
+  endedBy: string | null;
+  /** Started by START after a PAUSE: it continues the pass before it (the same visit), not rework. */
+  resumed: boolean;
   /** Copenhagen time, "21.10 kl. 07:00". */
   start: string;
   end: string | null;
@@ -84,12 +96,18 @@ export interface StationTimeline {
   maxConcurrent: number;
   /** Passes whose split time is below their wall-clock time. */
   passesSplit: number;
+  /** Elements on pause at the station now (rows with status paused). */
+  pausedNow: number;
+  /** Passes that ended with a PAUSE card. */
+  pauses: number;
+  /** Passes that ended with a HOLD card. */
+  held: number;
   rows: TimelinePass[];
 }
 
-/** A pass's end for overlap: now while open, none on a missing scan-out. */
+/** A pass's end for overlap: now while open, none on a missing scan-out or a pause. */
 function endMs(t: TimelineInterval, now: number): number | null {
-  if (t.status === "missing_out") return null;
+  if (t.status === "missing_out" || t.status === "paused") return null;
   return t.endAt ? Date.parse(t.endAt) : now;
 }
 
@@ -163,6 +181,8 @@ export async function stationTimeline(ctx: ToolContext, input: StationTimelineIn
     status: t.status,
     isRework: t.isRework,
     autoStopped: t.autoStopped,
+    endedBy: t.endEvent ?? null,
+    resumed: t.startEvent === "resume",
     start: formatDayTime(t.startAt),
     end: t.endAt ? formatDayTime(t.endAt) : null,
     durationSeconds: t.duration.seconds == null ? null : Math.round(t.duration.seconds),
@@ -178,10 +198,13 @@ export async function stationTimeline(ctx: ToolContext, input: StationTimelineIn
     clock: details[0]?.clock ?? "wall",
     period: { from, to },
     ...(askedDays > days.length ? { daysOmitted: askedDays - days.length } : {}),
-    passes: rows.length,
+    passes: rows.filter((r) => r.status !== "paused").length,
     maxConcurrent,
     passesSplit: rows.filter((r) => r.splitSeconds != null && r.durationSeconds != null && r.splitSeconds < r.durationSeconds)
       .length,
+    pausedNow: rows.filter((r) => r.status === "paused").length,
+    pauses: rows.filter((r) => r.endedBy === "pause").length,
+    held: rows.filter((r) => r.endedBy === "hold").length,
     rows,
   };
 
@@ -196,7 +219,16 @@ const STATUS_LABELS: Record<TimelineInterval["status"], string> = {
   done: "",
   open: "I gang",
   missing_out: "Mangler ud-scanning",
+  paused: "På pause",
 };
+
+/** The Ud column: the end, how it ended, or that it is on pause now. */
+function endCell(r: TimelinePass): string {
+  if (r.status === "paused") return `På pause siden ${r.start}`;
+  if (!r.end) return STATUS_LABELS[r.status];
+  const how = endEventLabel(r.endedBy);
+  return how ? `${r.end} (${how})` : r.end;
+}
 
 function elementLabel(r: TimelinePass): string {
   const parts = [r.position, r.subPosition, r.piece].filter((n) => n != null);
@@ -206,6 +238,12 @@ function elementLabel(r: TimelinePass): string {
 function timelineViews(t: StationTimeline): ToolView[] {
   const title = t.period.from === t.period.to ? `${t.name} ${t.period.from}` : `${t.name} ${t.period.from} til ${t.period.to}`;
   const views: ToolView[] = [];
+  if (t.pausedNow > 0 || t.pauses > 0) {
+    views.push({
+      kind: "note",
+      text: `Pause er ikke arbejde: tiden står stille fra Pause til Fortsat, og en passage der fortsætter efter en pause er samme besøg, ikke omarbejde.${t.pausedNow > 0 ? ` ${t.pausedNow} element${t.pausedNow === 1 ? "" : "er"} på pause nu.` : ""}`,
+    });
+  }
   if (t.parallel) {
     views.push({
       kind: "note",
@@ -224,8 +262,8 @@ function timelineViews(t: StationTimeline): ToolView[] {
       { key: "split", label: "Delt tid", align: "right" },
     ],
     rows: t.rows.slice(0, 12).map((r) => ({
-      start: r.start,
-      end: r.end ? (r.autoStopped ? `${r.end} (vagtskifte)` : r.end) : STATUS_LABELS[r.status],
+      start: r.resumed ? `${r.start} (${startEventLabel("resume")})` : r.start,
+      end: endCell(r),
       element: elementLabel(r),
       type: r.elementType ?? "",
       time: formatDuration(r.durationSeconds),
@@ -239,7 +277,7 @@ function timelineViews(t: StationTimeline): ToolView[] {
 export const stationTimelineTool: ChatTool<typeof stationTimelineSchema> = {
   name: "station_timeline",
   description:
-    "Passagerne på én station en dag (eller op til 7 dage): ind, ud, ordre og element, tid fra ind til ud (durationSeconds, ur-tid) og delt tid (splitSeconds), og hvor mange andre passager der lå på stationen samtidig. Ved en station med Max i gang over 1 (parallel true) deles stationens tid mellem de elementer der er i gang samtidig; tid pr. stk. i de andre værktøjer er den delte tid. Brug den til 'hvad lå på stationen samtidig' og 'hvorfor er tiden delt'.",
+    "Passagerne på én station en dag (eller op til 7 dage): ind, ud, ordre og element, tid fra ind til ud (durationSeconds, ur-tid) og delt tid (splitSeconds), og hvor mange andre passager der lå på stationen samtidig. Ved en station med Max i gang over 1 (parallel true) deles stationens tid mellem de elementer der er i gang samtidig; tid pr. stk. i de andre værktøjer er den delte tid. Kommandokort: endedBy pause (operatøren holdt pause, tiden stoppede), hold (alt stoppet) eller shift_end (stoppet ved vagtskifte); resumed true: fortsat efter en pause, samme besøg. status paused: elementet er på pause på stationen nu (start er pausen, ingen tid); pausedNow tæller dem. Brug den til 'hvad lå på stationen samtidig', 'hvorfor er tiden delt' og 'hvem holder pause'.",
   inputSchema: stationTimelineSchema,
   run: stationTimeline,
 };

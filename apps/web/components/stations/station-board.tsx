@@ -85,6 +85,13 @@ function Tile({ row, href }: { row: StationRow; href: string }) {
           <span className="truncate text-[12px] font-bold leading-[16px] text-[var(--ds-orange-text)]">
             {row.missingScanOutCount} mangler ud-scanning
           </span>
+        ) : (row.pausedCount ?? 0) > 0 ? (
+          <span
+            className="truncate text-[12px] font-bold leading-[16px] text-[var(--ds-grey-medium-05)]"
+            title="Elementer på pause (kommandokortet PAUSE): tiden står stille til START"
+          >
+            Pause · {row.pausedCount} {row.pausedCount === 1 ? "element" : "elementer"}
+          </span>
         ) : (
           (row.autoStoppedCount ?? 0) > 0 && (
             <span

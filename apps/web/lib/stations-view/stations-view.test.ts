@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StationTrendPoint, TimelineInterval } from "@/lib/reports/types";
+import { endEventLabel, pausedSinceLabel, startEventLabel } from "@/lib/reports/format";
 import { dayEnd, dayStart } from "@/lib/time";
 import {
   hrefWith,
@@ -114,6 +115,7 @@ function iv(over: Partial<TimelineInterval>): TimelineInterval {
     endAt: "2026-11-13T07:20:00.000Z",
     startEstimated: false,
     endEvent: null,
+    startEvent: null,
     autoStopped: false,
     duration: { seconds: 600, wallSeconds: 600, workingSeconds: 600 },
     split: { seconds: 600, wallSeconds: 600, workingSeconds: 600 },
@@ -152,6 +154,25 @@ describe("buildStationTimeline", () => {
     expect(data.missingOut).toBe(1);
     expect(data.lanes[0].bars).toHaveLength(1);
     expect(data.lanes[0].bars[0]).toMatchObject({ tone: "active", end: bounds.now });
+  });
+
+  it("leaves an element on pause out of the drawing: it has no time", () => {
+    const data = buildStationTimeline(
+      [
+        iv({ intervalId: "work", endEvent: "pause" }),
+        iv({ intervalId: "work:pause", status: "paused", startEvent: "pause", visit: null, endAt: null, startAt: "2026-11-13T07:20:00.000Z" }),
+      ],
+      bounds
+    )!;
+    expect(data.lanes[0].bars.map((b) => b.interval.intervalId)).toEqual(["work"]);
+    expect(data.missingOut).toBe(0);
+  });
+
+  it("names how a pass started and ended, and since when an element is on pause", () => {
+    expect([null, "pause", "hold", "shift_end", "resume"].map(endEventLabel)).toEqual([null, "Pause", "Hold", "vagtskifte", null]);
+    expect([null, "resume", "pause"].map(startEventLabel)).toEqual([null, "Fortsat", null]);
+    expect(pausedSinceLabel("2026-11-13T10:30:00.000Z", "2026-11-13")).toBe("På pause siden 11:30");
+    expect(pausedSinceLabel("2026-11-12T10:30:00.000Z", "2026-11-13")).toBe("På pause siden 12.11 kl. 11:30");
   });
 
   it("draws a pass from the evening before from the start of the day", () => {

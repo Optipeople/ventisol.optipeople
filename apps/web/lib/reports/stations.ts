@@ -71,6 +71,10 @@ export interface StationRaw {
   missingScanOutCount: number | null;
   /** rpt.station_day only. */
   autoStoppedCount?: number | null;
+  /** rpt.station_day only. */
+  pausedCount?: number | null;
+  /** rpt.station_day only. */
+  pausedSeconds?: number | null;
   openCount: number | null;
   timePerPieceSeconds: number | null;
   timePerPieceWorkingSeconds: number | null;
@@ -133,6 +137,8 @@ export function toStationRow(raw: StationRaw, ctx: ReportContext): StationRow {
     openCount: raw.hasFacts ? (raw.openCount ?? 0) : null,
     missingScanOutCount: raw.hasFacts ? (raw.missingScanOutCount ?? 0) : null,
     autoStoppedCount: raw.hasFacts && raw.autoStoppedCount !== undefined ? (raw.autoStoppedCount ?? 0) : null,
+    pausedCount: raw.hasFacts && raw.pausedCount !== undefined ? (raw.pausedCount ?? 0) : null,
+    pausedSeconds: raw.hasFacts && raw.pausedSeconds !== undefined ? (raw.pausedSeconds ?? 0) : null,
     timePerPiece: raw.hasFacts
       ? duration(raw.timePerPieceSeconds, raw.timePerPieceWorkingSeconds, ctx.useWorking)
       : NO_DURATION,
@@ -368,6 +374,7 @@ export async function getStationDetail(
       }) => ({
         ...rest,
         endEvent: rest.endEvent ?? null,
+        startEvent: rest.startEvent ?? null,
         autoStopped: rest.endEvent === "shift_end",
         duration: duration(durationSeconds, durationWorkingSeconds, ctx.useWorking),
         split: duration(allocatedSeconds, allocatedWorkingSeconds, ctx.useWorking),

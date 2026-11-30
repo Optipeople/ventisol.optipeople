@@ -294,6 +294,52 @@ describe("parallel work at a station", () => {
     expect(rows.find((r) => r.orderNo === 50009)).toMatchObject({ kind: "auto_stopped", reasonLabel: "Stoppet ved vagtskifte 07:40" });
   });
 
+  it("station_timeline and order_status report an element on pause, and the prompt says a pause is not work", async () => {
+    // 50009 went on pause with the PAUSE card at the end of its pass, and is on pause now.
+    await db.withService(async (tx) => {
+      await tx.query("update core.station_intervals set end_event = 'pause' where order_no = 50009 and station_no = 1");
+      await tx.query(
+        `insert into core.station_intervals (interval_id, order_no, barcode, station_no, station, station_kind, visit,
+                                             is_rework, status, start_at, end_at, start_estimated, local_day,
+                                             out_scan_id, start_event)
+         select interval_id || ':pause', order_no, barcode, station_no, station, station_kind, null,
+                false, 'paused', end_at, null, false, local_day, out_scan_id, 'pause'
+           from core.station_intervals where order_no = 50009 and station_no = 1`
+      );
+      await tx.query("update core.orders set current_station_nos = '{1}', paused_station_nos = '{1}' where order_no = 50009");
+    });
+    const result = await runChatTool(ctx(admin), "station_timeline", { stationNo: 1, from: DAY, clock: "wall" });
+    const t = result.data as Omit<Timeline, "rows"> & {
+      pausedNow: number;
+      pauses: number;
+      held: number;
+      rows: { orderNo: number; status: string; endedBy: string | null; resumed: boolean; durationSeconds: number | null }[];
+    };
+    expect(t).toMatchObject({ passes: 2, pausedNow: 1, pauses: 1, held: 0 });
+    expect(t.rows.map((r) => [r.orderNo, r.status, r.endedBy, r.durationSeconds])).toEqual([
+      [50001, "done", null, 1800],
+      [50009, "done", "pause", 1800],
+      [50009, "paused", null, null],
+    ]);
+    expect(result.views[0]).toMatchObject({ kind: "note", text: expect.stringContaining("Pause er ikke arbejde") });
+    const table = result.views.find((v) => v.kind === "table");
+    if (table?.kind !== "table") throw new Error("expected a table view");
+    expect(String(table.rows[1].end)).toMatch(/\(Pause\)$/);
+    expect(String(table.rows[2].end)).toMatch(/^På pause siden /);
+
+    const status = await runChatTool(ctx(viewer), "order_status", { orderNo: 50009 });
+    const s = status.data as { currentLabel: string; pausedElements: { stationNo: number }[]; pauses: number; held: number };
+    expect(s).toMatchObject({ currentLabel: expect.stringMatching(/\(pause\)$/), pauses: 1, held: 0 });
+    expect(s.pausedElements.map((p) => p.stationNo)).toEqual([1]);
+    expect(status.views.some((v) => v.kind === "note" && v.text.startsWith("På pause:"))).toBe(true);
+
+    const stationDay = await runChatTool(ctx(admin), "station_day", { day: DAY });
+    const dayRows = (stationDay.data as { rows: { stationNo: number; pausedCount: number | null }[] }).rows;
+    expect(dayRows.find((r) => r.stationNo === 1)?.pausedCount).toBe(1);
+
+    expect(buildSystemPrompt({ now: NOW, role: "viewer" })).toContain("Pause er ikke arbejde");
+  });
+
   it("a station with one at a time is not parallel, and a range is cut at a week", async () => {
     const result = await runChatTool(ctx(viewer), "station_timeline", { stationNo: 7, from: "2026-10-01", to: "2026-10-31" });
     const t = result.data as Timeline & { period: { from: string; to: string }; daysOmitted: number };

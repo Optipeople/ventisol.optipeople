@@ -10,7 +10,16 @@ import {
   DataTableRow,
 } from "@optipeople/ui";
 import { TableFrame } from "@optipeople/ui/blocks";
-import { formatDayTime, formatDuration, formatMinutes, formatSignedPercent, NO_DATA } from "@/lib/reports/format";
+import {
+  endEventLabel,
+  formatDayTime,
+  formatDuration,
+  formatMinutes,
+  formatSignedPercent,
+  NO_DATA,
+  pausedSinceLabel,
+  startEventLabel,
+} from "@/lib/reports/format";
 import type { OrderElement, OrderInterval } from "@/lib/reports/types";
 
 const muted = "text-[var(--ds-grey-medium-05)]";
@@ -120,18 +129,34 @@ export function PassesTable({ intervals, elements }: { intervals: OrderInterval[
                 </DataTableCell>
                 <DataTableCell className="whitespace-nowrap tabular-nums">
                   {formatDayTime(i.startAt)}
+                  {startEventLabel(i.startEvent) && (
+                    <span className={`ml-1 text-[12px] ${muted}`} title="Scannet ind igen med START efter en pause: samme besøg">
+                      ({startEventLabel(i.startEvent)})
+                    </span>
+                  )}
                   {i.startEstimated && <span className={`ml-1 text-[12px] ${muted}`} title="Ind-scanningen mangler: starten er regnet tilbage fra ud-scanningen">(anslået)</span>}
                 </DataTableCell>
                 <DataTableCell className="whitespace-nowrap tabular-nums">
                   {i.endAt ? (
                     <>
                       {formatDayTime(i.endAt)}
-                      {i.endEvent === "shift_end" && (
-                        <span className={`ml-1 text-[12px] ${muted}`} title="Ikke scannet ud: stationen stoppede elementet ved vagtskifte">
-                          (vagtskifte)
+                      {endEventLabel(i.endEvent) && (
+                        <span
+                          className={`ml-1 text-[12px] ${muted}`}
+                          title={
+                            i.endEvent === "shift_end"
+                              ? "Ikke scannet ud: stationen stoppede elementet ved vagtskifte"
+                              : `Sluttet med kommandokortet ${endEventLabel(i.endEvent)?.toUpperCase()}`
+                          }
+                        >
+                          ({endEventLabel(i.endEvent)})
                         </span>
                       )}
                     </>
+                  ) : i.status === "paused" ? (
+                    <span className={muted} title="Kommandokortet PAUSE: tiden står stille til START">
+                      {pausedSinceLabel(i.startAt)}
+                    </span>
                   ) : (
                     <span className={i.status === "missing_out" ? "text-[var(--ds-red-dark)]" : "text-[var(--ds-blue-primary)]"}>
                       {PASS_STATUS[i.status]}
@@ -139,7 +164,7 @@ export function PassesTable({ intervals, elements }: { intervals: OrderInterval[
                   )}
                 </DataTableCell>
                 <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
-                  {i.status === "missing_out" ? "" : formatMinutes(i.duration.seconds)}
+                  {i.status === "missing_out" || i.status === "paused" ? "" : formatMinutes(i.duration.seconds)}
                 </DataTableCell>
                 <DataTableCell align="right" className={`whitespace-nowrap tabular-nums ${i.normalSeconds == null ? muted : ""}`}>
                   {formatMinutes(i.normalSeconds)}

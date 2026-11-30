@@ -218,10 +218,11 @@ function NoStations() {
 function Explain({ clock, period = false }: { clock: Clock; period?: boolean }) {
   return (
     <Note>
-      Tid pr. stk. er medianen af passagerne fra ind til ud. Normalt er normaltiderne vægtet efter de elementtyper, der
+      Tid pr. stk. er medianen af elementernes tid fra ind til ud; går et element ud og ind igen efter en kort pause,
+      tæller det som ét stykke. Normalt er normaltiderne vægtet efter de elementtyper, der
       kom igennem. Stod stille er pauser i vagten over grænseværdien, lagt sammen. Stationen får først mærket, når de fylder
-      mindst en tiendedel af vagten indtil nu. Udnyttelse er tid i arbejde i forhold
-      til vagtens tid.{" "}
+      mindst en tiendedel af vagten indtil nu. Pausetid med kommandokortet PAUSE er hverken arbejde eller stilstand.
+      Udnyttelse er tid i arbejde i forhold til vagtens tid.{" "}
       {clock === "working" ? "Kun tid i vagterne tæller." : "Al tid tæller, også nætter og weekender."}
       {period ? " Ventetid før er tiden fra elementets forrige ud-scanning til ind-scanningen her." : ""}
     </Note>

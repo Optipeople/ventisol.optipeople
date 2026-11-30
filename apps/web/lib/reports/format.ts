@@ -4,7 +4,7 @@
 //
 // A null always reads NO_DATA ("Ingen data endnu"), never 0.
 
-import { TIME_ZONE, isoWeek } from "@/lib/time";
+import { TIME_ZONE, dayKey, isoWeek } from "@/lib/time";
 
 export const NO_DATA = "Ingen data endnu";
 
@@ -137,4 +137,33 @@ export function formatForecast(iso: string | null | undefined): string {
   const p = parts(iso);
   const weekday = weekdayShort.format(new Date(iso)).replace(/\.?$/, ".");
   return `${weekday} kl. ${Number(p.hour)}${p.minute === "00" ? "" : `:${p.minute}`}`;
+}
+
+// ---------------------------------------------------------------------------
+// How a pass started and ended (the Event column, docs/plan-scan-commands.md)
+// ---------------------------------------------------------------------------
+
+const END_EVENT_LABELS: Record<string, string> = {
+  pause: "Pause",
+  hold: "Hold",
+  shift_end: "vagtskifte",
+  checked_out: "Tjekket ud",
+  undo: "Fortrudt",
+};
+
+/** A pass's end that was no ordinary scan-out: "Pause", "Hold", "vagtskifte". Null for a scan-out. */
+export function endEventLabel(endEvent: string | null | undefined): string | null {
+  return endEvent ? (END_EVENT_LABELS[endEvent] ?? null) : null;
+}
+
+/** A pass's start that was no ordinary scan-in: "Fortsat" after a pause. Null for a scan-in. */
+export function startEventLabel(startEvent: string | null | undefined): string | null {
+  return startEvent === "resume" ? "Fortsat" : null;
+}
+
+/** An element on pause now: "På pause siden 11:30" (with the date when it is another day than `day`). */
+export function pausedSinceLabel(iso: string, day?: string): string {
+  const p = parts(iso);
+  const sameDay = day == null || dayKey(Date.parse(iso)) === day;
+  return `På pause siden ${sameDay ? `${p.hour}:${p.minute}` : formatDayTime(iso)}`;
 }

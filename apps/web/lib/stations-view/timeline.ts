@@ -50,6 +50,8 @@ export function buildStationTimeline(
       missingOut++;
       continue;
     }
+    // On pause now: no time to draw; the table lists it.
+    if (iv.status === "paused") continue;
     const start = Math.max(Date.parse(iv.startAt), bounds.dayStart);
     const rawEnd = iv.status === "open" || !iv.endAt ? Math.min(bounds.now, bounds.dayEnd) : Date.parse(iv.endAt);
     const end = Math.min(Math.max(rawEnd, start), bounds.dayEnd);

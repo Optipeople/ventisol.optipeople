@@ -184,18 +184,23 @@ async function StationDetail({
                       }`
                 }
                 bad={station.status === "slower"}
-                explain="Medianen af passagerne fra ind til ud, mod normaltiderne vægtet efter elementtyperne"
+                explain="Medianen af elementernes tid fra ind til ud (et element med en pause undervejs tæller som ét stykke), mod normaltiderne vægtet efter elementtyperne"
               />
               <KpiTile
                 label="Stod stille"
                 value={station.standstillSeconds === 0 ? "Ingen" : formatDuration(station.standstillSeconds)}
                 hint={
-                  station.longestWaitBeforeSeconds != null
-                    ? `Længste ventetid før: ${formatDuration(station.longestWaitBeforeSeconds)}`
-                    : undefined
+                  [
+                    station.longestWaitBeforeSeconds != null
+                      ? `Længste ventetid før: ${formatDuration(station.longestWaitBeforeSeconds)}`
+                      : null,
+                    (station.pausedSeconds ?? 0) > 0 ? `Pausetid: ${formatDuration(station.pausedSeconds)}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(", ") || undefined
                 }
                 bad={station.status === "stood_still"}
-                explain="Pauser i vagten over grænseværdien, lagt sammen"
+                explain="Pauser i vagten over grænseværdien, lagt sammen. Pausetid (kommandokortet PAUSE) er ikke stilstand"
               />
               <KpiTile
                 label="Udnyttelse"
@@ -204,6 +209,7 @@ async function StationDetail({
                   [
                     (station.missingScanOutCount ?? 0) > 0 ? `${station.missingScanOutCount} mangler ud-scanning` : null,
                     (station.autoStoppedCount ?? 0) > 0 ? `${station.autoStoppedCount} auto-stop ved vagtskifte` : null,
+                    (station.pausedCount ?? 0) > 0 ? `Pause: ${station.pausedCount} på pause nu` : null,
                   ]
                     .filter(Boolean)
                     .join(", ") || undefined

@@ -11,6 +11,7 @@
 import { z } from "zod";
 import {
   formatDayTime,
+  pausedSinceLabel,
   formatDuration,
   formatForecast,
   formatMinutes,
@@ -257,7 +258,7 @@ export const REPORT_TOOL_DEFS: Record<ReportQueryName, ReportToolDef<z.ZodObject
 
   order_status: def<OrderStatusSummary | null>()({
     description:
-      "Status for én ordre: hvor den er nu, hvilke trin der er færdige, leveringsuge, leveringsstatus og forventet klar-tidspunkt (forecast). Brug den til 'hvor er ordre X' og 'hvornår er den klar'.",
+      "Status for én ordre: hvor den er nu, hvilke trin der er færdige, leveringsuge, leveringsstatus og forventet klar-tidspunkt (forecast). pausedElements: elementer på pause på en station nu (kommandokortet PAUSE; ingen tid tæller til START). pauses og held: passager der sluttede med PAUSE eller HOLD. Brug den til 'hvor er ordre X' og 'hvornår er den klar'.",
     inputSchema: z.object({ orderNo }),
     views: (s) =>
       s == null
@@ -279,6 +280,16 @@ export const REPORT_TOOL_DEFS: Record<ReportQueryName, ReportToolDef<z.ZodObject
                 },
               ],
             },
+            ...(s.pausedElements.length > 0
+              ? [
+                  {
+                    kind: "note" as const,
+                    text: `På pause: ${s.pausedElements
+                      .map((p) => `${p.stationName} (${pausedSinceLabel(p.since).toLowerCase()})`)
+                      .join(", ")}. Pause er ikke arbejde: tiden står stille til START.`,
+                  },
+                ]
+              : []),
           ],
     href: (i) => `/ordre/${i.orderNo}`,
   }),

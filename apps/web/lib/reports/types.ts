@@ -240,7 +240,17 @@ export interface StationRow {
    * in every time). Null without data, and over a period.
    */
   autoStoppedCount: number | null;
-  /** Tid pr. stk.: the median pass time. */
+  /**
+   * Elements on pause at the station now (a PAUSE card) that went on pause
+   * this day. Null without data, and over a period.
+   */
+  pausedCount: number | null;
+  /**
+   * Pausetid: shift time with elements on pause and none in progress. Not
+   * work and not standstill. Null without data, and over a period.
+   */
+  pausedSeconds: number | null;
+  /** Tid pr. stk.: the median time of a piece (a visit: its passes summed). */
   timePerPiece: Duration;
   meanPieceSeconds: number | null;
   /** Normalt: the normal times weighted by the element types that went through. Null without normal times. */
@@ -304,7 +314,8 @@ export interface TimelineInterval {
   piece: number | null;
   elementTypeId: string | null;
   elementTypeName: string | null;
-  status: "done" | "open" | "missing_out";
+  /** paused: on pause at the station now (startAt the pause, no end, no time). */
+  status: "done" | "open" | "missing_out" | "paused";
   missingReason: "stale" | "superseded" | null;
   visit: number | null;
   isRework: boolean;
@@ -312,8 +323,10 @@ export interface TimelineInterval {
   /** Null while open and on a missing scan-out. */
   endAt: Iso | null;
   startEstimated: boolean;
-  /** How it ended: shift_end when the station stopped it at shift end. Null on a scan-out. */
+  /** How it ended: shift_end when the station stopped it at shift end, pause, hold. Null on a scan-out. */
   endEvent: string | null;
+  /** How it started: resume when START after a PAUSE scanned it in again ("Fortsat"). Null on a scan-in. */
+  startEvent: string | null;
   /** Stopped by the station at shift end: endAt is the shift end, not a scan. */
   autoStopped: boolean;
   /** Wall clock, In to Out. Null seconds while open and on a missing scan-out. */
@@ -621,6 +634,15 @@ export interface OrderStatusSummary {
   deliveryStatusLabel: string;
   /** Steps that are finished, by label. */
   stepsDone: string[];
+  /**
+   * Elements on pause at a station now (a PAUSE card): at the station, but no
+   * work and no time until START. Oldest first.
+   */
+  pausedElements: { barcode: string; stationNo: number; stationName: string; since: Iso }[];
+  /** Passes of the order that ended with a PAUSE card (a break, the time stopped). */
+  pauses: number;
+  /** Passes of the order that ended with a HOLD card (all stopped at the station). */
+  held: number;
   computedAt: Iso;
 }
 

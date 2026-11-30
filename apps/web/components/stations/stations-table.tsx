@@ -65,8 +65,10 @@ export function StationsTable({
   hrefFor: (row: StationRow) => string;
 }) {
   const period = mode === "period";
+  // Pause time (command cards) on the day, only when a station used PAUSE.
+  const paused = !period && rows.some((r) => (r.pausedSeconds ?? 0) > 0);
   // Columns after Station (and Status in a period), for the colSpan of a row without data.
-  const figureColumns = period ? 12 : 6;
+  const figureColumns = period ? 12 : paused ? 7 : 6;
   return (
     <TableFrame>
       <DataTable stickyHeader stickyFirstColumn>
@@ -79,6 +81,13 @@ export function StationsTable({
           <DataTableHeader align="right">Normalt</DataTableHeader>
           <DataTableHeader align="right">Mod normalt</DataTableHeader>
           <DataTableHeader align="right">Stod stille</DataTableHeader>
+          {paused && (
+            <DataTableHeader align="right">
+              <span title="Tid hvor elementer var på pause (kommandokortet PAUSE) og intet var i gang. Ikke arbejde og ikke stilstand.">
+                Pausetid
+              </span>
+            </DataTableHeader>
+          )}
           {period && <DataTableHeader align="right">Gns. ventetid før</DataTableHeader>}
           <DataTableHeader align="right">Længste ventetid før</DataTableHeader>
           <DataTableHeader>Udnyttelse</DataTableHeader>
@@ -128,6 +137,15 @@ export function StationsTable({
                   <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
                     <Standstill seconds={row.standstillSeconds} />
                   </DataTableCell>
+                  {paused && (
+                    <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
+                      {(row.pausedSeconds ?? 0) > 0 ? (
+                        formatDuration(row.pausedSeconds)
+                      ) : (
+                        <span className="text-[var(--ds-grey-medium-05)]">Ingen</span>
+                      )}
+                    </DataTableCell>
+                  )}
                   {period && (
                     <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
                       <Wait seconds={row.avgWaitBefore.seconds} />
