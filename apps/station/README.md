@@ -155,7 +155,9 @@ Packing: an assembly station set to Pakning can't be saved (`Pakning er kun for 
 - "Lyd ved pakning": a short sound when a piece is accepted, another when the order is complete, a
   warning for anything amber or refused. Made in code (`Sounds.cs`), no sound files.
 - A picture without a scanner or OptiCloud: `VentisolStation.exe --snapshot-packing - 58830 out.png
-  [--small]`, with `VENTISOL_STATION_DATA` set to a temp folder.
+  [--small] [--size 1200x620] [--checked 1=4,2=1 | --complete]`, with `VENTISOL_STATION_DATA` set to a
+  temp folder (a folder of order PDFs in place of `-` reads the real list; `--checked` checks out the
+  first pieces of the named positions, `--complete` all of them).
 - **Not built yet:** pallets at packing (`VS-PRINT`, `VS-REPRINT`, `VS-CLEAR`, `VS-PL-` labels; plan
   step 11, waits on the pallet labels plan and a printer) and `VS-UNDO` (step 12). They are refused
   with `Palle-scanning ved pakning er ikke klar endnu`.

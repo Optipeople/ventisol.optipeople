@@ -118,6 +118,14 @@ UI rules:
 - Colours mean state, as in the rest of the app: green lit, neutral not done, amber extra or warning,
   red outline for a piece that went back to production after it was checked (section 4), red for a
   printer error.
+- How a row looks (as built, 2026-11-30, so a done position reads from a few metres): **complete** is
+  a solid green row with a green band on the left, a filled green circle with a check mark, its figure
+  `4/4` and `Tjekket ud`; **partly done** stays neutral with a green ring, its figure `1/3`, `mangler 2`
+  and a thin green bar of the part checked out (the chips show which pieces); **untouched** is neutral
+  and dimmed, a grey ring, `0/1`, `ikke startet`; an **extra** has an amber band and an amber `!`
+  circle, `ekstra`. The row scanned last is outlined white and flashes once. A complete order gets a
+  full-width green banner under the header, `Ordre komplet — alle 8 tjekket ud`. The small block shows
+  the positions by state instead of the rows (`1 færdig`, `1 i gang`, `1 ikke startet`), or the banner.
 - The station's own tile, when it is on screen, shows the short form:
   `Ordre 58830 · 12 af 18 · Palle 261125-1-007 (9)`. No in-progress rows, no stop button.
 
@@ -623,7 +631,9 @@ Station app:
   Opsætning has that station on Pakning.
 - The sounds ("Lyd ved pakning") are made in code (`Sounds.cs`), no WAV files.
 - The Pakkeliste widget is added per Pakning station in "Tilpas layout" (a "Pakkeliste" group in the
-  picker).
+  picker). A complete position is a solid green row with a check mark and `Tjekket ud`, a partly done
+  one shows `1/3`, `mangler 2` and a bar, an untouched one stays neutral, a complete order gets a green
+  banner (§2.2; states and words in `PackingRow.State`, `PackingTexts.RowFigure`/`RowStatus`/`Tally`).
 - Pallet cards (`VS-UNDO`, `VS-PRINT`, `VS-REPRINT`, `VS-CLEAR`) and `VS-PL-` labels are refused with
   `Palle-scanning ved pakning er ikke klar endnu`. The pallet panel is not drawn.
 - BS-only positions are on the list (§3, BS positions).

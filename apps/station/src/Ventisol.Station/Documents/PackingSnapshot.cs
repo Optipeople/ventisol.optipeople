@@ -19,6 +19,9 @@ namespace Ventisol.Station.Documents;
 // a made-up list of three positions is used. About two thirds of its pieces are checked out, one
 // extra, a second order is left half done (the strip), and the last answer is a piece already
 // checked out. --small renders the widget as a small block (order, counter and message only).
+// --checked 1=4,2=1 checks out exactly the first 4 pieces of Pos. 1 and the first of Pos. 2 instead
+// (by the position's label, the last one named is the piece scanned last), with no extra;
+// --complete checks out every expected piece (the order-complete look).
 static class PackingSnapshot
 {
     public const string Flag = "--snapshot-packing";
@@ -53,12 +56,25 @@ static class PackingSnapshot
 
             foreach (var b in new[] { PackingList.Code(other, 1, 1, 1), PackingList.Code(other, 2, 1, 1) }) Scan(b);
             var pieces = list.ExpectedPieces().ToList();
-            foreach (var b in pieces.Take(Math.Max(1, pieces.Count * 2 / 3))) Scan(b);
-            Scan(PackingList.Code(order, 99, 1, 1));
-            Scan(pieces[0]);
+            var c = Array.FindIndex(args, a => a.Equals("--checked", StringComparison.OrdinalIgnoreCase));
+            if (args.Contains("--complete", StringComparer.OrdinalIgnoreCase))
+                foreach (var b in pieces) Scan(b);
+            else if (c >= 0)
+                foreach (var part in args[c + 1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    var (label, n) = part.Split('=') is [var l, var q] ? (l, int.Parse(q)) : (part, 1);
+                    var p = list.Positions.First(x => x.Label == label);
+                    for (var k = 1; k <= n; k++) Scan(p.Piece(order, k));
+                }
+            else
+            {
+                foreach (var b in pieces.Take(Math.Max(1, pieces.Count * 2 / 3))) Scan(b);
+                Scan(PackingList.Code(order, 99, 1, 1));
+                Scan(pieces[0]);
+            }
 
             var vm = new PackingViewModel(station);
-            vm.Refresh(now);
+            vm.Refresh(at.AddSeconds(30)); // soon after the last scan, so a complete order still shows
             var view = new PackingWidgetView { DataContext = vm };
             var block = new Border { Style = (Style)app.FindResource("WidgetPanel"), ClipToBounds = true, Child = view };
             var window = new Window
@@ -69,7 +85,7 @@ static class PackingSnapshot
                 Background = (Brush)app.FindResource("Canvas"), Content = block,
             };
             window.Show();
-            await Task.Delay(600);
+            await Task.Delay(1600); // past the flash of the row scanned last
 
             var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(window.Content as Visual);

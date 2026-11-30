@@ -44,7 +44,17 @@ public sealed record PackingRow(PackingPosition Position, IReadOnlyList<PackingC
 
     // Every piece of a position with a known Antal is checked out.
     public bool Done => !Extra && Position.Quantity is not null && Chips.All(c => c.State == PieceState.Checked);
+
+    // How the widget draws the row (docs/plan-packing-checklist.md §2.2): Complete (lit green),
+    // Partial (some pieces checked out, or one back in production), Untouched (neutral), Extra (amber).
+    public PackingRowState State =>
+        Extra ? PackingRowState.Extra
+        : Done ? PackingRowState.Complete
+        : Chips.Any(c => c.State != PieceState.Open) ? PackingRowState.Partial
+        : PackingRowState.Untouched;
 }
+
+public enum PackingRowState { Untouched, Partial, Complete, Extra }
 
 // One order's checklist at a Pakning station (docs/plan-packing-checklist.md §4). Ticks are kept by
 // barcode; the list (List) can come later or change, and the ticks stay. List null: not loaded yet.

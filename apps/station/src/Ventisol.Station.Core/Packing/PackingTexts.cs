@@ -48,6 +48,38 @@ public static class PackingTexts
         : r.Position.Quantity is { } q ? $"{r.Checked} af {q}"
         : r.Checked > 0 ? $"{r.Checked} tjekket ud" : QuantityUnknown;
 
+    // A row's figure, big at the row's end: "4/4", "1/3", "0/1"; with Antal unknown or an extra, the
+    // pieces checked out ("2").
+    public static string RowFigure(PackingRow r) =>
+        !r.Extra && r.Position.Quantity is { } q ? $"{r.Checked}/{q}" : $"{r.Checked}";
+
+    // A row's state in words, under its figure: "Tjekket ud" when every piece is, "mangler 2" when
+    // some are, "ikke startet" with none, "ekstra" for extras. A piece back in production says so.
+    public static string RowStatus(PackingRow r) => r.State switch
+    {
+        PackingRowState.Extra => Extra,
+        PackingRowState.Complete => Done,
+        _ when r.Chips.Any(c => c.State == PieceState.Returned) => BackInProduction,
+        PackingRowState.Partial => r.Position.Quantity is { } q ? $"mangler {q - r.Checked}" : QuantityUnknown,
+        _ => r.Position.Quantity is null ? QuantityUnknown : NotStarted,
+    };
+
+    public const string Done = "Tjekket ud";
+    public const string NotStarted = "ikke startet";
+    public const string BackInProduction = "tilbage i produktion";
+
+    // The full-width banner of a complete order: "Ordre komplet — alle 8 tjekket ud".
+    public static string CompleteBanner(PackingChecklist c) => $"Ordre komplet — alle {c.Expected} tjekket ud";
+
+    // The positions by state, for the small block: "1 færdig", "1 i gang", "1 ikke startet",
+    // "1 ekstra" (zeros left out, extras only when there are any).
+    public static PositionTally Tally(IEnumerable<PackingRow> rows)
+    {
+        var s = rows.Select(r => r.State).ToList();
+        return new(s.Count(x => x == PackingRowState.Complete), s.Count(x => x == PackingRowState.Partial),
+            s.Count(x => x == PackingRowState.Untouched), s.Count(x => x == PackingRowState.Extra));
+    }
+
     // A chip's tooltip: when it was checked out, or where it went back to.
     public static string? ChipTip(PackingChip c) => c.State switch
     {
@@ -105,4 +137,14 @@ public static class PackingTexts
     // got its Out at the check-out time.
     public static OutcomeFlash StoppedElsewhere(Barcode piece, string station) =>
         new(true, $"{Piece(piece)} var stadig i gang på {station}", "stoppet dér · tjekket ud her");
+}
+
+// How many positions of an order are complete, partly checked out, untouched, and extra rows; the
+// texts are the small block's summary ("Pos.: 1 færdig · 1 i gang · 1 ikke startet").
+public sealed record PositionTally(int Complete, int Partial, int Untouched, int Extra)
+{
+    public string CompleteText => Complete > 0 ? $"{Complete} færdig" : "";
+    public string PartialText => Partial > 0 ? $"{Partial} i gang" : "";
+    public string UntouchedText => Untouched > 0 ? $"{Untouched} ikke startet" : "";
+    public string ExtraText => Extra > 0 ? $"{Extra} ekstra" : "";
 }
