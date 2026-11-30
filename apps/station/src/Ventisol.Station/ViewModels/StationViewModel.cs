@@ -218,6 +218,15 @@ public sealed partial class StationViewModel : ObservableObject
         return result;
     }
 
+    // The element on pause here was scanned at another station: it leaves the paused set, no row, no
+    // flash (StationState.LeavePause). Its record, done at its pause; null when it is not on pause here.
+    public WorkRecord? LeavePause(string raw, DateTimeOffset now)
+    {
+        if (_state.LeavePause(raw) is not { } done) return null;
+        Show(now);
+        return done;
+    }
+
     // Every element in progress here stops at at, a shift end's stop (an Out each, oldest first, each
     // with its derived ScanId); every one on pause is closed (a Mark each). The flash says so, then
     // the idle line until the next scan or shift start. The rows, and the records they finish.

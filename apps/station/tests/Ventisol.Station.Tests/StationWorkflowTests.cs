@@ -1,4 +1,5 @@
 using Ventisol.Station.Core;
+using Ventisol.Station.Core.Cloud;
 
 namespace Ventisol.Station.Tests;
 
@@ -278,6 +279,37 @@ public class StationWorkflowTests
         Assert.Empty(paused.Records);
         Assert.Equal(SessionState.Paused, s.Session);
         Assert.Equal([A], s.Paused.Select(p => p.Barcode.Raw));
+    }
+
+    // §5.2: a paused element scanned at another station is an ordinary In there and leaves the paused
+    // set here, as the replay has it; a later START resumes only the rest (not the element at two
+    // stations, timed twice).
+    [Fact]
+    public void Session_a_paused_element_scanned_in_at_another_station_leaves_the_paused_set_as_the_replay_has_it()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        var other = new StationState(StationConfig.Defaults[3]);
+        var rows = new List<ScanResult>();
+        rows.AddRange(flow.Handle(Scan(A), T0).Records);
+        rows.AddRange(flow.Handle(Scan(B), T0.AddMinutes(1)).Records);
+        rows.AddRange(flow.Handle(Pause, T0.AddMinutes(5)).Records);
+
+        var there = new EnkelWorkflow(other).Handle(Scan(A), T0.AddMinutes(10));
+        rows.AddRange(there.Records);
+        var left = s.LeavePause(A);
+
+        Assert.Equal((A, T0, T0.AddMinutes(5), ScanEventKind.Pause), (left!.Barcode.Raw, left.Start, left.End, left.EndEvent));
+        Assert.Null(s.LeavePause(A));
+        Assert.Null(other.LeavePause(A));
+        Assert.Equal([B], s.Paused.Select(p => p.Barcode.Raw));
+        var replay = ScanReplay.Replay(rows.Select(r => ScanEvent.From(r, null)!), [s.Station, other.Station]);
+        Assert.Equal([B], replay.Paused[s.Station.Number].Select(p => p.Barcode.Raw));
+        Assert.Contains(left, replay.Done);
+
+        var resumed = flow.Handle(Start, T0.AddMinutes(20));
+        Assert.Equal([B], resumed.Records.Select(r => r.Barcode.Raw));
+        Assert.Equal([B], s.Active.Select(a => a.Barcode.Raw));
+        Assert.Equal([A], other.Active.Select(a => a.Barcode.Raw));
     }
 
     [Fact]

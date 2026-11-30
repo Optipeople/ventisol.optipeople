@@ -238,6 +238,16 @@ public sealed class StationState(StationConfig station)
         return new StationOutcome(OutcomeKind.Held, records) { Element = p.Barcode, Count = 1, Duration = p.Before, Done = done };
     }
 
+    // A row of the element at another station (an ordinary In there, plan §5.2) takes it off the
+    // paused set here, with no row of its own: its record is done at its pause, as ScanReplay ends it
+    // (Event Pause). A later START here resumes the rest. Null when it is not on pause here.
+    public WorkRecord? LeavePause(string raw)
+    {
+        if (FindPaused(raw) is not { } p) return null;
+        _paused.Remove(p);
+        return WorkRecord.Chain(Station, p.Barcode, p.Passes, ScanEventKind.Pause);
+    }
+
     // Every paused element ends, as a changed Arbejdsform does on Gem (plan §4): a Mark with Hold
     // each. The elements in progress stay.
     public (IReadOnlyList<ScanResult> Records, IReadOnlyList<WorkRecord> Done) EndAllPaused(DateTimeOffset now) =>
