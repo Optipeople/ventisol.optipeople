@@ -53,6 +53,12 @@ export interface PairedInterval {
   startEvent: EndEvent | null;
   /** Stopped by the station at shift end, not scanned out (endEvent shift_end). */
   autoStopped: boolean;
+  /**
+   * Ended by a check-out at a Pakning station (endEvent checked_out,
+   * docs/plan-packing-checklist.md §5): a moment, not a measured time. It
+   * counts as a pass at packing, never in a time per piece.
+   */
+  isCheckout: boolean;
 }
 
 export interface PairOptions {
@@ -71,11 +77,15 @@ export interface PairOptions {
   calendar?: WorkCalendar;
 }
 
-/** Chronological, In before Out on a tie so a zero-length pass still pairs. */
+const TIE_ORDER: Record<Scan["direction"], number> = { In: 0, Out: 1, Mark: 2 };
+
+/**
+ * Chronological; on a tie In, then Out, then Mark, so a zero-length pass still
+ * pairs and a Mark (closing a pause, an Undo) comes after the Out it is about.
+ */
 function byTime(a: Scan, b: Scan): number {
   if (a.time !== b.time) return a.time - b.time;
-  if (a.direction === b.direction) return 0;
-  return a.direction === "In" ? -1 : 1;
+  return TIE_ORDER[a.direction] - TIE_ORDER[b.direction];
 }
 
 const pairKey = (s: Scan) => `${s.barcode}\u0000${stationKey(s)}`;
@@ -106,14 +116,15 @@ function make(scan: Scan, start: number, end: number | null, extra: Partial<Pair
     endEvent: null,
     startEvent: null,
     autoStopped: false,
+    isCheckout: false,
     ...extra,
   };
 }
 
 /** How an Out (or a Mark closing a pause) ends its pass. */
-function ending(row: Scan): Pick<PairedInterval, "endEvent" | "autoStopped"> {
+function ending(row: Scan): Pick<PairedInterval, "endEvent" | "autoStopped" | "isCheckout"> {
   const endEvent = toEndEvent(row.event);
-  return { endEvent, autoStopped: endEvent === "shift_end" };
+  return { endEvent, autoStopped: endEvent === "shift_end", isCheckout: endEvent === "checked_out" };
 }
 
 /** Where an interval ends for counting: its Out, or now while it is open. */
@@ -163,6 +174,11 @@ function inProgress(fresh: Scan[], opts: PairOptions): Set<Scan> {
  * - A Mark carries no time and never pairs. One right after a Pause Out of
  *   the same element at the same station closes the pause: that pass ends
  *   with the Mark's event (shift_end when the station stopped it).
+ * - A check-out (docs/plan-packing-checklist.md §5): an Out with CheckedOut
+ *   pairs like any Out (with no In, a pass of no length from DurationSec 0),
+ *   isCheckout, and is never a late Out. A Mark with Undo cancels the latest
+ *   check-out of the same element at the same station that ends at or before
+ *   it and is not cancelled yet: both are dropped. With none, it does nothing.
  * - Paused: an element whose last In or Out anywhere is an Out with Pause,
  *   not closed by a Mark since, at most staleOpenSeconds ago. Its pass ends
  *   at the Pause Out as any pass (done, endEvent pause), and one more row
@@ -199,7 +215,15 @@ export function pairHistory(scans: Scan[], opts: PairOptions): PairedInterval[] 
   const done = (key: string, iv: PairedInterval) => {
     result.push(iv);
     closed.set(key, iv);
+    if (iv.isCheckout) {
+      const list = checkouts.get(key);
+      if (list) list.push(iv);
+      else checkouts.set(key, [iv]);
+    }
   };
+  // Check-outs per element and station, oldest first, and those an Undo cancelled.
+  const checkouts = new Map<string, PairedInterval[]>();
+  const cancelled = new Set<PairedInterval>();
 
   for (const scan of sorted) {
     const key = pairKey(scan);
@@ -209,6 +233,17 @@ export function pairHistory(scans: Scan[], opts: PairOptions): PairedInterval[] 
       if (earlier) missing(earlier, "superseded");
       open.set(key, scan);
       closed.delete(key);
+      continue;
+    }
+    if (scan.direction === "Mark" && scan.event === "Undo") {
+      const list = checkouts.get(key) ?? [];
+      for (let i = list.length - 1; i >= 0; i--) {
+        const iv = list[i];
+        if (cancelled.has(iv) || iv.end == null || iv.end > scan.time) continue;
+        cancelled.add(iv);
+        if (closed.get(key) === iv) closed.delete(key);
+        break;
+      }
       continue;
     }
     if (scan.direction === "Mark") {
@@ -234,7 +269,7 @@ export function pairHistory(scans: Scan[], opts: PairOptions): PairedInterval[] 
       continue;
     }
     const stopped = closed.get(key);
-    if (stopped?.autoStopped && stopped.end != null && scan.time >= stopped.end) {
+    if (scan.event !== "CheckedOut" && stopped?.autoStopped && stopped.end != null && scan.time >= stopped.end) {
       // A late Out after a ShiftEnd: within 12 hours it ends the pass, later it is skipped.
       if (scan.time - stopped.end <= LATE_OUT_MAX_MS) {
         Object.assign(stopped, { end: scan.time, outScanId: scan.id, ...ending(scan) });
@@ -252,6 +287,12 @@ export function pairHistory(scans: Scan[], opts: PairOptions): PairedInterval[] 
         make(scan, scan.time - scan.durationSec * 1000, scan.time, { startEstimated: true, outScanId: scan.id, ...ending(scan) })
       );
     }
+  }
+
+  if (cancelled.size > 0) {
+    const kept = result.filter((iv) => !cancelled.has(iv));
+    result.length = 0;
+    result.push(...kept);
   }
 
   // Of the open Ins that are not stale, the latest per station are in progress.

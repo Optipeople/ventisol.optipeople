@@ -44,8 +44,9 @@ const { cases } = JSON.parse(readFileSync(file, "utf8")) as { cases: VectorCase[
 
 const ms = (iso: string) => Date.parse(iso);
 
-// The "needs" tags lib/report.ts follows. "events" (pause chains) is for the
-// read model's pairing only: lib/report.ts is the old pairing and never gets it.
+// The "needs" tags lib/report.ts follows. "events" (pause chains) and
+// "checkout" (Pakning check-outs and undos) are for the read model's pairing
+// only: lib/report.ts is the old pairing and never gets them.
 const BUILT: string[] = ["shift-end"];
 const ready = cases.filter((c) => !c.needs || BUILT.includes(c.needs));
 const waiting = cases.filter((c) => !ready.includes(c));

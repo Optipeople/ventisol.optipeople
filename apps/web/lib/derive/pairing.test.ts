@@ -50,7 +50,7 @@ const { cases } = JSON.parse(readFileSync(file, "utf8")) as { cases: VectorCase[
 const ms = (iso: string) => Date.parse(iso);
 
 // The "needs" tags this pairing follows.
-const BUILT: string[] = ["shift-end", "events"];
+const BUILT: string[] = ["shift-end", "events", "checkout"];
 const ready = cases.filter((c) => !c.needs || BUILT.includes(c.needs));
 const waiting = cases.filter((c) => !ready.includes(c));
 
@@ -488,6 +488,71 @@ describe("pairHistory with pauses", () => {
     expect(pairHistory(scans, { now: at("10:00") }).map((iv) => [iv.status, iv.stationNo])).toEqual([
       ["done", 3],
       ["open", 4],
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Pakning: check-outs and undos (docs/plan-packing-checklist.md §5, §7)
+// ---------------------------------------------------------------------------
+
+describe("pairHistory with check-outs", () => {
+  const PACK = { station: "Pakning", stationNo: 7, stationKind: "Packing" };
+  const checkOut = (time: number, extra: Partial<Scan> = {}) =>
+    scan("Out", time, { ...PACK, event: "CheckedOut", durationSec: 0, ...extra });
+  const undo = (time: number, extra: Partial<Scan> = {}) => scan("Mark", time, { ...PACK, event: "Undo", ...extra });
+
+  it("a check-out with no In is a done pass of no length, isCheckout", () => {
+    const c = checkOut(at("08:00"));
+    const [iv] = pairHistory([c], { now: NOW });
+    expect(iv).toMatchObject({
+      status: "done",
+      start: c.time,
+      end: c.time,
+      stationKind: "packing",
+      endEvent: "checked_out",
+      isCheckout: true,
+      startEstimated: true,
+      outScanId: c.id,
+      visit: 1,
+    });
+  });
+
+  it("an ordinary pass is not a check-out", () => {
+    expect(pairHistory(pass(at("07:00"), at("07:10")), { now: NOW })[0].isCheckout).toBe(false);
+  });
+
+  it("an Undo at the same time as its check-out still cancels it", () => {
+    expect(pairHistory([undo(at("08:00")), checkOut(at("08:00"))], { now: NOW })).toEqual([]);
+  });
+
+  it("an Undo cancels only a check-out at its own station and of its own element", () => {
+    const keep = checkOut(at("08:00"));
+    const other = checkOut(at("08:01"), { barcode: "058556050102", piece: 2 });
+    const ivs = pairHistory([keep, other, undo(at("08:02"), { station: "Pakning 2", stationNo: 8 })], { now: NOW });
+    expect(ivs.map((iv) => iv.id)).toEqual([keep.id, other.id]);
+    const after = pairHistory([keep, other, undo(at("08:02"), { barcode: "058556050102", piece: 2 })], { now: NOW });
+    expect(after.map((iv) => iv.id)).toEqual([keep.id]);
+  });
+
+  it("an Undo before a check-out does not cancel it", () => {
+    const c = checkOut(at("08:00"));
+    expect(pairHistory([undo(at("07:59")), c], { now: NOW }).map((iv) => iv.id)).toEqual([c.id]);
+  });
+
+  it("an Undo never touches an ordinary pass at packing", () => {
+    const [a, b] = pass(at("07:00"), at("07:10"), PACK);
+    expect(pairHistory([a, b, undo(at("07:20"))], { now: NOW })).toHaveLength(1);
+  });
+
+  it("a check-out after a ShiftEnd is its own pass, not a late Out", () => {
+    const a = scan("In", at("13:00"), PACK);
+    const b = scan("Out", at("14:00"), { ...PACK, event: "ShiftEnd", durationSec: 3600 });
+    const c = checkOut(at("15:00"));
+    const ivs = pairHistory([a, b, c], { now: NOW + 86_400_000 });
+    expect(ivs.map((iv) => [iv.start, iv.end, iv.endEvent, iv.isCheckout])).toEqual([
+      [a.time, b.time, "shift_end", false],
+      [c.time, c.time, "checked_out", true],
     ]);
   });
 });
