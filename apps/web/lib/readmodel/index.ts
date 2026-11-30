@@ -110,8 +110,9 @@ export const REBUILD_STATE = "readmodel_rebuild";
  * 2026-11-30: pieces counted by visit, pause time (docs/plan-scan-commands.md §8.3).
  * 2026-11-30: check-outs at Pakning (is_checkout, checked_out_at, elements_checked_out,
  * packed_source checklist, the Pakning span; docs/plan-packing-checklist.md §7).
+ * 2026-11-30: an order with a standing check-out and nothing at assembly is at Pakning (current_step).
  */
-export const DERIVE_VERSION = "2026-11-30-checklist";
+export const DERIVE_VERSION = "2026-11-30-checklist-step";
 
 /** An unfinished rebuild older than this is not resumed: it starts over. */
 const RESUME_MAX_AGE_MS = 24 * 3_600_000;

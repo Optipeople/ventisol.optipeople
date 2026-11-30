@@ -318,11 +318,13 @@ function deriveOne(
   >;
 
   const openAssembly = atStation.some((iv) => iv.stationKind === "assembly");
+  // An order with a standing check-out and none of its elements at an assembly
+  // station is being loaded at Pakning, whatever is still to come.
   const currentStep: StepKey | null = packed
     ? null
     : openAssembly
       ? "assembly"
-      : atStation.length > 0
+      : atStation.length > 0 || checkedOutElements.length > 0
         ? "packing"
         : assemblyComplete
           ? "wait_packing"

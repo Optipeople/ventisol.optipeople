@@ -728,6 +728,45 @@ describe("check-outs at Pakning", () => {
     expectStepsAddUp(d);
   });
 
+  it("some pieces checked out: the order is at Pakning, not Venter før pakning", () => {
+    const scans = [...assembled(), checkOut(at("09:00"), 1), checkOut(at("09:10"), 2)];
+    const d = derive(scans, info(3), ctx(at("12:00")));
+    expect(d.order.currentStep).toBe("packing");
+    expect(step(d, "packing").isOpen).toBe(true);
+    expect(step(d, "wait_packing").isOpen).toBe(false);
+    expect(currentLabel(d.order)).toBe("Pakning");
+    expectStepsAddUp(d);
+  });
+
+  it("some pieces checked out, the rest not yet assembled: Pakning, not Montage", () => {
+    const scans = [
+      ...pass(at("07:00"), at("07:20"), el(1)),
+      ...pass(at("07:20"), at("07:40"), el(2)),
+      checkOut(at("09:00"), 1),
+    ];
+    const d = derive(scans, info(3), ctx(at("12:00")));
+    expect(d.order).toMatchObject({ status: "in_progress", currentStep: "packing", elementsCheckedOut: 1 });
+    expect(step(d, "assembly").isOpen).toBe(false);
+    expectStepsAddUp(d);
+  });
+
+  it("some pieces checked out, one at an assembly station now: Montage", () => {
+    const scans = [
+      ...pass(at("07:00"), at("07:20"), el(1)),
+      checkOut(at("08:00"), 1),
+      scan("In", at("08:10"), { ...el(2), ...S2 }),
+    ];
+    const d = derive(scans, info(3), ctx(at("09:00")));
+    expect(d.order).toMatchObject({ currentStep: "assembly", currentStationNos: [2] });
+    expectStepsAddUp(d);
+  });
+
+  it("the only check-out undone: no longer at Pakning", () => {
+    const scans = [...assembled(), checkOut(at("09:00"), 1), undo(at("09:01"), 1)];
+    const d = derive(scans, info(3), ctx(at("12:00")));
+    expect(d.order).toMatchObject({ currentStep: "wait_packing", elementsCheckedOut: 0 });
+  });
+
   it("an undone check-out is no check-out: the element is not packed", () => {
     const scans = [...assembled(), checkOut(at("09:00"), 1), checkOut(at("09:10"), 2), checkOut(at("09:20"), 3), undo(at("09:21"), 3)];
     const d = derive(scans, info(3), ctx(at("12:00")));
