@@ -611,6 +611,39 @@
         "inProgress": [],
         "paused": []
       }
+    },
+    {
+      "name": "checkout: an Undo at the same second as its check-out cancels it (on a tie the Mark sorts after the Out)",
+      "needs": "checkout",
+      "now": "2026-10-21T10:30:00Z", "todayStart": "2026-10-20T22:00:00Z", "windowStart": "2026-10-19T22:30:00Z",
+      "events": [
+        { "id": "00000000-0000-0000-0034-000000000001", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T08:00:00Z", "durationSec": 0 },
+        { "id": "00000000-0000-0000-0034-000000000002", "barcode": "058830030101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T08:05:00Z", "durationSec": 0 },
+        { "id": "00000000-0000-0000-0034-000000000003", "barcode": "058830030101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Mark", "event": "Undo", "time": "2026-10-21T08:05:00Z", "durationSec": null }
+      ],
+      "expected": {
+        "done": [
+          { "barcode": "058830020101", "stationNo": 7, "start": "2026-10-21T08:00:00Z", "end": "2026-10-21T08:00:00Z", "activeSec": 0, "endEvent": "CheckedOut" }
+        ],
+        "inProgress": [],
+        "paused": []
+      }
+    },
+    {
+      "name": "checkout: an Undo at another station number does not cancel the check-out",
+      "needs": "checkout",
+      "now": "2026-10-21T10:30:00Z", "todayStart": "2026-10-20T22:00:00Z", "windowStart": "2026-10-19T22:30:00Z",
+      "events": [
+        { "id": "00000000-0000-0000-0035-000000000001", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T08:00:00Z", "durationSec": 0 },
+        { "id": "00000000-0000-0000-0035-000000000002", "barcode": "058830020101", "stationNo": 8, "station": "Pakning 2", "stationKind": "Packing", "direction": "Mark", "event": "Undo", "time": "2026-10-21T08:01:00Z", "durationSec": null }
+      ],
+      "expected": {
+        "done": [
+          { "barcode": "058830020101", "stationNo": 7, "start": "2026-10-21T08:00:00Z", "end": "2026-10-21T08:00:00Z", "activeSec": 0, "endEvent": "CheckedOut" }
+        ],
+        "inProgress": [],
+        "paused": []
+      }
     }
   ]
 }
