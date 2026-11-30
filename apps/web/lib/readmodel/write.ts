@@ -13,6 +13,7 @@ import {
   CORE_TABLES,
   deriveOrders,
   deriveStationDay,
+  isCounted,
   mergeStationDays,
   splitStationTime,
   stationDaysTouched,
@@ -336,7 +337,7 @@ export async function replaceOrders(
          from jsonb_to_recordset($1::jsonb) as o(interval_id text, start_at timestamptz, end_at timestamptz,
                                                  status text, allocated_seconds integer, allocated_working_seconds integer)
         where n.interval_id = o.interval_id and n.start_at = o.start_at
-          and n.end_at is not distinct from o.end_at and n.status = o.status and n.status <> 'missing_out'`,
+          and n.end_at is not distinct from o.end_at and n.status = o.status and n.status in ('done', 'open')`,
       [
         JSON.stringify(
           kept.map((r) => ({
@@ -377,7 +378,7 @@ export async function refreshTouch(db: Db, orderNos: number[], now: number): Pro
              coalesce(i.allocated_seconds, i.duration_seconds,
                       greatest(0, round(extract(epoch from ($2::timestamptz - i.start_at))))::integer) as seconds
         from core.station_intervals i
-       where i.order_no = any($1::int[]) and i.status <> 'missing_out'
+       where i.order_no = any($1::int[]) and i.status in ('done', 'open')
     )`;
   const params = [orderNos, new Date(now).toISOString()];
   await db.query(
@@ -436,6 +437,7 @@ interface IntervalDbRow {
   in_scan_id: string | null;
   out_scan_id: string | null;
   end_event: StationIntervalRow["endEvent"];
+  start_event: StationIntervalRow["startEvent"];
 }
 
 function toIntervalRow(r: IntervalDbRow): StationIntervalRow {
@@ -464,6 +466,7 @@ function toIntervalRow(r: IntervalDbRow): StationIntervalRow {
     inScanId: r.in_scan_id,
     outScanId: r.out_scan_id,
     endEvent: r.end_event,
+    startEvent: r.start_event ?? null,
   };
 }
 
@@ -509,7 +512,7 @@ export async function replaceStationDays(
             status, missing_reason, start_at, end_at, start_estimated, duration_seconds,
             duration_working_seconds, allocated_seconds, allocated_working_seconds,
             wait_before_seconds, wait_before_working_seconds,
-            element_type_id, local_day, in_scan_id, out_scan_id, end_event
+            element_type_id, local_day, in_scan_id, out_scan_id, end_event, start_event
        from core.station_intervals
       where station_no = any($1::int[])
         and start_at < $3::timestamptz
@@ -586,7 +589,7 @@ async function splitPasses(
   config: ReadModelConfig,
   now: number
 ): Promise<StationDay[]> {
-  const counted = entries.filter((e) => e.row.status !== "missing_out");
+  const counted = entries.filter((e) => isCounted(e.row));
   const shares = new Map<string, { seconds: number; workingSeconds: number }>();
   if (counted.length > 0) {
     const until = (e: { start: number; end: number | null }) => e.end ?? Math.max(e.start, now);
@@ -603,7 +606,7 @@ async function splitPasses(
       `select interval_id, station_no, element_type_id, start_at, end_at
          from core.station_intervals
         where station_no = any($1::int[])
-          and status <> 'missing_out'
+          and status in ('done', 'open')
           and start_at <= $3::timestamptz
           and (end_at >= $2::timestamptz or (end_at is null and status = 'open'))`,
       [stations, new Date(from).toISOString(), new Date(to).toISOString()]
@@ -626,7 +629,7 @@ async function splitPasses(
   const changes: { interval_id: string; seconds: number | null; working: number | null }[] = [];
   const moved = new Map<string, StationDay>();
   for (const { row } of entries) {
-    const share = row.status !== "missing_out" ? shares.get(row.intervalId) : undefined;
+    const share = isCounted(row) ? shares.get(row.intervalId) : undefined;
     const seconds = share?.seconds ?? null;
     const working = share?.workingSeconds ?? null;
     if (row.allocatedSeconds === seconds && row.allocatedWorkingSeconds === working) continue;

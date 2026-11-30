@@ -155,6 +155,41 @@ describe("core migration", () => {
     expect(stationStatus({ ...packingDay, gaps: stored.gaps }, 600).status).toBe("stood_still");
   });
 
+  it("stores a paused row and how a pass started, and refuses an unknown status", async () => {
+    const paused = deriveOrder(
+      [
+        scan("In", at("07:00"), { ...el(1), orderNo: 58557, barcode: "058557050101" }),
+        scan("Out", at("07:30"), { ...el(1), orderNo: 58557, barcode: "058557050101", event: "Pause", durationSec: 1800 }),
+        scan("In", at("07:00"), { ...el(2), orderNo: 58557, barcode: "058557050102", event: "Resume" }),
+      ],
+      null,
+      ctx
+    ) as DerivedOrder;
+    await db.withService(async (tx) => {
+      for (const [table, rows] of [["orders", [paused.order]], ["elements", paused.elements], ["stationIntervals", paused.intervals]] as const) {
+        for (const row of rows) {
+          const { sql, values } = insertSql(table, row);
+          await tx.query(sql, values);
+        }
+      }
+    });
+    const rows = await db.withService((tx) =>
+      tx.query<Record<string, unknown>>(
+        `select barcode, status, start_event, end_event, end_at is null as no_end
+           from core.station_intervals where order_no = 58557 order by barcode, start_at`
+      )
+    );
+    expect(rows).toEqual([
+      { barcode: "058557050101", status: "done", start_event: null, end_event: "pause", no_end: false },
+      { barcode: "058557050101", status: "paused", start_event: "pause", end_event: null, no_end: true },
+      { barcode: "058557050102", status: "open", start_event: "resume", end_event: null, no_end: true },
+    ]);
+    await expect(
+      db.withService((tx) => tx.query("update core.station_intervals set status = 'sleeping' where order_no = 58557"))
+    ).rejects.toThrow(/check/i);
+    await db.withService((tx) => tx.query("delete from core.orders where order_no = 58557"));
+  });
+
   it("every role reads, a user of another account reads nothing", async () => {
     for (const role of ["admin", "ledelse", "planner", "viewer"] as const) {
       const [{ n }] = await db.withUser(testClaims(role), (tx) => tx.query<{ n: number }>("select count(*)::int as n from core.orders"));

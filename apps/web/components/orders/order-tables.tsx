@@ -87,6 +87,7 @@ const PASS_STATUS: Record<OrderInterval["status"], string> = {
   done: "",
   open: "I gang",
   missing_out: "Mangler ud-scanning",
+  paused: "På pause",
 };
 
 export function PassesTable({ intervals, elements }: { intervals: OrderInterval[]; elements: OrderElement[] }) {

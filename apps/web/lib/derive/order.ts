@@ -12,6 +12,7 @@ import { forecastOrder, type ForecastInput } from "./forecast";
 import { endOrNow, pairHistory, type PairedInterval } from "./pairing";
 import {
   DEFAULT_PARAMS,
+  isCounted,
   STEP_KEYS,
   STEP_KIND,
   type DeriveContext,
@@ -115,6 +116,8 @@ interface ElementState {
   lastScan: number;
   /** Done and open intervals, oldest first. */
   counted: PairedInterval[];
+  /** On pause at a station now (status paused), or null. */
+  paused: PairedInterval | null;
   missingOut: number;
   assembled: boolean;
   assembledAt: number | null;
@@ -198,8 +201,11 @@ function deriveOne(
   const params = resolveParams(ctx.params);
   const groups = expectedGroups(info);
   const hasDocument = groups.size > 0;
-  const counted = intervals.filter((iv) => iv.status !== "missing_out");
+  const counted = intervals.filter(isCounted);
   const open = intervals.filter((iv) => iv.status === "open");
+  // On pause now: not work, but the element is still at the station.
+  const paused = intervals.filter((iv) => iv.status === "paused");
+  const atStation = [...open, ...paused];
 
   // Elements: every barcode seen in a scan.
   const elements = new Map<string, ElementState>();
@@ -213,6 +219,7 @@ function deriveOne(
         firstScan: scan.time,
         lastScan: scan.time,
         counted: [],
+        paused: null,
         missingOut: 0,
         assembled: false,
         assembledAt: null,
@@ -225,18 +232,21 @@ function deriveOne(
     const el = elements.get(iv.barcode);
     if (!el) continue;
     if (iv.status === "missing_out") el.missingOut += 1;
+    else if (iv.status === "paused") el.paused = iv;
     else el.counted.push(iv);
   }
   for (const el of elements.values()) {
     const assemblyDone = el.counted.filter((iv) => iv.stationKind === "assembly" && iv.status === "done");
     const packing = el.counted.filter((iv) => iv.stationKind === "packing");
     const packingDone = packing.filter((iv) => iv.status === "done");
-    const openAssembly = el.counted.some((iv) => iv.stationKind === "assembly" && iv.status === "open");
+    const openAssembly =
+      el.counted.some((iv) => iv.stationKind === "assembly" && iv.status === "open") ||
+      el.paused?.stationKind === "assembly";
     el.assembledAt = assemblyDone.length > 0 ? Math.max(...assemblyDone.map((iv) => iv.end as number)) : null;
     // Reaching packing means assembly is behind it, also when an assembly scan was missed.
     el.assembled = !openAssembly && (assemblyDone.length > 0 || packing.length > 0);
     el.packedAt =
-      packingDone.length > 0 && !el.counted.some((iv) => iv.status === "open")
+      packingDone.length > 0 && !el.counted.some((iv) => iv.status === "open") && el.paused == null
         ? Math.max(...packingDone.map((iv) => iv.end as number))
         : null;
   }
@@ -251,11 +261,11 @@ function deriveOne(
   let assemblyComplete: boolean;
   if (hasDocument) {
     const list = [...groups.values()];
-    packed = open.length === 0 && list.every((g) => inGroup(g, packedElements) >= g.quantity);
+    packed = atStation.length === 0 && list.every((g) => inGroup(g, packedElements) >= g.quantity);
     assemblyComplete = list.every((g) => inGroup(g, all.filter((el) => el.assembled)) >= g.quantity);
   } else {
     packed =
-      open.length === 0 &&
+      atStation.length === 0 &&
       all.length > 0 &&
       packedElements.length === all.length &&
       now - lastScan >= params.packedQuietSeconds * 1000;
@@ -276,12 +286,12 @@ function deriveOne(
     { wall: number; working: number }
   >;
 
-  const openAssembly = open.some((iv) => iv.stationKind === "assembly");
+  const openAssembly = atStation.some((iv) => iv.stationKind === "assembly");
   const currentStep: StepKey | null = packed
     ? null
     : openAssembly
       ? "assembly"
-      : open.length > 0
+      : atStation.length > 0
         ? "packing"
         : assemblyComplete
           ? "wait_packing"
@@ -437,11 +447,11 @@ function deriveOne(
     waitWorkingSeconds: totalWorkingSeconds - workWorkingSeconds,
     touchSeconds: touch("assembly") + touch("packing"),
     reworkCount: counted.filter((iv) => (iv.visit ?? 1) > 1).length,
-    missingScanOutCount: intervals.length - counted.length,
+    missingScanOutCount: intervals.filter((iv) => iv.status === "missing_out").length,
     openCount: open.length,
     onTime: packedAt != null && due ? packedAt < due.dueAt : null,
     currentStep,
-    currentStationNos: [...new Set(open.map((iv) => iv.stationNo))].sort((a, b) => a - b),
+    currentStationNos: [...new Set(atStation.map((iv) => iv.stationNo))].sort((a, b) => a - b),
     forecastReadyAt: forecastReadyAt != null ? iso(forecastReadyAt) : null,
     forecastRemainingSeconds,
     forecastBasis,
@@ -476,7 +486,7 @@ function deriveOne(
         reworkCount: el.counted.filter((iv) => (iv.visit ?? 1) > 1).length,
         missingScanOutCount: el.missingOut,
         inProgress: openIv != null,
-        currentStationNo: openIv?.stationNo ?? null,
+        currentStationNo: openIv?.stationNo ?? el.paused?.stationNo ?? null,
         assembledAt: el.assembledAt != null ? iso(el.assembledAt) : null,
         packedAt: el.packedAt != null ? iso(el.packedAt) : null,
       };
@@ -486,10 +496,10 @@ function deriveOne(
   // Interval rows, with the wait since the element's previous Out.
   const previousEnd = new Map<string, number>();
   const intervalRows: StationIntervalRow[] = intervals.map((iv) => {
-    const isCounted = iv.status !== "missing_out";
+    const counts = isCounted(iv);
     const prev = previousEnd.get(iv.barcode);
-    const waitMs = isCounted && prev != null ? Math.max(0, iv.start - prev) : null;
-    const waitWorkingMs = isCounted && prev != null ? workingMsBetween(prev, iv.start, calendar) : null;
+    const waitMs = counts && prev != null ? Math.max(0, iv.start - prev) : null;
+    const waitWorkingMs = counts && prev != null ? workingMsBetween(prev, iv.start, calendar) : null;
     if (iv.status === "done") previousEnd.set(iv.barcode, Math.max(prev ?? -Infinity, iv.end as number));
     return {
       intervalId: iv.id,
@@ -517,6 +527,7 @@ function deriveOne(
       inScanId: iv.inScanId,
       outScanId: iv.outScanId,
       endEvent: iv.status === "done" ? iv.endEvent : null,
+      startEvent: iv.startEvent,
     };
   });
 

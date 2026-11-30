@@ -261,13 +261,14 @@ export const PAUSE_MAX_MS = 60 * 60_000;
  * started. `gapMs` measures that gap: wall clock unless given, the shift
  * time between them in pairHistory, so a night or a weekend is a pause too.
  * `continues` says the next pass there always continues this one, however
- * long the gap (pairHistory: a pass the station stopped at shift end).
+ * long the gap (pairHistory: a pass the station stopped at shift end, or the
+ * next pass started by a Resume).
  */
 export function numberVisits<T extends { barcode: string; start: number; end: number | null; visit: number | null }>(
   passes: T[],
   station: (pass: T) => string,
   gapMs: (from: number, to: number) => number = (from, to) => to - from,
-  continues: (prev: T) => boolean = () => false
+  continues: (prev: T, next: T) => boolean = () => false
 ): void {
   const visits = new Map<string, number>();
   const last = new Map<string, { station: string; pass: T }>();
@@ -278,7 +279,7 @@ export function numberVisits<T extends { barcode: string; start: number; end: nu
     const prev = last.get(pass.barcode);
     const end = prev?.pass.end;
     const paused =
-      n > 0 && prev?.station === at && end != null && (continues(prev.pass) || gapMs(end, pass.start) <= PAUSE_MAX_MS);
+      n > 0 && prev?.station === at && end != null && (continues(prev.pass, pass) || gapMs(end, pass.start) <= PAUSE_MAX_MS);
     const visit = paused ? n : n + 1;
     visits.set(key, visit);
     pass.visit = visit;

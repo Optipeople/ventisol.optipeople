@@ -138,7 +138,17 @@ export interface DeriveContext {
 
 export type StationKind = "assembly" | "packing";
 
-export type IntervalStatus = "done" | "open" | "missing_out";
+/**
+ * done: a pass with its Out. open: in progress. missing_out: an In that never
+ * got its Out. paused: on pause at the station now (a PAUSE card); the pass
+ * before it is done. missing_out and paused count in no time and no count.
+ */
+export type IntervalStatus = "done" | "open" | "missing_out" | "paused";
+
+/** A pass that counts in time and counts: done or open, not missing_out or paused. */
+export function isCounted(iv: { status: IntervalStatus }): boolean {
+  return iv.status === "done" || iv.status === "open";
+}
 /** stale: older than staleOpenSeconds. superseded: a later In took the station (or the element). */
 export type MissingReason = "stale" | "superseded";
 
@@ -328,6 +338,12 @@ export interface StationIntervalRow {
    * while open or missing.
    */
   endEvent: EndEvent | null;
+  /**
+   * How the pass started: resume when a START after a PAUSE scanned it in
+   * again (it continues the visit before it); pause on a paused row. Null for
+   * an ordinary scan-in, and on rows written before the column (read as a scan).
+   */
+  startEvent: EndEvent | null;
 }
 
 /** core.order_steps: always seven rows per order. */

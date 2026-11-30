@@ -440,6 +440,51 @@ describe("in progress", () => {
   });
 });
 
+describe("on pause (command cards)", () => {
+  it("a paused element is at its station but not working: no work time, not packed, not a missing scan-out", () => {
+    const scans = [
+      scan("In", at("07:00"), el(1)),
+      scan("Out", at("07:30"), { ...el(1), event: "Pause", durationSec: 30 * MIN }),
+    ];
+    const d = derive(scans, info(1), ctx(at("08:00")));
+    expect(d.order).toMatchObject({
+      status: "in_progress",
+      currentStep: "assembly",
+      currentStationNos: [1],
+      openCount: 0,
+      missingScanOutCount: 0,
+      reworkCount: 0,
+      workSeconds: 30 * MIN,
+      waitSeconds: 30 * MIN,
+      touchSeconds: 30 * MIN,
+      elementsAssembled: 0,
+    });
+    expect(d.elements[0]).toMatchObject({ inProgress: false, currentStationNo: 1, touchSeconds: 30 * MIN, missingScanOutCount: 0 });
+    expect(d.intervals.map((iv) => [iv.status, iv.visit, iv.startEvent, iv.endEvent, iv.durationSeconds, iv.waitBeforeSeconds])).toEqual([
+      ["done", 1, null, "pause", 30 * MIN, null],
+      ["paused", null, "pause", null, null, null],
+    ]);
+    expectStepsAddUp(d);
+
+    // Resumed and held: one visit, the break left out of the work.
+    const held = derive(
+      [
+        ...scans,
+        scan("In", at("08:30"), { ...el(1), event: "Resume" }),
+        scan("Out", at("08:45"), { ...el(1), event: "Hold", durationSec: 15 * MIN }),
+      ],
+      info(1),
+      ctx(at("09:00"))
+    );
+    expect(held.order).toMatchObject({ currentStationNos: [], reworkCount: 0, touchSeconds: 45 * MIN, elementsAssembled: 1 });
+    expect(held.intervals.map((iv) => [iv.status, iv.visit, iv.startEvent, iv.endEvent])).toEqual([
+      ["done", 1, null, "pause"],
+      ["done", 1, "resume", "hold"],
+    ]);
+    expectStepsAddUp(held);
+  });
+});
+
 describe("elements and intervals", () => {
   it("rework is counted and shows in the path", () => {
     const d = derive(

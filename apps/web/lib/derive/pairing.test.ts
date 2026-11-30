@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { eventField, parseBarcode, type Direction, type Scan } from "@/lib/scans";
+import { eventField, parseBarcode, parseScanEvent, toEndEvent, type Direction, type Scan } from "@/lib/scans";
 import { at, pass, scan } from "@/lib/test-helpers";
 import { DEFAULT_CALENDAR } from "./calendar";
-import { pairHistory } from "./pairing";
+import { pairHistory, type PairedInterval } from "./pairing";
 
 // ---------------------------------------------------------------------------
 // The shared vectors (docs/scan-rules-vectors.json), as its _doc says to run
@@ -38,7 +38,10 @@ interface VectorCase {
   expected: {
     /** endEvent ShiftEnd: auto-stopped. activeSec: compared when given. */
     done: { barcode: string; stationNo: number; start: string; end: string; activeSec?: number; endEvent?: string }[];
-    inProgress: { stationNo: number; barcode: string; since: string }[];
+    /** beforeSec: compared when given. */
+    inProgress: { stationNo: number; barcode: string; since: string; beforeSec?: number }[];
+    /** Missing means none. */
+    paused?: { stationNo: number; barcode: string; since: string; beforeSec: number }[];
   };
 }
 
@@ -46,8 +49,8 @@ const file = fileURLToPath(new URL("../../../../docs/scan-rules-vectors.json", i
 const { cases } = JSON.parse(readFileSync(file, "utf8")) as { cases: VectorCase[] };
 const ms = (iso: string) => Date.parse(iso);
 
-// The "needs" tags this pairing follows. plan-scan-commands.md step 11 adds "events" here.
-const BUILT: string[] = ["shift-end"];
+// The "needs" tags this pairing follows.
+const BUILT: string[] = ["shift-end", "events"];
 const ready = cases.filter((c) => !c.needs || BUILT.includes(c.needs));
 const waiting = cases.filter((c) => !ready.includes(c));
 
@@ -66,17 +69,58 @@ const byStationSince = (
   b: { stationNo: number; since: number; barcode: string }
 ) => a.stationNo - b.stationNo || a.since - b.since || a.barcode.localeCompare(b.barcode);
 
+/**
+ * The vectors' records are chains: the passes of one element at one station
+ * joined where a pass ended by a Pause is followed by one started by a
+ * Resume. The read model keeps the passes (and numbers them one visit); this
+ * joins them back, with the paused row (if any) at the chain's end.
+ */
+interface Chain {
+  passes: PairedInterval[];
+  paused: PairedInterval | null;
+}
+
+function chains(intervals: PairedInterval[]): Chain[] {
+  const sorted = [...intervals].sort((a, b) => a.start - b.start);
+  const out: Chain[] = [];
+  const last = new Map<string, Chain>();
+  for (const iv of sorted) {
+    if (iv.status === "missing_out") continue;
+    const key = `${iv.barcode}|${iv.stationNo}`;
+    const prev = last.get(key);
+    const tail = prev?.passes[prev.passes.length - 1];
+    if (iv.status === "paused") {
+      if (prev && tail?.outScanId === iv.outScanId) prev.paused = iv;
+      else throw new Error(`a paused row with no pass before it: ${iv.id}`);
+      continue;
+    }
+    if (prev && !prev.paused && tail?.status === "done" && tail.endEvent === "pause" && iv.startEvent === "resume") {
+      prev.passes.push(iv);
+      continue;
+    }
+    const chain = { passes: [iv], paused: null };
+    out.push(chain);
+    last.set(key, chain);
+  }
+  return out;
+}
+
+const secs = (passes: PairedInterval[]) => passes.reduce((n, p) => n + ((p.end as number) - p.start) / 1000, 0);
+
 function check(c: VectorCase, scans: Scan[]) {
   const intervals = pairHistory(scans, { now: ms(c.now), maxOpen: maxOpenOf(c) });
-  const done = intervals
-    .filter((iv) => iv.status === "done" && (iv.end as number) >= ms(c.todayStart))
-    .map((iv) => ({
-      barcode: iv.barcode,
-      stationNo: iv.stationNo,
-      start: iv.start,
-      end: iv.end,
-      activeSec: ((iv.end as number) - iv.start) / 1000,
-      autoStopped: iv.autoStopped,
+  const all = chains(intervals);
+  const tailOf = (ch: Chain) => ch.passes[ch.passes.length - 1];
+  const done = all
+    .filter((ch) => tailOf(ch).status === "done" && !ch.paused && (tailOf(ch).end as number) >= ms(c.todayStart))
+    .map((ch) => ({
+      barcode: ch.passes[0].barcode,
+      stationNo: ch.passes[0].stationNo,
+      start: ch.passes[0].start,
+      end: tailOf(ch).end,
+      activeSec: secs(ch.passes),
+      endEvent: tailOf(ch).endEvent,
+      autoStopped: tailOf(ch).autoStopped,
     }))
     .sort((a, b) => (a.end as number) - (b.end as number) || a.stationNo - b.stationNo || a.barcode.localeCompare(b.barcode));
   const expectedDone = c.expected.done
@@ -86,19 +130,40 @@ function check(c: VectorCase, scans: Scan[]) {
       start: ms(d.start),
       end: ms(d.end),
       activeSec: d.activeSec ?? (ms(d.end) - ms(d.start)) / 1000,
+      endEvent: toEndEvent(parseScanEvent(d.endEvent)),
       autoStopped: d.endEvent === "ShiftEnd",
     }))
     .sort((a, b) => a.end - b.end || a.stationNo - b.stationNo || a.barcode.localeCompare(b.barcode));
   expect(done).toEqual(expectedDone);
 
-  const inProgress = intervals
-    .filter((iv) => iv.status === "open")
-    .map((iv) => ({ stationNo: iv.stationNo, barcode: iv.barcode, since: iv.start }))
+  const withBefore = c.expected.inProgress.some((p) => p.beforeSec != null);
+  const inProgress = all
+    .filter((ch) => tailOf(ch).status === "open")
+    .map((ch) => ({
+      stationNo: tailOf(ch).stationNo,
+      barcode: tailOf(ch).barcode,
+      since: tailOf(ch).start,
+      ...(withBefore ? { beforeSec: secs(ch.passes.slice(0, -1)) } : {}),
+    }))
     .sort(byStationSince);
   const expectedInProgress = c.expected.inProgress
-    .map((p) => ({ stationNo: p.stationNo, barcode: p.barcode, since: ms(p.since) }))
+    .map((p) => ({
+      stationNo: p.stationNo,
+      barcode: p.barcode,
+      since: ms(p.since),
+      ...(withBefore ? { beforeSec: p.beforeSec ?? 0 } : {}),
+    }))
     .sort(byStationSince);
   expect(inProgress).toEqual(expectedInProgress);
+
+  const paused = all
+    .filter((ch) => ch.paused)
+    .map((ch) => ({ stationNo: ch.paused!.stationNo, barcode: ch.paused!.barcode, since: ch.paused!.start, beforeSec: secs(ch.passes) }))
+    .sort(byStationSince);
+  const expectedPaused = (c.expected.paused ?? [])
+    .map((p) => ({ stationNo: p.stationNo, barcode: p.barcode, since: ms(p.since), beforeSec: p.beforeSec }))
+    .sort(byStationSince);
+  expect(paused).toEqual(expectedPaused);
 }
 
 describe("shared scan-rule vectors against pairHistory", () => {
@@ -345,5 +410,84 @@ describe("pairHistory at shift end", () => {
     expect(ivs[0]).toMatchObject({ start: a.time, end: b.time, endEvent: "shift_end", autoStopped: true });
     // A Mark alone is nothing.
     expect(pairHistory([scan("Mark", at("14:00"), { event: "Hold" })], { now: NOW })).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Command cards: PAUSE, START (Resume), HOLD (docs/plan-scan-commands.md §8.2)
+// ---------------------------------------------------------------------------
+
+describe("pairHistory with pauses", () => {
+  const STATION_30 = { station: "Station 30", stationNo: 3 };
+
+  it("keeps a paused element as one paused row, besides its done pass", () => {
+    const a = scan("In", at("08:00"), STATION_30);
+    const b = scan("Out", at("10:00"), { ...STATION_30, event: "Pause", durationSec: 7200 });
+    const ivs = pairHistory([a, b], { now: at("11:00") });
+    expect(ivs.map((iv) => [iv.status, iv.start, iv.end, iv.visit, iv.startEvent, iv.endEvent])).toEqual([
+      ["done", a.time, b.time, 1, null, "pause"],
+      ["paused", b.time, null, null, "pause", null],
+    ]);
+    expect(ivs[1]).toMatchObject({ id: `${b.id}:pause`, inScanId: null, outScanId: b.id, stationNo: 3 });
+  });
+
+  it("a 2 hour pause is visit 1: the Resume continues the visit", () => {
+    const scans = [
+      scan("In", at("08:00"), STATION_30),
+      scan("Out", at("09:00"), { ...STATION_30, event: "Pause", durationSec: 3600 }),
+      scan("In", at("11:00"), { ...STATION_30, event: "Resume" }),
+      scan("Out", at("11:30"), { ...STATION_30, event: "Hold", durationSec: 1800 }),
+    ];
+    for (const calendar of [undefined, DEFAULT_CALENDAR]) {
+      const ivs = pairHistory(scans, { now: at("12:00"), calendar });
+      expect(ivs.map((iv) => [iv.status, iv.visit, iv.startEvent, iv.endEvent])).toEqual([
+        ["done", 1, null, "pause"],
+        ["done", 1, "resume", "hold"],
+      ]);
+    }
+    // The same gap with an ordinary scan back in is rework.
+    const plain = [scans[0], scans[1], scan("In", at("11:00"), STATION_30), scans[3]];
+    expect(pairHistory(plain, { now: at("12:00") }).map((iv) => iv.visit)).toEqual([1, 2]);
+  });
+
+  it("a resumed element is in progress again, and no longer paused", () => {
+    const scans = [
+      scan("In", at("08:00"), STATION_30),
+      scan("Out", at("09:00"), { ...STATION_30, event: "Pause", durationSec: 3600 }),
+      scan("In", at("09:15"), { ...STATION_30, event: "Resume" }),
+    ];
+    expect(pairHistory(scans, { now: at("10:00") }).map((iv) => [iv.status, iv.startEvent, iv.visit])).toEqual([
+      ["done", null, 1],
+      ["open", "resume", 1],
+    ]);
+  });
+
+  it("a Mark closes a pause: the pass ends with its event, and nothing is paused", () => {
+    const a = scan("In", at("08:00"), STATION_30);
+    const b = scan("Out", at("08:20"), { ...STATION_30, event: "Pause", durationSec: 1200 });
+    const mark = scan("Mark", at("08:50"), { ...STATION_30, event: "Hold" });
+    const ivs = pairHistory([a, b, mark], { now: at("12:00") });
+    expect(ivs.map((iv) => [iv.status, iv.end, iv.endEvent])).toEqual([["done", b.time, "hold"]]);
+  });
+
+  it("a stale pause writes nothing: the pause simply ended", () => {
+    const a = scan("In", at("08:00"), STATION_30);
+    const b = scan("Out", at("09:00"), { ...STATION_30, event: "Pause", durationSec: 3600 });
+    const fresh = pairHistory([a, b], { now: b.time + 36 * 3_600_000 });
+    expect(fresh.map((iv) => iv.status)).toEqual(["done", "paused"]);
+    const stale = pairHistory([a, b], { now: b.time + 36 * 3_600_000 + 1 });
+    expect(stale.map((iv) => [iv.status, iv.endEvent])).toEqual([["done", "pause"]]);
+  });
+
+  it("a paused element scanned anywhere since is not paused here", () => {
+    const scans = [
+      scan("In", at("08:00"), STATION_30),
+      scan("Out", at("09:00"), { ...STATION_30, event: "Pause", durationSec: 3600 }),
+      scan("In", at("09:30"), { station: "Station 40", stationNo: 4 }),
+    ];
+    expect(pairHistory(scans, { now: at("10:00") }).map((iv) => [iv.status, iv.stationNo])).toEqual([
+      ["done", 3],
+      ["open", 4],
+    ]);
   });
 });

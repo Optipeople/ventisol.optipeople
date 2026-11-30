@@ -11,6 +11,7 @@
 import { dayEnd, dayStart } from "@/lib/time";
 import { shiftBlocksOn } from "./calendar";
 import { resolveParams } from "./order";
+import { isCounted } from "./types";
 import type {
   DeriveContext,
   ElementTypeCount,
@@ -94,7 +95,7 @@ export function deriveStationDay(
       return { row: r, start, end, until: end ?? Math.max(start, ctx.now) };
     });
   const missing = mine.filter((m) => m.row.status === "missing_out" && inDay(m.start));
-  const counted = mine.filter((m) => m.row.status !== "missing_out");
+  const counted = mine.filter((m) => isCounted(m.row));
   const done = counted.filter((m) => m.row.status === "done" && inDay(m.end as number));
   const openNow = counted.filter((m) => m.row.status === "open" && m.start < cutoff);
   const touching = counted.filter((m) => m.start < cutoff && m.until > from);

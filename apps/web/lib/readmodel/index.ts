@@ -126,7 +126,7 @@ async function liveOrders(db: Db, now: number, staleOpenSeconds: number): Promis
  * Orders whose rows move with the clock: the ones in progress
  * (needsClockRefresh in lib/derive), and any order, packed or not, with a
  * pass that has gone stale since the order was last computed. An open In
- * turns into a missing scan-out after staleOpenSeconds, and one that was
+ * turns into a missing scan-out after staleOpenSeconds (a pause simply ends), and one that was
  * superseded by another station's In is then called stale (pairHistory).
  */
 async function clockOrders(db: Db, now: number, staleOpenSeconds: number): Promise<number[]> {
@@ -141,7 +141,7 @@ async function clockOrders(db: Db, now: number, staleOpenSeconds: number): Promi
        join core.orders o on o.order_no = i.order_no
       where i.status <> 'done'
         and i.start_at < $1::timestamptz
-        and (i.status = 'open'
+        and (i.status in ('open', 'paused')
              or (i.missing_reason = 'superseded' and o.computed_at <= i.start_at + make_interval(secs => $2::int)))`,
     [new Date(now - staleOpenSeconds * 1000).toISOString(), staleOpenSeconds]
   );

@@ -44,6 +44,13 @@ export interface PairedInterval {
    * Out, and while open or missing.
    */
   endEvent: EndEvent | null;
+  /**
+   * The Event of the row that started the pass (core.station_intervals.start_event):
+   * resume when a START after a PAUSE scanned it in again, pause on a paused
+   * row (it starts at the pause). Null for an ordinary In, and when the In is
+   * missing.
+   */
+  startEvent: EndEvent | null;
   /** Stopped by the station at shift end, not scanned out (endEvent shift_end). */
   autoStopped: boolean;
 }
@@ -97,6 +104,7 @@ function make(scan: Scan, start: number, end: number | null, extra: Partial<Pair
     inScanId: null,
     outScanId: null,
     endEvent: null,
+    startEvent: null,
     autoStopped: false,
     ...extra,
   };
@@ -155,6 +163,12 @@ function inProgress(fresh: Scan[], opts: PairOptions): Set<Scan> {
  * - A Mark carries no time and never pairs. One right after a Pause Out of
  *   the same element at the same station closes the pause: that pass ends
  *   with the Mark's event (shift_end when the station stopped it).
+ * - Paused: an element whose last In or Out anywhere is an Out with Pause,
+ *   not closed by a Mark since, at most staleOpenSeconds ago. Its pass ends
+ *   at the Pause Out as any pass (done, endEvent pause), and one more row
+ *   says it is on pause there now: status paused, start the Pause Out, no
+ *   end, no visit. That row counts in no time and no count. Older than
+ *   staleOpenSeconds it is not written: the pause simply ended.
  * - An In still open at the end: open (in progress) while it is at most
  *   staleOpenSeconds old, a missing scan-out (stale) after that. A station
  *   works on at most its "Max i gang" elements at once (`maxOpen`, 1 unless
@@ -164,7 +178,8 @@ function inProgress(fresh: Scan[], opts: PairOptions): Set<Scan> {
  *
  * Visits number the done and open intervals per element and station, oldest
  * first; a pass back after a short pause continues its visit (numberVisits),
- * and so does the next pass after one stopped at shift end.
+ * and so does the next pass after one stopped at shift end, and a pass
+ * started by a Resume (a START after a PAUSE), however long the break.
  * Sorted by start.
  */
 export function pairHistory(scans: Scan[], opts: PairOptions): PairedInterval[] {
@@ -176,6 +191,8 @@ export function pairHistory(scans: Scan[], opts: PairOptions): PairedInterval[] 
   // Out or a Mark may still change how it ends.
   const closed = new Map<string, PairedInterval>();
   const result: PairedInterval[] = [];
+  // The last In or Out of each element, at any station.
+  const lastRow = new Map<string, Scan>();
 
   const missing = (scan: Scan, reason: MissingReason) =>
     result.push(make(scan, scan.time, null, { status: "missing_out", missingReason: reason, inScanId: scan.id }));
@@ -186,6 +203,7 @@ export function pairHistory(scans: Scan[], opts: PairOptions): PairedInterval[] 
 
   for (const scan of sorted) {
     const key = pairKey(scan);
+    if (scan.direction !== "Mark") lastRow.set(scan.barcode, scan);
     if (scan.direction === "In") {
       const earlier = open.get(key);
       if (earlier) missing(earlier, "superseded");
@@ -204,7 +222,15 @@ export function pairHistory(scans: Scan[], opts: PairOptions): PairedInterval[] 
     const opening = open.get(key);
     if (opening) {
       open.delete(key);
-      done(key, make(opening, opening.time, scan.time, { inScanId: opening.id, outScanId: scan.id, ...ending(scan) }));
+      done(
+        key,
+        make(opening, opening.time, scan.time, {
+          inScanId: opening.id,
+          outScanId: scan.id,
+          startEvent: toEndEvent(opening.event),
+          ...ending(scan),
+        })
+      );
       continue;
     }
     const stopped = closed.get(key);
@@ -236,18 +262,42 @@ export function pairHistory(scans: Scan[], opts: PairOptions): PairedInterval[] 
   }
   const current = inProgress(fresh, opts);
   for (const scan of fresh) {
-    if (current.has(scan)) result.push(make(scan, scan.time, null, { status: "open", inScanId: scan.id }));
+    if (current.has(scan))
+      result.push(make(scan, scan.time, null, { status: "open", inScanId: scan.id, startEvent: toEndEvent(scan.event) }));
     else missing(scan, "superseded");
+  }
+
+  // On pause now: the pass a Pause Out ended, when that Out is still the
+  // element's last row anywhere and no Mark closed it.
+  const paused: PairedInterval[] = [];
+  for (const iv of closed.values()) {
+    if (iv.endEvent !== "pause" || iv.end == null || now - iv.end > staleMs) continue;
+    const last = lastRow.get(iv.barcode);
+    if (!last || last.id !== iv.outScanId || last.event !== "Pause") continue;
+    paused.push({
+      ...iv,
+      id: `${iv.outScanId}:pause`,
+      start: iv.end,
+      end: null,
+      status: "paused",
+      startEstimated: false,
+      inScanId: null,
+      startEvent: "pause",
+      endEvent: null,
+      autoStopped: false,
+    });
   }
 
   result.sort((a, b) => a.start - b.start || endOrNow(a, now) - endOrNow(b, now));
   const { calendar } = opts;
   numberVisits(
-    result.filter((iv) => iv.status !== "missing_out"),
+    result.filter((iv) => iv.status !== "missing_out" && iv.status !== "paused"),
     (iv) => `${iv.stationNo}\u0000${iv.stationNo === 0 ? iv.station : ""}`,
     calendar ? (from, to) => workingMsBetween(from, to, calendar) : undefined,
-    // The same work going on after the station stopped it at shift end: not rework.
-    (prev) => prev.autoStopped
+    // The same work going on after the station stopped it at shift end, or
+    // after a break (PAUSE, then START): not rework.
+    (prev, next) => prev.autoStopped || next.startEvent === "resume"
   );
-  return result;
+  if (paused.length === 0) return result;
+  return [...result, ...paused].sort((a, b) => a.start - b.start || endOrNow(a, now) - endOrNow(b, now));
 }
