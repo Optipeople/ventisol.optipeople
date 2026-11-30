@@ -130,7 +130,10 @@ SQL: `rpt.station_day`. One `StationRow` per active station:
 
 - `countThrough`, `elementsThrough`, `reworkPasses`, `openCount`,
   `missingScanOutCount` from `core.station_day_facts` (section 7).
-- `timePerPiece`: the median pass time, in split time (read-model.md §2,
+- `countThrough` and `timePerPiece` count by visit: the passes of one visit
+  (a PAUSE and START, a short break) are one piece, its time their sum
+  (read-model.md §7).
+- `timePerPiece`: the median visit time, in split time (read-model.md §2,
   Split time: at a station with several elements in progress at once each
   pass counts its share). `meanPieceSeconds` is the mean. Utilisation, busy
   time and standstill stay wall clock. A check-out at Pakning
@@ -140,6 +143,10 @@ SQL: `rpt.station_day`. One `StationRow` per active station:
   day's element types, and the headline time per piece against it.
 - `standstillSeconds`, `gaps`, `utilisationPercent`, `availableSeconds`,
   `observedSeconds`, `busyInShiftSeconds`: section 7.
+- `pausedSeconds` (Pausetid) and `pausedCount` (elements on pause now):
+  read-model.md §7. Null without facts. Pausetid is neither busy time nor
+  standstill. The Stationer day table shows a Pausetid column only when a
+  station paused that day; the station tile says "Pause · 3 elementer".
 - `status` and `statusLabel`: `normal`, `slower`, `stood_still`,
   `long_dwell` or `no_data`.
 - A station without scans that day is a row with `hasData: false`, status
@@ -164,7 +171,12 @@ times per element type over the last `weeks` ISO weeks (12) ending with the
 week of `day` (`distribution`, with min, quartiles, median, max, in split
 time), and the weekly `trend` against normal. Each timeline pass has
 `duration` (wall clock) and `split` (its share of the station's time; the
-same as `duration` when it was alone, up to now while open). A station that is not configured comes back as
+same as `duration` when it was alone, up to now while open), `endEvent`
+(`pause`, `hold`, `shift_end`, `checked_out`; null on a scan-out) and
+`startEvent` (`resume`, shown as "Fortsat"). An element on pause now is a
+row with status `paused` ("På pause siden 11:30", no end, no time); it is
+listed, not drawn. The station page shows Pausetid beside Stod stille. The
+`distribution` still counts single passes, not visits. A station that is not configured comes back as
 a placeholder with `configured: false`. Any role.
 
 ## 4. Ordrer (`orders.ts`)
@@ -187,7 +199,8 @@ Any role.
 
 SQL: `rpt.orders_in_progress`. Orders not packed, newest started first. Where
 the order is (`currentStep`, `currentStationNos`, `currentLabel`), time so far
-(`elapsed`, split in `work` and `wait`), the forecast and `atRisk`
+(`elapsed`, split in `work` and `wait`), `pausedStationNos` ("Station 30
+(pause)" in `currentLabel`), the forecast and `atRisk`
 (read-model.md section 4, In progress).
 
 **Delivery status of an order in progress:** `late` when the deadline has
@@ -215,7 +228,9 @@ passes) and `rpt.order_documents`. Null when the order does not exist.
 - `intervals`: every pass with duration, wait before, the normal time for the
   station and element type, and `deviationPercent` against it. A check-out at
   Pakning (`isCheckout`) is a moment: `deviationPercent` null, never a
-  `slow_pass`.
+  `slow_pass`. Each pass shows how it ended (Pause, Hold, vagtskifte) and
+  started (Fortsat); an element on pause shows "På pause siden 11:30" with
+  no time.
 - With check-outs on the order, the page shows the **Pakkeliste** panel
   (`lib/orders-view/packing.ts`, `packingList`): the positions of the 3E list
   with a chip per piece, lit when checked out (the time on hover), red
@@ -251,7 +266,11 @@ Any role.
 ### `getOrderStatus(claims, { orderNo, now, clock? })`: `OrderStatusSummary | null`
 
 The short answer for the chat: where the order is, element counts, delivery
-status, forecast, time so far or lead time, and the notes. Any role.
+status, forecast, time so far or lead time, and the notes. With Session:
+`pausedElements` (on pause now, since when), `pauses` (passes ended by a
+PAUSE card) and `held` (ended by HOLD). The chat's station timeline gives
+`endedBy`, `resumed`, the paused rows and `pausedNow`; the prompt says a
+pause is not work and a resumed pass is not rework. Any role.
 
 ### `getOrderRoute(claims, { orderNo, now, clock? })`: `OrderRoute | null`
 

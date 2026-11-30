@@ -1,6 +1,8 @@
 # Plan: command cards Start, Pause and Hold (Arbejdsform "Session")
 
-Feature #1 from Ventisol's feedback of 2026-11-25. A plan to build from; nothing here is built yet.
+Feature #1 from Ventisol's feedback of 2026-11-25. Steps 1 to 13 of §10 are built (1 to 4 on
+2026-11-25, 5 to 13 on 2026-11-30); step 14, the docs and the rollout with Ventisol, is not done. What
+was built differently from this plan is in §12, As built.
 Features #2 (packing checklist and pallet building at packing, Arbejdsform `Pakning`,
 [`plan-packing-checklist.md`](plan-packing-checklist.md)) and #3 (pallet data, ids `VS-PL-<10 digits>`,
 printing and the portal's pallet views, [`plan-pallet-labels.md`](plan-pallet-labels.md)) are planned
@@ -178,7 +180,7 @@ public enum StationWorkMode { Enkel, Session, Pakning }
 |---|---|---|
 | `Enkel` | `Enkel (scan ind / scan ud)` | today's toggle; the default; every station after the update |
 | `Session` | `Session (Start / Pause / Hold)` | this plan |
-| `Pakning` | `Pakning (tjekliste og paller)` | feature #2; not offered until built; #2 adds it to the drop-down in its own setup step |
+| `Pakning` | `Pakning (tjekliste og paller)` | feature #2; offered since 2026-11-30, saved only on a packing station |
 
 - Stored in `settings.json` per station as `"workMode": "Session"`, as text. A file without it is
   `Enkel`. A value this version does not know (a newer app wrote it) reads as `Enkel` and the PC logs
@@ -492,7 +494,8 @@ Decided with Ventisol on 2026-11-25:
 
 For Ventisol:
 
-1. An element scanned during a pause is refused. Would you rather it resumed the session?
+1. An element scanned during a pause is refused. Would you rather it resumed the session? (Built as
+   the plan's default: refused.)
 2. Should the break time per station show in the reports (pause minutes per day)?
 3. Cards: one set per station, laminated, A6? Fixed to the table?
 
@@ -509,47 +512,53 @@ For the OptiCloud backend owner:
 Each step is one commit with its tests, in this order. Steps 1 to 8 are the station app, 9 to 13 the
 portal. The station app may ship before the portal (§6.2).
 
-1. **Rules and vectors.** `opticloud-scans.md`: the Event column, `Mark`, the Session rules.
+Status: steps 1 to 4 built 2026-11-25, step 10 with the shift end; steps 5 to 9 and 11 to 13 built 2026-11-30; step 14 open (the README
+and the docs were brought up to date on 2026-11-30, the release and the rollout with Ventisol are
+still to come). Steps 5 to 8 reached the floor PCs: the last station release before the workflow was
+disabled on 2026-11-30 was built from 5d8169f (PackingList and PackingChecklist). Every station is
+still `Enkel` until someone sets Session in Opsætning.
+
+1. **Rules and vectors.** *Built 2026-11-25.* `opticloud-scans.md`: the Event column, `Mark`, the Session rules.
    `scan-rules-vectors.json`: events gain `event`; expected outputs gain `paused` per station and
    `activeSec` on done records; new cases tagged `"needs": "events"` (pause and resume, pause over the
    window, Mark closing a pause, resume across a restart, paused element scanned at another station,
    1 ms resume order). Both test suites skip tagged cases until their step lifts it.
-2. **Barcode classification.** `ScanCodes.Classify` and the records in `Barcode.cs`. Tests: every
+2. **Barcode classification.** *Built 2026-11-25.* `ScanCodes.Classify` and the records in `Barcode.cs`. Tests: every
    payload in §3.1, `VS+START`, lower case, spaces, `VS-PL-2611251007` and `vs+pl+2611251007` as
    PalletCode, `VS-PL-0042` as Unknown, `VS-XYZ`, `VS-SHIPPED` and `VS-HOLD-GLAS` as Unknown, digits
    unchanged (all existing `Barcode` tests pass as they are).
-3. **Arbejdsform setting.** Enum, `StationConfig`, `StationSetup`, JSON with fallback, `SetupRules`
+3. **Arbejdsform setting.** *Built 2026-11-25.* Enum, `StationConfig`, `StationSetup`, JSON with fallback, `SetupRules`
    hint and warning. Opsætning drop-down. Tests: old file reads `Enkel`, unknown text reads `Enkel`,
    `Pakning` round-trips, hint and warning texts.
-4. **Rows.** `ScanEvent.Event` (with `Scan`, `Pause`, `Resume`, `Hold`; #2 step 1 adds
+4. **Rows.** *Built 2026-11-25.* `ScanEvent.Event` (with `Scan`, `Pause`, `Resume`, `Hold`; #2 step 1 adds
    `CheckedOut` and `Undo`, `plan-shift-end.md` adds `ShiftEnd`), `ScanDirection.Mark`, the `Event` column, `ToValues`,
    `TryFromValues`, `ScanJson`. Tests: Enkel rows identical to today's, round trips, old row reads
    `Scan`, unknown event reads `Scan`, `Mark` row round trip, the column is created on connect against
    `FakeOptiCloud`.
-5. **Session engine.** `StationOutcome`, `IStationWorkflow`, `EnkelWorkflow` (today's behaviour,
+5. **Session engine.** *Built 2026-11-30.* `StationOutcome`, `IStationWorkflow`, `EnkelWorkflow` (today's behaviour,
    today's tests moved over unchanged), `SessionWorkflow`, `ActiveElement.Before`. Tests: every cell of
    §5.2 and every row of §5.3 that is in the engine.
-6. **Replay.** `ScanReplay` paused sets, `Before`, chained `WorkRecord`, `DayReport` by chain. Lift the
+6. **Replay.** *Built 2026-11-30.* `ScanReplay` paused sets, `Before`, chained `WorkRecord`, `DayReport` by chain. Lift the
    vector tag in the station tests. Tests: restart while paused and while running, journal only, cloud
    only, both.
-7. **Screen.** `MainViewModel` dispatch, `StationViewModel` texts and states, frozen rows, tile
+7. **Screen.** *Built 2026-11-30.* `MainViewModel` dispatch, `StationViewModel` texts and states, frozen rows, tile
    template, paused-row stop, `DemoScanner`. Tests: view model texts per outcome, the flash order.
-8. **OptiPeople.** Tests only, unless they fail: PAUSE clears after the settle, START sets the latest,
+8. **OptiPeople.** *Built 2026-11-30.* Tests only, unless they fail: PAUSE clears after the settle, START sets the latest,
    HOLD clears, a restart while paused sets nothing, the resume order survives a restart.
-9. **Command cards.** `lib/barcode/code128.ts` and `/indstillinger/kommandokort`. Tests: the encoder
+9. **Command cards.** *Built 2026-11-30.* `lib/barcode/code128.ts` and `/indstillinger/kommandokort`. Tests: the encoder
    against known Code 128 patterns and check digits; a scan of the printed page with a real LI3678
    before the floor test.
-10. **Raw scans.** Migration (`event`, direction check), `toRawScan`, `Scan.event`, `parseScanRow`,
+10. **Raw scans.** *Built with the shift end (plan-shift-end.md), 2026-11-25.* Migration (`event`, direction check), `toRawScan`, `Scan.event`, `parseScanRow`,
     `lib/report.ts` ignores `Mark`. Tests: mapping of every row kind of §6.1, old rows.
-11. **Pairing.** `start_event`, `end_event`, status `paused`, Resume continues the visit. Migration of
+11. **Pairing.** *Built 2026-11-30.* `start_event`, `end_event`, status `paused`, Resume continues the visit. Migration of
     `core.station_intervals`. Lift the vector tag in `pairing.test.ts`. Tests: the vectors, a 2 hour
     pause is visit 1, Mark closes a pause, a stale pause writes nothing.
-12. **Counting by visit and pause time.** `count_through` and time per piece by visit,
+12. **Counting by visit and pause time.** *Built 2026-11-30.* `count_through` and time per piece by visit,
     `paused_seconds`, gaps without pause, `currentLabel` with `(pause)`. Full rebuild on deploy. Tests:
     station day with a pause, an order paused now, split time with a paused element.
-13. **Pages and chat.** Ordre detail, Stationer, chat tools and prompt. Tests: the tools' output with a
+13. **Pages and chat.** *Built 2026-11-30.* Ordre detail, Stationer, chat tools and prompt. Tests: the tools' output with a
     paused element.
-14. **Docs and rollout.** `apps/station/README.md` (Arbejdsform, cards), `read-model.md` (§8),
+14. **Docs and rollout.** *Open.* `apps/station/README.md` (Arbejdsform, cards), `read-model.md` (§8),
     `opticloud-scans.md` final. Release, then set one station to Session with Ventisol and watch a day.
     Which stations get Session (and cards) is decided with Ventisol on the day; it is only a setting.
 
@@ -572,3 +581,41 @@ portal. The station app may ship before the portal (§6.2).
   Danish layout (`VS+START`), at the distance the cards will hang.
 - **Floor**: one station in Session for a day with Ventisol. Compare the portal's active time per order
   with the operator's own account of the breaks.
+
+## 12. As built (2026-11-30)
+
+Where steps 5 to 13 differ from the plan, or settle what it left open:
+
+Station app:
+
+- `ActiveElement.Earlier` holds the passes before the latest In; `Before` is their sum. A chain ends
+  as one `WorkRecord` made with `WorkRecord.Chain`: `Passes` (null for a one-pass record, so Enkel
+  records compare as before) and `Active`, the sum of the passes.
+- A station's utilisation on the screen leaves pauses out.
+- The tile texts live in Core (`OutcomeTexts`, tested there); `Format` moved to Core with them.
+- HOLD on a session with nothing in progress or paused says `Intet i gang` and closes the session.
+- START resumes the paused elements also when some elements are running beside them.
+- The stop on a paused tile row ends that element with a `Mark` / `Hold` row; the tile says
+  `Stoppet manuelt`.
+- Changing the Arbejdsform ends the station's paused elements with `Mark` / `Hold` on Gem (as §4).
+- An element scanned during a pause is refused (§9, question 1: the plan's default).
+- Demo in a dev build: Alt and a station number scans that station's next card, START, PAUSE, HOLD
+  in turn.
+- Releases: `station-release.yml` publishes every station push to main to the floor PCs. It was
+  disabled on 2026-11-30 while #13 and #14 were built, after the release of 5d8169f (Session
+  included). Turning it back on is Morten's call.
+
+Portal:
+
+- Step 10 had already landed with the shift end (`plan-shift-end.md`): `raw.scans.event` and `Mark`.
+- A paused element has one extra row in `core.station_intervals`, status `paused`, id
+  `<pause scan id>:pause`, start the pause, no end, no visit. New fields: `start_event`,
+  status `paused`, `paused_seconds` (station day), `paused_station_nos` (order), `paused_count`
+  (`rpt.station_day`).
+- `count_through` and time per piece count by visit. A pass stopped at shift end and continued the
+  next day is now one piece, on the day it ends. `rpt.station_type_distribution` still counts single
+  passes.
+- Pause time runs from the Pause Out to the Resume In, or to now. A pause ended by HOLD or by a scan
+  at another station adds nothing to `paused_seconds`. Pausetid is shown only on a day.
+- `DERIVE_VERSION` in `lib/readmodel/index.ts` forces a full rebuild on the next sync run after a
+  change of the derive rules (read-model.md §9).

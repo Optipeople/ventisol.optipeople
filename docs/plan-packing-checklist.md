@@ -16,7 +16,11 @@ printer (#3 §8).
 An element still in progress at the packing station's shift end follows `plan-shift-end.md`, as at
 every station. A check-out is a moment, not a span, so it is rarely affected.
 
-Written 2026-11-25.
+Written 2026-11-25. Built 2026-11-30: the checklist without pallets (§10 steps 1 to 10, 13 and 14,
+and the docs of step 15). Not built: pallets at packing (step 11, waits on #3 and a printer) and
+`VS-UNDO` (step 12, defined on pallets). Until then every pallet card and pallet label at Pakning is
+refused with `Palle-scanning ved pakning er ikke klar endnu`. What was built differently is in §12,
+As built.
 
 ## 1. What Ventisol asked for
 
@@ -210,6 +214,21 @@ When the list is missing or wrong:
   block packed (`in_document = false`).
 - **A newer print** of the PDF: the locator takes the newest, and the list is rebuilt when it changes
   (`OrderDocumentLoad.FileKey`). Ticks are kept by barcode; pieces that drop off the list become extras.
+
+**BS positions** (built 2026-11-30, 44679b5). An order with arched or bevelled elements (bue/skrå) has
+those positions in a BS list of its own (`58931_20261127BS.pdf`). The packing list is built as the
+portal counts an order's positions (`mergeBsPositions` in `apps/web/lib/orderdoc/order-lists.ts`):
+
+- The newest list and the newest BS list. The list's positions first, then each BS position the list
+  doesn't have. Same position = same number and printed sub-number, so 5 is not 5.1.
+- A position on both keeps the list's count. A BS-only position expects pieces 1 to its Antal.
+- The header (customer, delivery week) comes from the list, else the BS list. A BS list alone stands
+  for the order. Drawings never give positions. No BS file: the list alone, as before.
+- A newer print of either rebuilds the list and keeps the ticks (the `FileKey` joins both files'
+  keys). A BS list that can't be read just now leaves a list already on the screen as it is. The
+  active order's list is read again every 2 minutes.
+- Code: `OrderDocuments.LoadListsAsync` gives an `OrderListsLoad` (the list and the BS list, from the
+  share, OptiCloud or the copies on the PC); `PackingList.FromDocuments` / `FromLoad` build the list.
 
 ## 4. State and rules
 
@@ -484,59 +503,62 @@ For the backend owner:
 
 ## 10. Build steps
 
+Status 2026-11-30: steps 1 to 10, 13 and 14 built; step 15 done with the docs pass of the same day
+(the README's pallet part waits for step 11). Steps 11 and 12 are open.
+
 Each step is one commit, with its tests, in this order. Feature #1 steps 2 to 4 (classification,
 Arbejdsform setting, rows with the `Event` column and `Mark`) land before step 1. Step 3 also needs
 feature #1 step 10 (raw scans). Step 11 needs #3 steps 1 to 8 (pallet ids, events, `PalletBook`,
 outbox and sync, sheet, settings, Windows printer); those can be built before or alongside steps 1 to
 10. Until step 11, pallet cards and labels at Pakning are refused (§2.4).
 
-1. **ScanEvent: `CheckedOut` and `Undo`.** The two values in `ScanEventKind`, their mapping (`Out` +
+1. **ScanEvent: `CheckedOut` and `Undo`.** *Built 2026-11-30.* The two values in `ScanEventKind`, their mapping (`Out` +
    `CheckedOut`, `Mark` + `Undo`) through `ScanEvent.From`, `ToValues`, `TryFromValues`. Tests in
    `ScanEventTests` (round trip of both, an `Undo` row is `Direction = Mark`, a check-out row is `Out`
    with `DurationSec`). Add the two values to `opticloud-scans.md`, The table.
-2. **Shared vectors and station replay.** The new cases in `scan-rules-vectors.json` (feature #1 adds
+2. **Shared vectors and station replay.** *Built 2026-11-30.* The new cases in `scan-rules-vectors.json` (feature #1 adds
    `event`); `ScanReplay` handles a `Mark` / `Undo` row; `WorkRecord.IsCheckout`; `DayReport` leaves
    check-outs out of average time. Tests: `ScanRulesVectorsTests`, `ScanReplayTests`, `DayReportTests`.
-3. **Web pairing on the same vectors.** On feature #1's `raw.scans.event` and `Mark`:
+3. **Web pairing on the same vectors.** *Built 2026-11-30.* On feature #1's `raw.scans.event` and `Mark`:
    `lib/derive/pairing.ts` (`is_checkout`, a `Mark` / `Undo` row drops its check-out). Tests:
    `scan-rules-vectors.test.ts`, `pairing.test.ts`, `scans.test.ts`. From here old and new readers agree.
-4. **PackingList and PackingChecklist.** Pure, in `Packing/`. Tests (`PackingListTests`,
+4. **PackingList and PackingChecklist.** *Built 2026-11-30.* Pure, in `Packing/`. Tests (`PackingListTests`,
    `PackingChecklistTests`) against the real samples where present (skip without `orderdocs/`) and
    hand-made documents: expected count, sub-positions, `Quantity` null, extras, already checked,
    uncheck, rework `In` after a check-out, a newer list keeping ticks.
-5. **Arbejdsform `Pakning` in setup.** On top of feature #1's setting: `Pakning` in the Opsætning
+5. **Arbejdsform `Pakning` in setup.** *Built 2026-11-30.* On top of feature #1's setting: `Pakning` in the Opsætning
    drop-down, `SetupRules` (only kind `Packing`), `PackingSound` in settings and JSON. Tests:
    `StationSettingsTests`.
-6. **PackingStation (checklist) and PackingStore.** Several orders, switching, 14-day strip, the
+6. **PackingStation (checklist) and PackingStore.** *Built 2026-11-30.* Several orders, switching, 14-day strip, the
    outcome's rows and messages; `packing.json` load/save, broken file. Tests: `PackingStationTests`,
    `PackingStoreTests`.
-7. **ScanTable.ReadOrderAsync.** Keyword read, exact `OrderNo` filter, fallback. FakeOptiCloud: check
+7. **ScanTable.ReadOrderAsync.** *Built 2026-11-30.* Keyword read, exact `OrderNo` filter, fallback. FakeOptiCloud: check
    its keyword search matches an `OrderNo`. Tests: `ScanTableTests`.
-8. **Scan routing in MainViewModel.** Pakning stations go to `PackingStation`; stopping an element in
+8. **Scan routing in MainViewModel.** *Built 2026-11-30.* Pakning stations go to `PackingStation`; stopping an element in
    progress at another station; rows through `Recorded`; pallet cards refused for now. Manual check
    with `DemoScanner` and FakeOptiCloud: rows in `/fake/state` with `Event`.
-9. **The widget.** `PackingViewModel`, `PackingWidget`, `PackingWidgetView.xaml`, catalog entry, the
+9. **The widget.** *Built 2026-11-30.* `PackingViewModel`, `PackingWidget`, `PackingWidgetView.xaml`, catalog entry, the
    short form on the station tile, list loading through `OrderDocuments`. The pallet panel is drawn
    empty until step 11. A `--snapshot` style picture for review, like `--snapshot-document`.
-10. **Restore, viewer and sound.** `PackingStore` on start, OptiCloud order history, the viewer's
+10. **Restore, viewer and sound.** *Built 2026-11-30.* `PackingStore` on start, OptiCloud order history, the viewer's
     active order, `Sounds.cs` and `Lyd ved pakning`. Tests for the viewer's choice of active order.
-11. **Pallets at packing.** On #3 steps 1 to 9. `PackingStation` opens a pallet on the first piece,
+11. **Pallets at packing.** *Open: waits on #3 and a printer.* On #3 steps 1 to 9. `PackingStation` opens a pallet on the first piece,
     writes an `Add` with each check-out, moves a checked-out piece (`FromPallet`, check-out time kept),
     `VS-PRINT`, `VS-REPRINT`, `VS-CLEAR` (with the un-checks), a pallet label reopens (§8), the 60
     limit, the printer error. `PalletRecorded` and `PrintRequested` wired; the pallet panel and the
     tile's pallet text; the open pallet restored from the pallet journal; the viewer's open pallet;
     demo keys. Tests: every pallet row of the §4 table in `PackingStationTests`, view model texts for
     §2.4.
-12. **Undo (`VS-UNDO`).** On feature #1's `CommandCode` `Undo`: the piece added last off the open
+12. **Undo (`VS-UNDO`).** *Open: defined on pallets, built with or after step 11.* On feature #1's `CommandCode` `Undo`: the piece added last off the open
     pallet and un-checked (`Remove` and a `Mark` / `Undo` row), again for the one before, after a
     reopen too, after a move. Tests in `PackingStationTests`; the session commands refused with
     `Kortet bruges ikke her`.
-13. **Read model.** `is_checkout` out of piece-time figures, `checked_out_at`, `elements_checked_out`,
+13. **Read model.** *Built 2026-11-30.* `is_checkout` out of piece-time figures, `checked_out_at`, `elements_checked_out`,
     `packed_source = 'checklist'`, the Pakning span in the route, `incomplete_packed_orders`. Tests:
     `order.test.ts`, `station.test.ts`, `lists.test.ts`, `core-migration.test.ts`. Update
     `read-model.md` and `reports.md` in the same commit.
-14. **Portal order page.** The Pakkeliste panel, the "Tjekket ud" column, the tile text.
-15. **Docs.** `apps/station/README.md` (Arbejdsform Pakning, the widget, pallets, the cards, sound),
+14. **Portal order page.** *Built 2026-11-30.* The Pakkeliste panel, the "Tjekket ud" column, the tile text.
+15. **Docs.** *Done 2026-11-30, but for pallets.* `apps/station/README.md` (Arbejdsform Pakning, the widget, pallets, the cards, sound),
     `opticloud-scans.md` Rules (the last line about packed changes: with a checklist the order's end is
     known).
 
@@ -571,3 +593,42 @@ Unit tests are listed per step. On top of them:
 - **On site, before switching for good.** One shift with the packing station in `Pakning` and an office
   person comparing the screen and the printed sheets with the pallets. Check the sound can be heard,
   and the screen read, from where the operator scans.
+
+## 12. As built (2026-11-30)
+
+Where steps 1 to 10, 13 and 14 differ from the plan, or settle what it left open:
+
+Station app:
+
+- Pakning is a third engine, `PackingWorkflow` (beside `EnkelWorkflow` and `SessionWorkflow`, all
+  `IStationWorkflow`), holding a `PackingStation`. `StationWorkflow.For` gives it only to a station
+  with Arbejdsform Pakning and kind Packing.
+- An assembly station can be set to Pakning in the drop-down, but Gem is refused: `Pakning er kun
+  for en pakkestation`. (Should a settings file say so anyway, the station works as Enkel.)
+- The check-out row: `Out`, `Event = CheckedOut`, `StationKind = Packing`, `DurationSec` 0 (written as
+  0), or the seconds since the piece's open `In` at that packing station. Its `ScanId` is the tick's.
+  A piece in progress (or on pause) at another station first gets a plain `Out` there, at the same
+  time, then the check-out. A piece already checked out writes nothing and says `… er allerede
+  tjekket ud`.
+- `PackingStation.Apply` takes the station number. A viewer shows the checklist only if its own
+  Opsætning has that station on Pakning.
+- The sounds ("Lyd ved pakning") are made in code (`Sounds.cs`), no WAV files.
+- The Pakkeliste widget is added per Pakning station in "Tilpas layout" (a "Pakkeliste" group in the
+  picker).
+- Pallet cards (`VS-UNDO`, `VS-PRINT`, `VS-REPRINT`, `VS-CLEAR`) and `VS-PL-` labels are refused with
+  `Palle-scanning ved pakning er ikke klar endnu`. The pallet panel is not drawn.
+- BS-only positions are on the list (§3, BS positions).
+
+Portal:
+
+- `lib/report.ts` (the old pairing) stays without check-outs; it skips the `checkout` vectors.
+- Rows at the same time sort In, Out, Mark.
+- Check-outs are left out also of `rpt.station_performance`, `rpt.station_type_distribution` and
+  `rpt.calc_vs_measured` (and Normaltid and the forecast's typical times).
+- `elements_checked_out` counts only expected pieces, at most Antal per position.
+- "Packed" keeps its old rule; with check-outs `packed_source = 'checklist'` and `packed_at` is the last
+  check-out (`read-model.md` §4).
+- The Pakkeliste panel shows only on orders that had a check-out.
+- Releases: the station release workflow was disabled on 2026-11-30 during this build. The last
+  release that reached the floor was built from 5d8169f (step 4); the Pakning steps after it are not
+  on the floor PCs yet.

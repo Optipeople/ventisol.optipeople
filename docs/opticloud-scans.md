@@ -34,11 +34,11 @@ missing column, on first connect (`MasterData/GetTables`, `CreateTable`, `GetCol
 | `StationNo` | Int (2) | scanner/station number 1 to 7 |
 | `StationKind` | String (0) | `Assembly` or `Packing` |
 | `MachineId` | String (0) | the station's OptiCloud machine id, empty if not set up |
-| `Direction` | String (0) | `In` or `Out`; planned: `Mark` (see Events) |
+| `Direction` | String (0) | `In`, `Out` or `Mark` (see Events) |
 | `ScanTime` | DateTime (3) | when it was scanned, UTC, ISO 8601 |
 | `DurationSec` | Int (2) | on `Out`: seconds since the matching `In`; empty on `In` |
 | `Device` | String (0) | the PC that sent it (Windows machine name) |
-| `Event` | String (0), friendly name "Hændelse" | planned: why the row was written (see Events); empty means `Scan` |
+| `Event` | String (0), friendly name "Hændelse" | why the row was written (see Events); empty means `Scan` |
 
 Rejected scans (an unknown barcode, or a new element at a station already at its "Max i gang")
 are only shown on the screen and not stored.
@@ -56,8 +56,11 @@ camelCase them).
 
 ## Events
 
-**Planned, not built yet.** From [`plan-scan-commands.md`](plan-scan-commands.md) §6 and
-[`plan-shift-end.md`](plan-shift-end.md) §5. Today every row is a plain `In` or `Out` with no `Event`.
+From [`plan-scan-commands.md`](plan-scan-commands.md) §6, [`plan-shift-end.md`](plan-shift-end.md) §5
+and [`plan-packing-checklist.md`](plan-packing-checklist.md) §5. Built: `ShiftEnd` on 2026-11-25,
+`Pause`, `Resume`, `Hold` and `CheckedOut` on 2026-11-30. `Undo` is understood by every reader but
+not written yet: `VS-UNDO` waits for pallets at packing. An Enkel station's rows are still a plain
+`In` or `Out` with no `Event`.
 
 The `Event` column says why a row was written. It is added on connect like any missing column.
 
@@ -67,8 +70,8 @@ The `Event` column says why a row was written. It is added on connect like any m
 | `Pause` | Session | an Out by the PAUSE card |
 | `Resume` | Session | an In by START after PAUSE |
 | `Hold` | Session | an Out by HOLD, or a `Mark` ending a paused element |
-| `CheckedOut` | Pakning | a check-out at a Pakning station: the piece is on the pallet and out of production; an `Out` with `DurationSec` 0, or the seconds since its open `In` there |
-| `Undo` | Pakning | cancels the latest `CheckedOut` of the same barcode at the same station; a `Mark`, no `DurationSec` |
+| `CheckedOut` | Pakning | a check-out at a Pakning station: the piece is out of production (and, once pallets are built, on the pallet); an `Out` with `StationKind` `Packing` and `DurationSec` 0, or the seconds since its open `In` there |
+| `Undo` | Pakning | cancels the latest `CheckedOut` of the same barcode at the same station; a `Mark`, no `DurationSec`. Not written yet (`VS-UNDO` waits for pallets) |
 | `ShiftEnd` | every Arbejdsform | an element still running at shift end, stopped back-dated (see Rules, Shift end) |
 
 `Direction` gains `Mark`: a row that carries no time and never pairs.
@@ -91,6 +94,9 @@ The `Event` column says why a row was written. It is added on connect like any m
 - An old row (no `Event`) and an unknown value read as `Scan`.
 - An old station app or viewer reads Pause and Resume as an ordinary Out and In, so its times are
   right, and skips a `Mark` (unknown direction). The portal before its update drops a `Mark`.
+- A piece checked out while it is in progress (or on pause) at another station first gets an
+  ordinary Out there, at the same time, then the `CheckedOut` row. A piece already checked out
+  writes nothing.
 - A `ShiftEnd` Out has `ScanTime` = the stop time, not when it was written, and a derived `ScanId`
   (UUID v5 of its In's `ScanId` and `ShiftEnd`), so two writes of the same stop are one row.
 
@@ -236,21 +242,31 @@ its `_doc`). Change a rule there and here first.
   left in over night neither stretches the day back to midnight nor gets the night as work:
   In 15:00 yesterday and Out 07:10 at one station, another working 07:00 to 14:00, seen at 15:00,
   gives that other station 7 of 8 hours.
-- No order is called packed or done: the scans can't tell that without the order's element count.
-  An order not in progress shows the station it was last scanned out at.
+- The station app calls no order packed or done. An order not in progress shows the station it was
+  last scanned out at. At a Pakning station the checklist knows the order's pieces (from its
+  production list), so there the order is complete at its last check-out. The portal's read model
+  calls an order packed by its own rule (`read-model.md`); with check-outs its packed time is the
+  last one (`packed_source = 'checklist'`).
+- A check-out (`Out` with `CheckedOut`) pairs like any Out: a record of no length, or the pass since
+  its open In there. It is never a late Out. An `Undo` `Mark` cancels the latest check-out of its
+  barcode at its station at or before it. Check-outs are left out of every time-per-piece figure.
 
-### Session (planned, not built yet)
+### Session
 
 From [`plan-scan-commands.md`](plan-scan-commands.md) §5 and §6, for a station with Arbejdsform
-`Session`. The vectors tagged `"needs": "events"` hold these rules; both suites skip them until
-the rule is built.
+`Session`. Built 2026-11-30 (station and portal). The vectors tagged `"needs": "events"` hold these
+rules; the station and the read model's pairing run them, `lib/report.ts` skips them.
 
 - A station is Idle, Running or Paused. START or an element scanned at Idle starts a session;
   each element starts at its own scan, not at START.
 - PAUSE: every element in progress gets an Out with `Pause`; they are the paused set. START: every
   paused element gets an In with `Resume`, stamped 1 ms apart in the order they were first scanned
-  in, so the one scanned in last stays last. HOLD: every element in progress gets an Out with
-  `Hold`, and every paused one a `Mark` with `Hold`.
+  in, so the one scanned in last stays last. START resumes the paused set also when some elements
+  are running beside it. HOLD: every element in progress gets an Out with `Hold`, and every paused
+  one a `Mark` with `Hold`. HOLD with nothing in progress or paused says `Intet i gang`, writes
+  nothing and closes an open session.
+- The stop on a paused tile row, and a change of Arbejdsform saved in Opsætning, end paused elements
+  with a `Mark` with `Hold`.
 - An element scanned while Paused is refused, not stored. A card a station's Arbejdsform does not
   use is refused, not stored. START or PAUSE a second time does nothing.
 - A chain: the passes of one element at one station, joined where an Out with `Pause` is followed
@@ -261,15 +277,15 @@ the rule is built.
   `Mark`, and not scanned anywhere since, the Out inside the window. A paused chain is neither in
   progress nor done. It is paused since that Out, with the time of its passes so far.
 - A paused element scanned in at another station is an ordinary In there; its chain here ends at
-  its Pause Out. The rest of the paused set stays paused.
+  its Pause Out, as a done record with end event `Pause`. The rest of the paused set stays paused.
 - A `Mark` closes a pause and ends its chain at the Pause Out. It carries no time.
 - In progress after a Resume: since the Resume In, with the chain's earlier passes as time before.
 - Visits: a pass that starts with `Resume` always continues the visit before it, however long the
   pause.
 
-### Shift end (planned, not built yet)
+### Shift end
 
-From [`plan-shift-end.md`](plan-shift-end.md) §4 and §5, for every Arbejdsform.
+From [`plan-shift-end.md`](plan-shift-end.md) §4 and §5, for every Arbejdsform. Built 2026-11-25.
 
 - Shifts come from the station's machine in OptiCloud (`ExternalGetMachineShiftByMachineId`), else
   the standard shift in Opsætning. Shifts that touch or are less than 2 hours apart are one span;

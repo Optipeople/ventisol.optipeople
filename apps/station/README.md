@@ -27,7 +27,8 @@ Start menu (press the Windows key) are left in front for 20 seconds: that is the
 
 Scans come from the cradles (and, for a demo, from `DemoScanner`: tap a tile, or press 1 to 7;
 Shift+number scans a different element, Ctrl+number unplugs that scanner; at a station with "Max i gang"
-above 1 a tap starts another element until it is full, then scans the oldest out). With OptiCloud set up,
+above 1 a tap starts another element until it is full, then scans the oldest out; Alt+number scans that
+station's next command card, START, PAUSE, HOLD in turn, or VS-PRINT at a Pakning station). With OptiCloud set up,
 every scan goes to the `VentisolScans` table and the station's machine gets the element in progress as its order
 (see `docs/opticloud-scans.md`).
 
@@ -64,6 +65,10 @@ Next, working down: COM port scanner reader (`IScanSource`), setup screen, then 
   (`localhost`, `127.0.0.1`), for FakeOptiCloud. A PC with an older `http://` address saved does
   not connect: the menu says `Fejl: API-adressen skal begynde med https://`, and its scans wait
   on the PC until the address is put right.
+- "Arbejdsform" per station: `Enkel`, `Session` or `Pakning` (see Arbejdsform below). Settings saved
+  before it read as `Enkel`.
+- "Lyd ved pakning" (Til by default): a Pakning station plays a short sound for each answer, on a
+  scan PC only (see Pakning below).
 - "VAGTSLUT" (`docs/plan-shift-end.md`): "Stop ved vagtslut" (Til by default), "Vent efter vagtslut"
   (15 to 90 minutes, default 60) and "Standardvagt", one start and end time for Monday to Friday
   (end before start is a night shift; empty is none). Each station row says where its shifts come
@@ -87,6 +92,73 @@ the screen has been rebuilt from OptiCloud (from the journal alone after 5 minut
 never when OptiCloud already holds a scan of the element after its In. A viewer shows no countdown, only
 the stop and the line once the rows come. Demo in a dev build: Alt+V ends every station's shift now,
 with 1 minute to wait.
+
+## Arbejdsform
+
+How a station answers a scan, set per station in Opsætning. Every station is `Enkel` until set.
+Code: `StationWorkflow.For` picks an `IStationWorkflow` per station (`EnkelWorkflow`,
+`SessionWorkflow`, `PackingWorkflow`); the tile texts are in Core (`OutcomeTexts`, `PackingTexts`).
+
+Command cards are Code 128 barcodes beginning `VS-` (`ScanCodes.Classify`; element labels are digits
+only). The portal prints them under Indstillinger, Kommandokort. A card the station's Arbejdsform does
+not use is refused and nothing is stored: `Kortet bruges ikke her` / `Station 10 kører Enkel`. A `VS-`
+card the app does not know: `Ukendt kort`.
+
+### Enkel (scan ind / scan ud)
+
+As always: scan an element to start it, scan it again to stop it ("Max i gang" above).
+
+### Session (Start / Pause / Hold)
+
+`docs/plan-scan-commands.md`. Built 2026-11-30.
+
+- **START** (`VS-START`): `Startet` / `Scan elementerne, og Hold når du er færdig`. Nothing is
+  stored. Then each element scanned starts at its own scan (`Startet – 3 i gang`), one row each on
+  the tile. An element scanned with no START starts the session too. Scanning one again scans it out.
+- **PAUSE** (`VS-PAUSE`): every element in progress gets an Out with `Event = Pause`. The tile turns
+  grey with `PAUSE` and the time on pause (`Pause 0:12:40`); the rows stay with frozen timers. An
+  element scanned during the pause is refused: `Pause – scan Start først`.
+- **START** after a pause: every paused element is scanned in again (`Event = Resume`, 1 ms apart in
+  the order they were first scanned in): `Fortsætter` / `3 i gang igen`. It does so also when some
+  elements are running beside the paused ones.
+- **HOLD** (`VS-HOLD`): every element in progress gets an Out with `Event = Hold`, every paused one a
+  `Mark` with `Hold`: `Hold – 3 afsluttet`. With nothing in progress or paused: `Intet i gang`, and an
+  open session is closed.
+- A second START or PAUSE does nothing (`Allerede i gang`, `Allerede på pause`).
+- The stop button on a paused row ends that element with a `Mark` / `Hold` (`Stoppet manuelt`).
+  Changing the Arbejdsform with elements on pause: Opsætning warns, and Gem ends them the same way.
+- A pause and its resume are one work record: its time is the sum of the passes, never the pause.
+  The station's utilisation leaves pauses out. A restart rebuilds the paused elements from the journal
+  and OptiCloud. At shift end paused elements are ended like the rest (`plan-shift-end.md`).
+- "Max i gang" is the most elements in one session; Session with 1 is allowed (Opsætning shows a hint).
+
+### Pakning (tjekliste)
+
+`docs/plan-packing-checklist.md`. Built 2026-11-30, without pallets. Only for a station of kind
+Packing: an assembly station set to Pakning can't be saved (`Pakning er kun for en pakkestation`).
+
+- Each element scanned is checked out of production: one `Out` with `Event = CheckedOut` and
+  `DurationSec` 0 (or the seconds since its open In at packing). A piece in progress at another
+  station gets an ordinary Out there first. A piece already checked out writes nothing (`… er
+  allerede tjekket ud`).
+- The first scan of an order opens its checklist. The pieces come from the order's production list
+  PDF and its BS list (bue/skrå positions the list lacks; read again every 2 minutes for the active
+  order), else from the scans (`Uden produktionsliste`, `listen kendes ikke`). A piece not on the list
+  is checked out anyway as an amber extra. Several orders can be open; a scan of another order
+  switches (`Skiftet til ordre …`). Complete: `Ordre 58830 er færdig` / `Klar til transport`.
+- The checklists are kept in `packing.json` in the data folder and follow OptiCloud (the active
+  order's rows are read once a minute), so a restart or a check-out from another PC is seen.
+- **Pakkeliste** widget: add it per Pakning station in "Tilpas layout" (the "Pakkeliste" group). It
+  shows the active order's positions with a chip per piece, the counter (`12 af 18`) and the other
+  open orders. The station tile shows the short form (`Ordre 58830 · 12 af 18`). A viewer shows the
+  checklist only when its own Opsætning has that station on Pakning.
+- "Lyd ved pakning": a short sound when a piece is accepted, another when the order is complete, a
+  warning for anything amber or refused. Made in code (`Sounds.cs`), no sound files.
+- A picture without a scanner or OptiCloud: `VentisolStation.exe --snapshot-packing - 58830 out.png
+  [--small]`, with `VENTISOL_STATION_DATA` set to a temp folder.
+- **Not built yet:** pallets at packing (`VS-PRINT`, `VS-REPRINT`, `VS-CLEAR`, `VS-PL-` labels; plan
+  step 11, waits on the pallet labels plan and a printer) and `VS-UNDO` (step 12). They are refused
+  with `Palle-scanning ved pakning er ikke klar endnu`.
 
 ## Which barcodes count as an element
 
@@ -136,7 +208,12 @@ before this hold a serial number and show as "ikke tilsluttet" until the station
 
 Every push to main that touches what goes into the app (`apps/station/src`, `Directory.Build.props`,
 `Ventisol.Station.slnx` or the workflow itself) makes `station-release.yml` build, test and publish
-version `1.0.<run number>`. A change to the tests, the tools or this README alone ships nothing.
+version `1.0.<run number>`, and the floor PCs install it on their own (below). So a station commit
+pushed to main ships to the floor. A change to the tests, the tools or this README alone ships nothing.
+
+**Paused:** the workflow was disabled on 2026-11-30 (`gh workflow disable station-release.yml`) while
+Session and Pakning were built. The last release that reached the floor was built from 5d8169f.
+Don't turn it back on without Morten's OK; `gh workflow list --all` shows its state.
 It can also be started by hand from the Actions tab, from main only. What it does:
 self-contained win-x64 and win-x86, packaged with [Velopack](https://velopack.io) in two channels (`win` for
 64-bit, `win-x86` for 32-bit Windows), uploaded together as one GitHub Release to

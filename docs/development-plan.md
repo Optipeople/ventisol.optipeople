@@ -20,10 +20,10 @@ Updated 2026-11-30.
 | 8 | 3E connector | Inside the station app | Partly built: the station shows an order's PDF and its BS drawings |
 | 9 | Chat interface | In the portal (see `web-portal-plan.md`) | Built |
 | 10 | SchirmerFix | Done, signed off by Bente | Done; source not yet moved into the monorepo |
-| 11 | CI/CD and auto-update | GitHub Actions | Built; needs the update repo and secrets |
+| 11 | CI/CD and auto-update | GitHub Actions | Built and publishing: every station push to main ships to the floor PCs. Release workflow paused (disabled) 2026-11-30 while #13 and #14 were built; last release from 5d8169f |
 | 12 | Technical docs | OptiCore | Ongoing |
-| 13 | Command cards Start, Pause, Hold | Station app + portal, [`plan-scan-commands.md`](plan-scan-commands.md) | Steps 1 to 4 built (classification, Arbejdsform, `Event` column); Session engine, screen and portal steps left |
-| 14 | Packing checklist | Station app + portal, [`plan-packing-checklist.md`](plan-packing-checklist.md) | Planned, not started |
+| 13 | Command cards Start, Pause, Hold | Station app + portal, [`plan-scan-commands.md`](plan-scan-commands.md) | Built (steps 1 to 13), station and portal, 2026-11-30; step 14, the rollout with Ventisol, left |
+| 14 | Packing checklist | Station app + portal, [`plan-packing-checklist.md`](plan-packing-checklist.md) | Checklist built (station and portal, BS positions included), 2026-11-30; pallets at packing (step 11) and `VS-UNDO` (step 12) left, they wait on #15 |
 | 15 | Pallet labels | Station app + portal, [`plan-pallet-labels.md`](plan-pallet-labels.md) | Planned, not started; waits on a printer |
 | 16 | Stop at shift end | Station app + portal, [`plan-shift-end.md`](plan-shift-end.md) | Built (station and portal), 2026-11-25 |
 
@@ -99,7 +99,7 @@ Short technical descriptions in OptiCore, written as we build.
 
 ### 13 to 16. Feedback from the floor, 2026-11-25
 
-Four features from a visit at Ventisol. Each has a plan of its own. As of 2026-11-30: #16 is built, #13 steps 1 to 4 are built, #14 and #15 are not started.
+Four features from a visit at Ventisol. Each has a plan of its own. As of 2026-11-30: #16 is built. #13 is built (steps 1 to 13); its rollout with Ventisol is left. #14 is built without pallets (steps 11 and 12 wait on #15). #15 is not started. Station releases are paused since 2026-11-30, so the last part of #14 is not on the floor yet.
 
 | # | Feature | What Ventisol asked for | Plan |
 |---|---|---|---|
