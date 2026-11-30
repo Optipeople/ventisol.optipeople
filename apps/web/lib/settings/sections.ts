@@ -60,6 +60,13 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     intro: "Hvornår noget tæller som forsinket, langsomt eller stillestående.",
   },
   {
+    id: "kommandokort",
+    label: "Kommandokort",
+    href: "/indstillinger/kommandokort",
+    needs: "settings.view",
+    intro: "Kortene Start, Pause og Hold til stationer med arbejdsformen Session, klar til udskrift.",
+  },
+  {
     id: "synkronisering",
     label: "Synkronisering",
     href: "/indstillinger/synkronisering",

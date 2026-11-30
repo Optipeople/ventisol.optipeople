@@ -7,6 +7,7 @@ const SECTIONS = [
   ["Tider", "/indstillinger/tider"],
   ["Kalender", "/indstillinger/kalender"],
   ["Grænseværdier", "/indstillinger/graensevaerdier"],
+  ["Kommandokort", "/indstillinger/kommandokort"],
   ["Synkronisering", "/indstillinger/synkronisering"],
   ["Hændelseslog", "/indstillinger/log"],
 ] as const;

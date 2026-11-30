@@ -132,10 +132,10 @@ describe("minutes format", () => {
 describe("sections", () => {
   it("shows each role the sections it may open", () => {
     expect(settingsSectionsFor("admin").map((s) => s.id)).toEqual([
-      "brugere", "stationer", "elementtyper", "tider", "kalender", "graensevaerdier", "synkronisering", "log",
+      "brugere", "stationer", "elementtyper", "tider", "kalender", "graensevaerdier", "kommandokort", "synkronisering", "log",
     ]);
     expect(settingsSectionsFor("planner").map((s) => s.id)).toEqual([
-      "stationer", "elementtyper", "tider", "kalender", "graensevaerdier",
+      "stationer", "elementtyper", "tider", "kalender", "graensevaerdier", "kommandokort",
     ]);
     expect(settingsSectionsFor("ledelse")).toEqual([]);
     expect(settingsSectionsFor("viewer")).toEqual([]);
