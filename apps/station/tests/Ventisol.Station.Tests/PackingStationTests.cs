@@ -165,6 +165,31 @@ public class PackingStationTests
         Assert.Equal(T0.AddMinutes(-5), Assert.Single(o.Done).Start);
     }
 
+    // Checked out on day 1, back at Station 30, packed again two days on: the window rows hold neither
+    // the check-out nor the rework In, before or after a restart. The scan checks it out again (a row).
+    [Fact]
+    public void A_piece_back_from_rework_older_than_the_rows_is_checked_out_again_also_after_a_restart()
+    {
+        var p = WithList();
+        var b = Code("058830010101");
+        p.Scan(Pack, b, T0);
+        Assert.True(p.Find(58830)!.Return(b, "Station 30", T0.AddHours(1)));
+
+        p.Apply([], 7);
+        var back = new PackingStation();
+        PackingStore.Load(PackingStore.Serialize([(7, p)]), new Dictionary<int, PackingStation> { [7] = back });
+        back.Apply([], 7);
+
+        foreach (var station in new[] { p, back })
+        {
+            Assert.False(station.Find(58830)!.IsChecked(b));
+            var again = station.Scan(Pack, b, T0.AddHours(40));
+            Assert.Equal(OutcomeKind.CheckedOut, again.Kind);
+            Assert.True(again.Packing!.Again);
+            Assert.Equal(ScanEventKind.CheckedOut, Assert.Single(again.Records).Event);
+        }
+    }
+
     [Fact]
     public void Apply_rebuilds_the_orders_from_the_rows_and_keeps_the_active_one()
     {

@@ -135,6 +135,27 @@ public class PackingChecklistTests
         Assert.Equal(sent.ScanId, c.Tick(sent.Barcode)!.ScanId);
     }
 
+    // Checked out on day 1, back at Station 30 an hour later; two days on the 36-hour window holds
+    // neither its CheckedOut nor its rework In. It stays back in production.
+    [Fact]
+    public void Apply_keeps_a_piece_back_in_production_when_the_rows_no_longer_hold_its_rework()
+    {
+        var c = new PackingChecklist(58830, PackingDocs.List58830());
+        var b = Code("058830020102");
+        var checkOut = CheckOut(b.Raw, T0);
+        c.Apply([checkOut, In(b.Raw, 3, T0.AddHours(1))]);
+        Assert.False(c.IsChecked(b));
+
+        c.Apply([]);
+        c.Apply([CheckOut("058830010101", T0.AddHours(40))]);
+
+        Assert.False(c.IsChecked(b));
+        Assert.Equal("Station 30", c.Tick(b)!.ReturnedTo);
+        Assert.True(c.HasReturned);
+        var again = c.Check(b, T0.AddHours(41), Guid.NewGuid());
+        Assert.Equal((PackingResultKind.Checked, true), (again.Kind, again.Again));
+    }
+
     [Fact]
     public void A_newer_list_keeps_the_ticks_and_a_piece_that_dropped_off_becomes_an_extra()
     {

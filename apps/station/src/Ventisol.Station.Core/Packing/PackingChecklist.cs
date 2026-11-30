@@ -119,15 +119,17 @@ public sealed class PackingChecklist(int order, PackingList? list = null)
     // The ticks as the rows say, for a restart or the order history read from OptiCloud. Oldest
     // first: a CheckedOut Out at a packing station checks the piece out (the first one stands while it
     // does); a Mark with Undo there unchecks it; an In at an assembly station after a check-out sends it
-    // back. A tick this checklist holds whose ScanId is not among the rows (recorded here, not read back
-    // yet) is kept, in its place in time. The caller passes all it knows: OptiCloud, journal and outbox.
+    // back. A tick this checklist holds whose ScanId is not among the rows (recorded here and not read
+    // back yet, or older than the rows: the window of the last 36 hours) is kept, in its place in
+    // time, as it was: one back in production stays so, as the rows can't say otherwise (the rework
+    // In is older than they are too). The caller passes all it knows: OptiCloud, journal and outbox.
     public void Apply(IEnumerable<ScanEvent> events)
     {
         var rows = events.Where(e => e.Barcode.Order == Order).DistinctBy(e => e.ScanId).ToList();
         var ids = rows.Select(e => e.ScanId).ToHashSet();
         var steps = rows.Select(e => (e.At, (int)e.Direction, Row: (ScanEvent?)e, Kept: (PackingTick?)null))
             .Concat(_ticks.Values.Where(t => t.ScanId is not { } id || !ids.Contains(id))
-                .Select(t => (t.At, (int)ScanDirection.Out, Row: (ScanEvent?)null, Kept: (PackingTick?)(t with { ReturnedTo = null }))))
+                .Select(t => (t.At, (int)ScanDirection.Out, Row: (ScanEvent?)null, Kept: (PackingTick?)t)))
             .OrderBy(s => s.At).ThenBy(s => s.Item2).ToList();
 
         _ticks.Clear();
