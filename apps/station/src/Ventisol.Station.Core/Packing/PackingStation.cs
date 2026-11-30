@@ -73,6 +73,11 @@ public sealed class PackingStation
     // The order's list arrived (from the PDF, or from the scans when there is none). The ticks stay.
     public void SetList(PackingList list) => Checklist(list.Order).SetList(list);
 
+    // Whether a scan of the piece now checks it out (Scan): not while its check-out stands (then it
+    // writes nothing). A piece back in production is checked out again. What decides, before the
+    // scan, that it is stopped at another station first (docs/plan-packing-checklist.md §4).
+    public bool WillCheck(Barcode piece) => Find(piece.Order)?.IsChecked(piece) != true;
+
     // A piece scanned at the Pakning station at now. running: the piece's In at this station, if it
     // is in progress here (scanned in before the station was set to Pakning): the check-out is its
     // Out, its time since that In. Already checked out: nothing is stored, the order becomes active.

@@ -190,6 +190,27 @@ public class PackingStationTests
         }
     }
 
+    // What decides, before the scan, whether a piece in progress at an assembly station is stopped
+    // there: only a scan that checks it out stops it. Already checked out: no row anywhere. Back from
+    // rework (its In at the assembly station): checked out again, so stopped there first.
+    [Fact]
+    public void Only_a_scan_that_checks_the_piece_out_stops_it_elsewhere()
+    {
+        var p = WithList();
+        var b = Code("058830010101");
+        Assert.True(p.WillCheck(b));
+        Assert.True(p.WillCheck(Code("058831010101")));
+
+        p.Scan(Pack, b, T0);
+        Assert.False(p.WillCheck(b));
+        Assert.Equal(OutcomeKind.NoChange, p.Scan(Pack, b, T0.AddMinutes(1)).Kind);
+
+        p.Find(58830)!.Return(b, "Station 30", T0.AddMinutes(5));
+        Assert.True(p.WillCheck(b));
+        Assert.Equal(OutcomeKind.CheckedOut, p.Scan(Pack, b, T0.AddMinutes(30)).Kind);
+        Assert.False(p.WillCheck(b));
+    }
+
     [Fact]
     public void Apply_rebuilds_the_orders_from_the_rows_and_keeps_the_active_one()
     {

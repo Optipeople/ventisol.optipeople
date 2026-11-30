@@ -111,8 +111,10 @@ public sealed partial class MainViewModel : ObservableObject
         if (code is ElementCode e && _repeats.IsRepeat(station.Number, e.Barcode, now)) return;
         if (code is CommandCode c && _repeats.IsRepeat(station.Number, ScanCodes.Prefix + c.Command.ToString().ToUpperInvariant(), now)) return;
 
-        // Pakning: stopped elsewhere first, so its Out goes before the check-out.
-        var stoppedAt = station.Packing is not null && code is ElementCode piece ? StopElsewhere(station, piece.Barcode, now) : null;
+        // Pakning: stopped elsewhere first, so its Out goes before the check-out. Only when the scan
+        // checks it out: one already checked out writes nothing, here or elsewhere.
+        var stoppedAt = station.Packing is { } packing && code is ElementCode piece && packing.WillCheck(piece.Barcode)
+            ? StopElsewhere(station, piece.Barcode, now) : null;
 
         var outcome = station.Handle(code, now);
         History.AddRange(outcome.Done);

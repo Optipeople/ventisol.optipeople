@@ -609,7 +609,12 @@ Station app:
   0), or the seconds since the piece's open `In` at that packing station. Its `ScanId` is the tick's.
   A piece in progress (or on pause) at another station first gets a plain `Out` there, at the same
   time, then the check-out. A piece already checked out writes nothing and says `… er allerede
-  tjekket ud`.
+  tjekket ud`; it is not stopped elsewhere either (decided before the scan, `PackingStation.WillCheck`).
+  A piece back in production (an `In` at an assembly station after its check-out) is checked out
+  again, so it is stopped there first.
+- A piece's rework mark is kept when the rows no longer hold its check-out or its rework `In` (the
+  36-hour window): `PackingChecklist.Apply` keeps a tick it can't see in the rows as it was, and
+  `packing.json` keeps the mark across a restart.
 - `PackingStation.Apply` takes the station number. A viewer shows the checklist only if its own
   Opsætning has that station on Pakning.
 - The sounds ("Lyd ved pakning") are made in code (`Sounds.cs`), no WAV files.
