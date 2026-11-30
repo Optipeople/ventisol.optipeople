@@ -67,8 +67,8 @@ The `Event` column says why a row was written. It is added on connect like any m
 | `Pause` | Session | an Out by the PAUSE card |
 | `Resume` | Session | an In by START after PAUSE |
 | `Hold` | Session | an Out by HOLD, or a `Mark` ending a paused element |
-| `CheckedOut` | Pakning | a check-out at a Pakning station |
-| `Undo` | Pakning | cancels the latest `CheckedOut` of the same barcode at the same station |
+| `CheckedOut` | Pakning | a check-out at a Pakning station: the piece is on the pallet and out of production; an `Out` with `DurationSec` 0, or the seconds since its open `In` there |
+| `Undo` | Pakning | cancels the latest `CheckedOut` of the same barcode at the same station; a `Mark`, no `DurationSec` |
 | `ShiftEnd` | every Arbejdsform | an element still running at shift end, stopped back-dated (see Rules, Shift end) |
 
 `Direction` gains `Mark`: a row that carries no time and never pairs.

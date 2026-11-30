@@ -288,4 +288,45 @@ public class ScanEventTests
         Assert.Equal(@event, e.Event);
         Assert.Equal(kind == ScanKind.Out ? 90 : null, e.DurationSec);
     }
+    // Pakning (docs/plan-packing-checklist.md §5): a check-out is the packing station's Out with
+    // CheckedOut, its DurationSec 0 (or the time since its In there) written, not left out.
+    [Fact]
+    public void A_check_out_is_an_Out_at_packing_with_its_duration_written_even_when_zero()
+    {
+        var packing = StationConfig.Defaults[6];
+        var r = new ScanResult(ScanKind.Out, packing, Code("058556050103"), T0, TimeSpan.Zero) { Event = ScanEventKind.CheckedOut };
+
+        var e = ScanEvent.From(r, null, "PC1")!;
+        var v = e.ToValues();
+
+        Assert.Equal(ScanDirection.Out, e.Direction);
+        Assert.Equal("Out", v["Direction"]);
+        Assert.Equal("Packing", v["StationKind"]);
+        Assert.Equal("CheckedOut", v["Event"]);
+        Assert.Equal(0, v["DurationSec"]);
+        Assert.True(ScanEvent.TryFromValues(AsRead(e), out var back));
+        Assert.Equal(e, back);
+
+        var timed = ScanEvent.From(r with { Duration = TimeSpan.FromSeconds(95) }, null, "PC1")!;
+        Assert.Equal(95, timed.ToValues()["DurationSec"]);
+    }
+
+    // An undo (VS-UNDO) is a Mark with Undo: no time, never a DurationSec.
+    [Fact]
+    public void An_undo_is_a_Mark_with_no_duration()
+    {
+        var packing = StationConfig.Defaults[6];
+        var r = new ScanResult(ScanKind.Mark, packing, Code("058556050103"), T0, TimeSpan.FromSeconds(30)) { Event = ScanEventKind.Undo };
+
+        var e = ScanEvent.From(r, null, "PC1")!;
+        var v = e.ToValues();
+
+        Assert.Equal(ScanDirection.Mark, e.Direction);
+        Assert.Null(e.DurationSec);
+        Assert.Equal("Mark", v["Direction"]);
+        Assert.Equal("Undo", v["Event"]);
+        Assert.False(v.ContainsKey("DurationSec"));
+        Assert.True(ScanEvent.TryFromValues(AsRead(e), out var back));
+        Assert.Equal(e, back);
+    }
 }
