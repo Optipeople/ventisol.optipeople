@@ -87,7 +87,9 @@ public sealed partial class MainViewModel : ObservableObject
     // Classified first (ScanCodes.Classify): an element, a command card, a pallet label or unknown.
     // Then the station's workflow answers it (StationViewModel.Handle: Enkel or Session by its
     // Arbejdsform), its rows are recorded in order, and Scanned is raised once.
-    // Pakning (#14) routes here to its own engine, before the station's workflow.
+    // At a Pakning station an element is checked out (PackingWorkflow). One still in progress or on
+    // pause at another station on this PC is stopped there first, at the same time (StopReason.CheckedOut),
+    // so the order is not left "on a station" (docs/plan-packing-checklist.md §4).
     public void Scan(int scannerNumber, string raw, DateTimeOffset now)
     {
         var station = Stations.FirstOrDefault(s => s.Number == scannerNumber);
@@ -109,10 +111,30 @@ public sealed partial class MainViewModel : ObservableObject
         if (code is ElementCode e && _repeats.IsRepeat(station.Number, e.Barcode, now)) return;
         if (code is CommandCode c && _repeats.IsRepeat(station.Number, ScanCodes.Prefix + c.Command.ToString().ToUpperInvariant(), now)) return;
 
+        // Pakning: stopped elsewhere first, so its Out goes before the check-out.
+        var stoppedAt = station.Packing is not null && code is ElementCode piece ? StopElsewhere(station, piece.Barcode, now) : null;
+
         var outcome = station.Handle(code, now);
         History.AddRange(outcome.Done);
         foreach (var r in outcome.Records) Record(station, r);
+        if (stoppedAt is not null && outcome is { Kind: OutcomeKind.CheckedOut, Element: { } checkedOut, Packing.Completed: false })
+            station.ShowFlash(Core.Packing.PackingTexts.StoppedElsewhere(checkedOut, stoppedAt), now);
+        if (outcome.Kind == OutcomeKind.CheckedOut) PackingChanged?.Invoke(this, station.Number);
         Scanned?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Raised after a change to a Pakning station's checklists (its number): a check-out there, or a
+    // piece of it scanned in at an assembly station. The window saves packing.json and loads lists.
+    public event EventHandler<int>? PackingChanged;
+
+    // The element in progress or on pause at any other station here ends there (an Out, or a Mark
+    // for one on pause), as a stop on its tile would. The name of the station it was at, or null.
+    string? StopElsewhere(StationViewModel packing, Barcode barcode, DateTimeOffset now)
+    {
+        string? at = null;
+        foreach (var s in Stations.Where(s => s != packing && (s.Has(barcode.Raw) || s.State.FindPaused(barcode.Raw) is not null)).ToList())
+            if (Stop(s.Number, barcode.Raw, StopReason.CheckedOut, now)) at ??= s.Name;
+        return at;
     }
 
     // The element barcode at station was stopped in OptiPeople or by hand on its tile: it ends there as
@@ -157,6 +179,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     // An In gets its ScanId here, so the station knows it (StationState.NoteInScanId): a stop at
     // shift end derives its own from it.
+    // An In at an assembly station of a piece checked out at a Pakning station here sends it back to
+    // production on that checklist (rework, docs/plan-packing-checklist.md §4).
     void Record(StationViewModel station, ScanResult r)
     {
         if (r is { Kind: ScanKind.In, ScanId: null })
@@ -164,6 +188,9 @@ public sealed partial class MainViewModel : ObservableObject
             r = r with { ScanId = Guid.NewGuid() };
             station.State.NoteInScanId(r.Barcode.Raw, r.ScanId!.Value);
         }
+        if (r.Kind == ScanKind.In && station.Config.Kind == StationKind.Assembly)
+            foreach (var p in Stations)
+                if (p.Packing?.Find(r.Barcode.Order)?.Return(r.Barcode, station.Name, r.At) == true) PackingChanged?.Invoke(this, p.Number);
         Recorded?.Invoke(this, r);
     }
 

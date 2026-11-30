@@ -7,8 +7,9 @@ namespace Ventisol.Station.ViewModels;
 
 public enum FlashKind { None, In, Out, Switched, Rejected, ShiftEnd }
 
-// Why an element ended without a scan: stopped in OptiPeople, with the stop button on its tile, or at shift end.
-public enum StopReason { OptiPeople, Manual, ShiftEnd }
+// Why an element ended without a scan: stopped in OptiPeople, with the stop button on its tile, at
+// shift end, or checked out at a Pakning station while still in progress here.
+public enum StopReason { OptiPeople, Manual, ShiftEnd, CheckedOut }
 
 // One tile on the screen: a station, what it works on, for how long, and whether its scanner is there.
 // A scan answers on the tile itself, where the operator is already looking. At a station with
@@ -36,6 +37,9 @@ public sealed partial class StationViewModel : ObservableObject
 
     // A Session station: the tile says so in its header.
     public bool IsSession => Config.WorkMode == StationWorkMode.Session;
+
+    // A Pakning station: its checklists (docs/plan-packing-checklist.md); null at any other.
+    public Core.Packing.PackingStation? Packing => (Workflow as PackingWorkflow)?.Packing;
 
     public StationConfig Config => _state.Station;
     public int Number => config.Number;
@@ -184,6 +188,7 @@ public sealed partial class StationViewModel : ObservableObject
         {
             StopReason.Manual => "Stoppet manuelt",
             StopReason.ShiftEnd => ShiftEndTexts.Stopped(now),
+            StopReason.CheckedOut => "Tjekket ud ved pakning",
             _ => "Stoppet i OptiPeople",
         };
         ShowFlash(reason == StopReason.ShiftEnd ? FlashKind.ShiftEnd : FlashKind.Out, title,
@@ -285,6 +290,11 @@ public sealed partial class StationViewModel : ObservableObject
         foreach (var r in Rows) r.Tick(now, MarkAfter);
         if (Flash != FlashKind.None && now >= _flashUntil) Flash = FlashKind.None;
     }
+
+    // A flash of words worked out elsewhere (the Pakning station's when the piece was stopped at
+    // another station on its check-out).
+    public void ShowFlash(OutcomeFlash flash, DateTimeOffset now) =>
+        ShowFlash(flash.Warn ? FlashKind.Rejected : FlashKind.In, flash.Title, flash.Detail, now);
 
     void ShowFlash(FlashKind kind, string title, string detail, DateTimeOffset now)
     {

@@ -46,7 +46,7 @@ public sealed record StationOutcome(OutcomeKind Kind, IReadOnlyList<ScanResult> 
 // long switch: EnkelWorkflow (scan in / scan out, as every station before), SessionWorkflow (Start,
 // Pause, Hold). The state they work on is the station's StationState, so the screen, the stop at
 // shift end and OptiPeople's machine orders read it the same whatever the mode.
-// Pakning (#14) plugs in at StationWorkflow.For.
+// PackingWorkflow (Pakning, the packing checklist) answers from a PackingStation instead.
 public interface IStationWorkflow
 {
     StationWorkMode Mode { get; }
@@ -57,11 +57,12 @@ public interface IStationWorkflow
 
 public static class StationWorkflow
 {
-    // The engine for the station's Arbejdsform. Pakning is not built yet: until #14 routes it to its
-    // own engine, such a station (only from a newer app's file) works as Enkel.
+    // The engine for the station's Arbejdsform. Pakning only at a packing station (SetupRules): set on
+    // another (a hand-edited file) it works as Enkel, so its rows never claim a check-out there.
     public static IStationWorkflow For(StationState state) => state.Station.WorkMode switch
     {
         StationWorkMode.Session => new SessionWorkflow(state),
+        StationWorkMode.Pakning when state.Station.Kind == StationKind.Packing => new PackingWorkflow(state, new Packing.PackingStation()),
         _ => new EnkelWorkflow(state),
     };
 
@@ -128,4 +129,33 @@ public sealed class SessionWorkflow(StationState state) : IStationWorkflow
         CommandCode { Command: ScanCommand.Hold } => state.Hold(now),
         _ => StationWorkflow.NotUsed(code),
     }) with { Code = code };
+}
+
+// Pakning: every element scanned is checked out of production (docs/plan-packing-checklist.md §2.1),
+// on the order's checklist (PackingStation). An element still in progress here from before the
+// station was set to Pakning gets its check-out as its Out. Start, Pause and Hold are not used here;
+// the pallet cards (VS-UNDO, VS-PRINT, VS-REPRINT, VS-CLEAR) and pallet labels wait for pallets at
+// packing (plan step 11) and are refused, nothing stored.
+public sealed class PackingWorkflow(StationState state, Packing.PackingStation packing) : IStationWorkflow
+{
+    public StationWorkMode Mode => StationWorkMode.Pakning;
+
+    public Packing.PackingStation Packing => packing;
+
+    public StationOutcome Handle(ScanCode code, DateTimeOffset now) => (code switch
+    {
+        ElementCode e => Scan(e.Barcode, now),
+        CommandCode { Command: ScanCommand.Undo or ScanCommand.Print or ScanCommand.Reprint or ScanCommand.Clear } or PalletCode =>
+            StationOutcome.Refused(OutcomeReason.PalletsNotReady),
+        _ => StationWorkflow.NotUsed(code),
+    }) with { Code = code };
+
+    StationOutcome Scan(Barcode barcode, DateTimeOffset now)
+    {
+        var running = state.Find(barcode.Raw);
+        var outcome = packing.Scan(state.Station, barcode, now, running);
+        // Its In here ends with the check-out (whose row the outcome carries), not with an Out of its own.
+        if (running is not null && outcome.Kind == OutcomeKind.CheckedOut) state.Scan(barcode, now);
+        return outcome;
+    }
 }

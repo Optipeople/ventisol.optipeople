@@ -24,11 +24,13 @@ public class StationWorkflowTests
     // ----- Enkel: today's behaviour through the workflow (StationStateTests hold the rule itself)
 
     [Fact]
-    public void Enkel_is_picked_for_enkel_and_for_pakning_until_it_is_built()
+    public void Enkel_is_picked_for_enkel_and_for_pakning_at_an_assembly_station()
     {
         Assert.IsType<EnkelWorkflow>(Station(StationWorkMode.Enkel).Flow);
         Assert.IsType<EnkelWorkflow>(Station(StationWorkMode.Pakning).Flow);
         Assert.IsType<SessionWorkflow>(Station(StationWorkMode.Session).Flow);
+        Assert.IsType<PackingWorkflow>(Packing().Flow);
+        Assert.IsType<EnkelWorkflow>(StationWorkflow.For(new StationState(StationConfig.Defaults[6])));
     }
 
     [Fact]
@@ -486,5 +488,88 @@ public class StationWorkflowTests
         Assert.Equal(new WorkRecord(StationConfig.Defaults[0], Code(A), T0, T0.AddMinutes(5)), one);
         Assert.Null(one.Passes);
         Assert.Equal(TimeSpan.FromMinutes(5), one.Active);
+    }
+    // ----- Pakning (docs/plan-packing-checklist.md §2.4, §6)
+
+    static (StationState State, PackingWorkflow Flow) Packing()
+    {
+        var state = new StationState(StationConfig.Defaults[6] with { WorkMode = StationWorkMode.Pakning });
+        return (state, (PackingWorkflow)StationWorkflow.For(state));
+    }
+
+    [Fact]
+    public void Pakning_checks_an_element_out_with_one_out_row()
+    {
+        var (s, flow) = Packing();
+
+        var o = flow.Handle(Scan(A), T0);
+
+        Assert.Equal(OutcomeKind.CheckedOut, o.Kind);
+        var row = Assert.Single(o.Records);
+        Assert.Equal((ScanKind.Out, ScanEventKind.CheckedOut, TimeSpan.Zero), (row.Kind, row.Event, row.Duration));
+        Assert.Equal(Scan(A), o.Code);
+        Assert.False(s.IsBusy);
+        Assert.Equal(58556, flow.Packing.ActiveOrder);
+        Assert.Equal("Ordre 58556 åbnet", OutcomeTexts.Flash(o, s.Station, false).Title);
+
+        var again = flow.Handle(Scan(A), T0.AddMinutes(1));
+        Assert.Equal((OutcomeKind.NoChange, OutcomeReason.AlreadyChecked), (again.Kind, again.Reason));
+        Assert.Empty(again.Records);
+    }
+
+    [Fact]
+    public void Pakning_checks_out_an_element_in_progress_there_as_its_out()
+    {
+        var (s, flow) = Packing();
+        s.Scan(Code(A), T0.AddMinutes(-4));
+
+        var o = flow.Handle(Scan(A), T0);
+
+        Assert.Equal(TimeSpan.FromMinutes(4), Assert.Single(o.Records).Duration);
+        Assert.Equal(T0.AddMinutes(-4), Assert.Single(o.Done).Start);
+        Assert.False(s.IsBusy);
+    }
+
+    [Theory]
+    [InlineData("VS-START")]
+    [InlineData("VS-PAUSE")]
+    [InlineData("VS-HOLD")]
+    public void Pakning_refuses_the_session_cards(string card)
+    {
+        var (s, flow) = Packing();
+
+        var o = flow.Handle(ScanCodes.Classify(card, null), T0);
+
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.NotUsedHere), (o.Kind, o.Reason));
+        Assert.Empty(o.Records);
+        Assert.Equal(new OutcomeFlash(true, "Kortet bruges ikke her", "Pakning kører Pakning"), OutcomeTexts.Flash(o, s.Station, false));
+    }
+
+    [Theory]
+    [InlineData("VS-UNDO")]
+    [InlineData("VS-PRINT")]
+    [InlineData("VS-REPRINT")]
+    [InlineData("VS-CLEAR")]
+    [InlineData("VS-PL-2611251007")]
+    public void Pakning_refuses_the_pallet_cards_and_labels_until_pallets_are_built(string card)
+    {
+        var (s, flow) = Packing();
+        flow.Handle(Scan(A), T0);
+
+        var o = flow.Handle(ScanCodes.Classify(card, null), T0.AddMinutes(1));
+
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.PalletsNotReady), (o.Kind, o.Reason));
+        Assert.Empty(o.Records);
+        Assert.True(flow.Packing.Active!.IsChecked(Code(A)));
+        Assert.Equal(new OutcomeFlash(true, "Palle-scanning ved pakning er ikke klar endnu", card), OutcomeTexts.Flash(o, s.Station, false));
+    }
+
+    [Fact]
+    public void Pakning_says_what_an_unknown_scan_looked_like()
+    {
+        var (s, flow) = Packing();
+
+        Assert.Equal("Ukendt kort", OutcomeTexts.Flash(flow.Handle(ScanCodes.Classify("VS-FOO", null), T0), s.Station, false).Title);
+        Assert.Equal("Ukendt stregkode", OutcomeTexts.Flash(flow.Handle(ScanCodes.Classify("ABC-123", null), T0), s.Station, false).Title);
     }
 }

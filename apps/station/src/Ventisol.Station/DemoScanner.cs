@@ -16,6 +16,18 @@ sealed class DemoScanner(MainViewModel vm)
         var station = vm.Stations.FirstOrDefault(s => s.Number == scannerNumber);
         if (station is not { ScannerConnected: true }) return;
 
+        // Pakning: the next piece of the active order not checked out yet (its list's order), else a new
+        // element; otherElement scans the piece checked out last again, so "allerede tjekket ud" shows.
+        if (station.Packing is { } packing)
+        {
+            var active = packing.Active;
+            var next = active?.List?.ExpectedPieces().FirstOrDefault(b => !active.IsChecked(b));
+            var last = active?.Ticks.MaxBy(t => t.At)?.Barcode;
+            var piece = otherElement && last is not null ? last.Raw : next?.Raw ?? NextCode(raw => packing.Checklists.Any(c => c.Ticks.Any(t => t.Barcode.Raw == raw)));
+            vm.Scan(scannerNumber, piece, DateTimeOffset.Now);
+            return;
+        }
+
         // A station with several at once: a new element beside the others until it is full, then the
         // oldest out. otherElement always tries a new one, so the refusal can be seen.
         var code = station.IsMulti
@@ -24,7 +36,8 @@ sealed class DemoScanner(MainViewModel vm)
         vm.Scan(scannerNumber, code, DateTimeOffset.Now);
     }
 
-    // The command cards of a Session station, in the order Alt and its number scans them.
+    // The command cards of a Session station, in the order Alt and its number scans them. At a Pakning
+    // station Alt and its number scans VS-PRINT (refused until pallets are built at packing).
     static readonly string[] Cards = ["VS-START", "VS-PAUSE", "VS-HOLD"];
     readonly Dictionary<int, int> _nextCard = [];
 
@@ -34,6 +47,11 @@ sealed class DemoScanner(MainViewModel vm)
     {
         var station = vm.Stations.FirstOrDefault(s => s.Number == scannerNumber);
         if (station is not { ScannerConnected: true }) return;
+        if (station.Packing is not null)
+        {
+            vm.Scan(scannerNumber, "VS-PRINT", DateTimeOffset.Now);
+            return;
+        }
         var i = _nextCard.GetValueOrDefault(scannerNumber);
         _nextCard[scannerNumber] = (i + 1) % Cards.Length;
         vm.Scan(scannerNumber, Cards[i], DateTimeOffset.Now);
