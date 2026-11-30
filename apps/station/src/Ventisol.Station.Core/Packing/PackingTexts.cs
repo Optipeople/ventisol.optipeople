@@ -1,0 +1,66 @@
+namespace Ventisol.Station.Core.Packing;
+
+// The Danish words of a Pakning station (docs/plan-packing-checklist.md §2.4), in Core so they are
+// tested. The tile's flash (OutcomeTexts.Flash) and the Pakkeliste widget both use them.
+public static class PackingTexts
+{
+    public const string Idle = "Scan et element for at åbne pakkelisten";
+    public const string Loading = "Henter produktionslisten …";
+    public const string NoPallet = "Ingen palle åben · næste vindue starter en ny";
+    public const string PalletsNotReady = "Palle-scanning ved pakning er ikke klar endnu";
+    public const string ListUnknown = "listen kendes ikke";
+    public const string WithoutList = "Uden produktionsliste";
+    public const string QuantityUnknown = "Antal ukendt";
+    public const string Extra = "ekstra";
+    public const string Ready = "Klar til transport";
+
+    // "Pos. 2 stk. 1"
+    public static string Piece(Barcode b) => $"{b.PositionLabel} stk. {b.Piece}";
+
+    // "12 af 18"; without a known count "5 tjekket ud · listen kendes ikke"; while the list loads "5 tjekket ud".
+    public static string Counter(int count, int? expected, bool loading = false) =>
+        expected is { } e ? $"{count} af {e}" : loading ? $"{count} tjekket ud" : $"{count} tjekket ud · {ListUnknown}";
+
+    public static string Counter(PackingChecklist c) =>
+        Counter(c.List is { Known: true } ? c.Count : c.CheckedOut, c.Expected, c.List is null);
+
+    // "Tilbage i produktion (Station 30)"
+    public static string Returned(string station) => $"Tilbage i produktion ({station})";
+
+    // The open-orders strip: "58831  3 af 9".
+    public static string Strip(PackingChecklist c) => $"{c.Order}  {Counter(c.List is { Known: true } ? c.Count : c.CheckedOut, c.Expected, c.List is null)}";
+
+    // The station tile's short form: "Ordre 58830 · 12 af 18".
+    public static string Short(PackingChecklist c) => $"Ordre {c.Order} · {Counter(c)}";
+
+    // "58830 mangler 6", or "58830 er ikke færdig" when the count is not known.
+    static string Left(int order, int? missing) => missing is { } m ? $"Ordre {order} mangler {m}" : $"Ordre {order} er ikke færdig";
+
+    // The flash for a scan at a Pakning station. Warn (amber): an order switched with the old one half
+    // done, an extra, no list, already checked out; else green.
+    public static OutcomeFlash Flash(PackingNote n, bool alreadyChecked)
+    {
+        var piece = Piece(n.Piece);
+        var counter = n.Loading ? Loading : Counter(n.Count, n.Expected);
+        if (alreadyChecked)
+            return new(true, $"{piece} er allerede tjekket ud", n.At is { } at ? $"tjekket ud kl. {at:HH':'mm}" : "");
+        if (n.Completed)
+            return new(false, $"Ordre {n.Order} er færdig", $"{n.Count} af {n.Expected} tjekket ud · {Ready}");
+        if (n.SwitchedFrom is { } from)
+            return new(true, $"Skiftet til ordre {n.Order}", $"{Left(from, n.Missing)} · {piece} tjekket ud");
+        if (n.Extra)
+            return new(true, $"{piece} er ikke på produktionslisten", "tjekket ud alligevel");
+        if (n.Opened && n.NoList)
+            return new(true, $"Ingen produktionsliste for ordre {n.Order}", $"{piece} tjekket ud · viser kun de scannede");
+        if (n.Opened)
+            return new(false, $"Ordre {n.Order} åbnet", $"{piece} tjekket ud · {counter}");
+        if (n.Again)
+            return new(false, $"{piece} tjekket ud igen", counter);
+        return new(false, $"{piece} tjekket ud", counter);
+    }
+
+    // The flash at the packing station when the piece was still in progress at another station, which
+    // got its Out at the check-out time.
+    public static OutcomeFlash StoppedElsewhere(Barcode piece, string station) =>
+        new(true, $"{Piece(piece)} var stadig i gang på {station}", "stoppet dér · tjekket ud her");
+}

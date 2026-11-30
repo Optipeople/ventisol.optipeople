@@ -5,14 +5,18 @@ namespace Ventisol.Station.Core;
 // gang" 1). Started: START opened a session, nothing stored. Paused, Resumed, Held: PAUSE, START
 // after a pause, HOLD (or the stop of one paused element). NoChange: a command that set the state
 // the station was already in. Rejected: refused, nothing stored; Reason says why.
-public enum OutcomeKind { In, Out, Switched, Started, Paused, Resumed, Held, NoChange, Rejected }
+// CheckedOut: a piece checked out at a Pakning station (docs/plan-packing-checklist.md §2); Packing says more.
+public enum OutcomeKind { In, Out, Switched, Started, Paused, Resumed, Held, NoChange, Rejected, CheckedOut }
 
 // Why an outcome is NoChange or Rejected; the tile turns it into Danish (OutcomeTexts).
 // Full: "Max i gang" reached. NotUsedHere: a card or pallet label this Arbejdsform does not use.
 // PauseFirst: an element while the station is paused, or one on pause. NothingInProgress: PAUSE or
 // HOLD with nothing to stop. AlreadyRunning, AlreadyPaused: START while running, PAUSE while paused.
 // UnknownCard: a VS- payload the app does not know. Unreadable: not an element label.
-public enum OutcomeReason { None, Full, NotUsedHere, PauseFirst, NothingInProgress, AlreadyRunning, AlreadyPaused, UnknownCard, Unreadable }
+// AlreadyChecked: Pakning, a piece already checked out (NoChange, nothing stored). PalletsNotReady:
+// Pakning, a pallet card or label before pallets are built at packing (refused, nothing stored).
+public enum OutcomeReason { None, Full, NotUsedHere, PauseFirst, NothingInProgress, AlreadyRunning, AlreadyPaused, UnknownCard, Unreadable,
+    AlreadyChecked, PalletsNotReady }
 
 // The answer to one scan: what the tile flashes, and the rows to record, in order (Records).
 // Element: the element scanned, if one was. Previous: the element a switch stopped. Duration: an
@@ -29,6 +33,8 @@ public sealed record StationOutcome(OutcomeKind Kind, IReadOnlyList<ScanResult> 
     public int Count { get; init; }
     public IReadOnlyList<WorkRecord> Done { get; init; } = [];
     public ScanCode? Code { get; init; }
+    // At a Pakning station: what the scan did to the order's checklist, for the tile's words.
+    public Packing.PackingNote? Packing { get; init; }
 
     public static StationOutcome Refused(OutcomeReason reason, Barcode? element = null) =>
         new(OutcomeKind.Rejected, []) { Reason = reason, Element = element };

@@ -36,6 +36,9 @@ public static class OutcomeTexts
         var session = station.WorkMode == StationWorkMode.Session;
         var element = o.Element is { } e ? Element(e) : "";
         var max = Math.Clamp(station.MaxActive, 1, StationConfig.MaxActiveLimit);
+        // Pakning: a check-out, or a piece already checked out (docs/plan-packing-checklist.md §2.4).
+        if (o.Packing is { } packing && o.Kind is OutcomeKind.CheckedOut or OutcomeKind.NoChange)
+            return Packing.PackingTexts.Flash(packing, alreadyChecked: o.Kind == OutcomeKind.NoChange);
         return o.Kind switch
         {
             OutcomeKind.In => new(false, multi || session ? $"Startet – {o.Count} i gang" : "Scannet ind", element),
@@ -58,6 +61,7 @@ public static class OutcomeTexts
                 OutcomeReason.PauseFirst => new(true, "Pause – scan Start først", $"{element} er ikke startet"),
                 OutcomeReason.NothingInProgress => new(true, "Intet i gang", "Scan Start og elementerne først"),
                 OutcomeReason.NotUsedHere => new(true, "Kortet bruges ikke her", $"{station.Name} kører {ModeName(station.WorkMode)}"),
+                OutcomeReason.PalletsNotReady => new(true, Packing.PackingTexts.PalletsNotReady, o.Code?.Raw ?? ""),
                 OutcomeReason.UnknownCard => new(true, IsPallet(o.Code) ? "Ukendt pallelabel" : "Ukendt kort", o.Code?.Raw ?? ""),
                 _ => new(true, "Ukendt stregkode", $"{o.Code?.Raw} er ikke en elementlabel"),
             },

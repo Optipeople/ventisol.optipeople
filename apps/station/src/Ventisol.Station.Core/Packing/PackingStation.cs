@@ -1,0 +1,157 @@
+using Ventisol.Station.Core.Cloud;
+
+namespace Ventisol.Station.Core.Packing;
+
+// What a scan at a Pakning station did to the checklists, for the tile's and the widget's words
+// (PackingTexts). Piece: the piece scanned. Opened: the first check-out of the order (no tick before).
+// Completed: this scan made the order complete. Extra: the list does not expect the piece. Again: it
+// came back from rework and is checked out again. At: its check-out time (for AlreadyChecked the
+// earlier one). Count / Expected: "12 af 18" after it (Expected null: not known). Loading: the list is
+// not there yet. NoList: no production list was found (the list is the scans). SwitchedFrom: the order
+// that was active before, left half done; Missing: how many it still misses (null: not known).
+public sealed record PackingNote(int Order, Barcode Piece)
+{
+    public bool Opened { get; init; }
+    public bool Completed { get; init; }
+    public bool Extra { get; init; }
+    public bool Again { get; init; }
+    public DateTimeOffset? At { get; init; }
+    public int Count { get; init; }
+    public int? Expected { get; init; }
+    public bool Loading { get; init; }
+    public bool NoList { get; init; }
+    public int? SwitchedFrom { get; init; }
+    public int? Missing { get; init; }
+}
+
+// The checklists of one Pakning station (docs/plan-packing-checklist.md §2.1, §4): any number of
+// orders open, one active (the order of the piece scanned last). Pure: no I/O, no clock of its own.
+// Pallets (#3, plan step 11) are not here yet.
+public sealed class PackingStation
+{
+    // An open order with no check-out for this long leaves the strip. It stays open.
+    public static readonly TimeSpan StripDays = TimeSpan.FromDays(14);
+
+    // A complete order stays on screen this long after its last check-out, then the idle text shows.
+    public static readonly TimeSpan CompleteShown = TimeSpan.FromMinutes(2);
+
+    readonly Dictionary<int, PackingChecklist> _orders = [];
+
+    public int? ActiveOrder { get; private set; }
+
+    public PackingChecklist? Active => ActiveOrder is { } o ? _orders.GetValueOrDefault(o) : null;
+
+    public IReadOnlyCollection<PackingChecklist> Checklists => _orders.Values;
+
+    public PackingChecklist? Find(int order) => _orders.GetValueOrDefault(order);
+
+    // The checklist of order, made empty (list not loaded) when there is none yet.
+    public PackingChecklist Checklist(int order)
+    {
+        if (!_orders.TryGetValue(order, out var c)) _orders[order] = c = new PackingChecklist(order);
+        return c;
+    }
+
+    // The checklist to show at now: the active one, unless it is complete and was finished more than
+    // CompleteShown ago (then null: "Scan et element for at åbne pakkelisten").
+    public PackingChecklist? Shown(DateTimeOffset now) =>
+        Active is { } a && !(a.IsComplete && a.LastCheck is { } last && now - last >= CompleteShown) ? a : null;
+
+    // The orders open besides the active one: a check-out, not complete, the last within StripDays of
+    // now. Newest first.
+    public IReadOnlyList<PackingChecklist> OpenOrders(DateTimeOffset now) =>
+        [.. _orders.Values.Where(c => c.Order != ActiveOrder && IsOpen(c) && c.LastCheck is { } last && now - last <= StripDays)
+            .OrderByDescending(c => c.LastCheck)];
+
+    // At least one check-out (standing, or one back in production) and not complete.
+    public static bool IsOpen(PackingChecklist c) => !c.IsComplete && c.Ticks.Count > 0;
+
+    // Orders whose list is not loaded yet, the active one first.
+    public IEnumerable<int> NeedList() =>
+        _orders.Values.Where(c => c.List is null).OrderByDescending(c => c.Order == ActiveOrder).Select(c => c.Order);
+
+    // The order's list arrived (from the PDF, or from the scans when there is none). The ticks stay.
+    public void SetList(PackingList list) => Checklist(list.Order).SetList(list);
+
+    // A piece scanned at the Pakning station at now. running: the piece's In at this station, if it
+    // is in progress here (scanned in before the station was set to Pakning): the check-out is its
+    // Out, its time since that In. Already checked out: nothing is stored, the order becomes active.
+    // Else one row, an Out with CheckedOut (its ScanId fixed here, so the tick and the row share it),
+    // and its record for the day's history.
+    public StationOutcome Scan(StationConfig station, Barcode piece, DateTimeOffset now, ActiveElement? running = null)
+    {
+        var previous = Active;
+        var c = Checklist(piece.Order);
+        var opened = c.Ticks.Count == 0;
+        var id = Guid.NewGuid();
+        var r = c.Check(piece, now, id);
+        ActiveOrder = piece.Order;
+
+        var note = new PackingNote(piece.Order, piece)
+        {
+            Opened = opened,
+            Completed = r.Completed,
+            Extra = r.Extra,
+            Again = r.Again,
+            At = r.At,
+            Count = c.List is { Known: true } ? r.Count : c.CheckedOut,
+            Expected = r.Expected,
+            Loading = c.List is null,
+            NoList = c.List is { Source: PackingListSource.Scans },
+        };
+        if (r.Kind == PackingResultKind.AlreadyChecked)
+            return StationOutcome.Unchanged(OutcomeReason.AlreadyChecked) with { Element = piece, Packing = note };
+
+        if (previous is not null && previous.Order != piece.Order && IsOpen(previous))
+            note = note with { SwitchedFrom = previous.Order, Missing = previous.Missing };
+
+        IReadOnlyList<Pass> passes = running is null ? [new Pass(now, now)] : running.PassesTo(now);
+        var row = new ScanResult(ScanKind.Out, station, piece, now, now - (running?.Since ?? now)) { Event = ScanEventKind.CheckedOut, ScanId = id };
+        return new StationOutcome(OutcomeKind.CheckedOut, [row])
+        {
+            Element = piece,
+            Duration = running?.Elapsed(now) ?? TimeSpan.Zero,
+            Done = [WorkRecord.Chain(station, piece, passes, ScanEventKind.CheckedOut)],
+            Packing = note,
+        };
+    }
+
+    // The rows as OptiCloud, the journal and the outbox have them: every order with a check-out among
+    // them, and every order open here, is rebuilt (PackingChecklist.Apply). The active order stays.
+    public void Apply(IEnumerable<ScanEvent> events)
+    {
+        var rows = events as IReadOnlyCollection<ScanEvent> ?? [.. events];
+        var orders = rows.Where(e => e.Event == ScanEventKind.CheckedOut).Select(e => e.Barcode.Order).Concat(_orders.Keys).Distinct().ToList();
+        foreach (var o in orders) Checklist(o).Apply(rows);
+    }
+
+    // The newest CheckedOut row at station among the rows: what a viewer, or a restart without a
+    // store, makes active. Null with none.
+    public static int? ActiveFromRows(IEnumerable<ScanEvent> events, int station) =>
+        events.Where(e => e is { Direction: ScanDirection.Out, Event: ScanEventKind.CheckedOut } && e.StationNo == station)
+            .MaxBy(e => e.At)?.Barcode.Order;
+
+    // The active order as kept (PackingStore) or chosen by the rows; null clears it.
+    public void Activate(int? order)
+    {
+        if (order is { } o) Checklist(o);
+        ActiveOrder = order;
+    }
+
+    // Back to what a store held: the ticks per order, and the active order.
+    public void Restore(IEnumerable<(int Order, IEnumerable<PackingTick> Ticks)> orders, int? active)
+    {
+        _orders.Clear();
+        foreach (var (order, ticks) in orders)
+        {
+            var c = Checklist(order);
+            foreach (var t in ticks.OrderBy(t => t.At))
+            {
+                c.Check(t.Barcode, t.At, t.ScanId);
+                if (t.ReturnedTo is { } station) c.Return(t.Barcode, station, t.At);
+            }
+        }
+        ActiveOrder = active;
+        if (active is { } a) Checklist(a);
+    }
+}
