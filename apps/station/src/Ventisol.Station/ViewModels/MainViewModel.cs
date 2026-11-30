@@ -55,7 +55,7 @@ public sealed partial class MainViewModel : ObservableObject
     // When the last scan came in anywhere, so updates wait for a quiet moment.
     public DateTimeOffset LastScanAt { get; private set; } = DateTimeOffset.MinValue;
 
-    // Raised for each scan in and scan out a station accepted: what goes to OptiCloud.
+    // Raised for each row a station records (scan in, scan out, a Mark): what goes to OptiCloud.
     public event EventHandler<ScanResult>? Recorded;
 
     // Raised for every scan that reaches a station, read or not.
@@ -84,6 +84,10 @@ public sealed partial class MainViewModel : ObservableObject
     public event EventHandler<int>? LastOrderChanged;
 
     // A scan from scanner n. The raw text is exactly what the scanner sent.
+    // Classified first (ScanCodes.Classify): an element, a command card, a pallet label or unknown.
+    // Then the station's workflow answers it (StationViewModel.Handle: Enkel or Session by its
+    // Arbejdsform), its rows are recorded in order, and Scanned is raised once.
+    // Pakning (#14) routes here to its own engine, before the station's workflow.
     public void Scan(int scannerNumber, string raw, DateTimeOffset now)
     {
         var station = Stations.FirstOrDefault(s => s.Number == scannerNumber);
@@ -92,62 +96,61 @@ public sealed partial class MainViewModel : ObservableObject
         Activity?.Invoke(this, (station.Number, now));
 
         // A new scan: the strict reading, so a retail code on a box is not taken for an element.
-        // An element in progress at this station (any of them) is read whatever its order, so it can
+        // An element in progress or on pause at this station is read whatever its order, so it can
         // always be scanned out; its order is not noted as the last one (the strict rules never passed it).
-        var strict = Barcode.TryParseScan(raw, out var barcode, Hints);
-        if (!strict) Barcode.TryParseInProgress(raw, station.State.Active.Select(a => a.Barcode), out barcode, Hints);
-        if (barcode is not null)
+        var code = ScanCodes.Classify(raw, Hints,
+            station.State.Active.Select(a => a.Barcode).Concat(station.State.Paused.Select(p => p.Barcode)));
+        if (code is ElementCode { Strict: true, Barcode: var read } && _lastOrder != read.Order)
         {
-            if (strict && _lastOrder != barcode.Order)
-            {
-                _lastOrder = barcode.Order;
-                LastOrderChanged?.Invoke(this, barcode.Order);
-            }
-            // The scanner read the label twice: the second read would scan it straight out again.
-            if (_repeats.IsRepeat(station.Number, barcode, now)) return;
-            var result = station.Scan(barcode, now);
-            if (result is { Kind: ScanKind.Out, Duration: { } d })
-                History.Add(new WorkRecord(result.Station, barcode, now - d, now));
-            else if (result is { Kind: ScanKind.Switched, Duration: { } switchDuration, Previous: { } previous })
-            {
-                // Record the stopped order in history
-                History.Add(new WorkRecord(result.Station, previous, now - switchDuration, now));
-                // Record both Out for previous and In for new order
-                Record(station, new ScanResult(ScanKind.Out, result.Station, previous, now, switchDuration));
-                Record(station, new ScanResult(ScanKind.In, result.Station, barcode, now));
-            }
-            if (result.Kind is ScanKind.In or ScanKind.Out) Record(station, result);
+            _lastOrder = read.Order;
+            LastOrderChanged?.Invoke(this, read.Order);
         }
-        else
-        {
-            station.Unreadable(raw.Trim(), now);
-        }
+        // The scanner read the label (or card) twice: the second read would scan it straight out again.
+        if (code is ElementCode e && _repeats.IsRepeat(station.Number, e.Barcode, now)) return;
+        if (code is CommandCode c && _repeats.IsRepeat(station.Number, ScanCodes.Prefix + c.Command.ToString().ToUpperInvariant(), now)) return;
+
+        var outcome = station.Handle(code, now);
+        History.AddRange(outcome.Done);
+        foreach (var r in outcome.Records) Record(station, r);
         Scanned?.Invoke(this, EventArgs.Empty);
     }
 
     // The element barcode at station was stopped in OptiPeople or by hand on its tile: it ends there as
     // an Out, recorded like a scan's. Not a scan: no Scanned, and updates don't wait for it. False when
     // the station no longer has that element in progress (it was scanned out or switched meanwhile).
-    // At a station with several in progress only that one ends.
+    // At a station with several in progress only that one ends. One on pause (Session) ends with a
+    // Mark, its record done at its pause.
     public bool Stop(int station, string barcode, StopReason reason, DateTimeOffset now)
     {
         var s = Stations.FirstOrDefault(x => x.Number == station);
         if (s?.Stop(barcode, reason, now) is not { } result) return false;
-        if (result.Duration is { } d) History.Add(new WorkRecord(result.Station, result.Barcode, now - d, now));
-        Record(s, result);
+        History.AddRange(result.Done);
+        foreach (var r in result.Records) Record(s, r);
         return true;
+    }
+
+    // Every element on pause at station ends, as a changed Arbejdsform does on Gem
+    // (docs/plan-scan-commands.md §4): a Mark with Hold each, recorded like a scan. The rows.
+    public IReadOnlyList<ScanResult> EndPaused(int station, DateTimeOffset now)
+    {
+        if (Stations.FirstOrDefault(x => x.Number == station) is not { } s) return [];
+        var ended = s.State.Paused.Select(p => p.Barcode.Raw).ToList()
+            .Select(raw => s.Stop(raw, StopReason.Manual, now)).OfType<StationOutcome>().ToList();
+        foreach (var o in ended) { History.AddRange(o.Done); foreach (var r in o.Records) Record(s, r); }
+        return [.. ended.SelectMany(o => o.Records)];
     }
 
     // Every element in progress at station stops at at, the stop at shift end (docs/plan-shift-end.md
     // §4.2): an Out each with Event ShiftEnd and its derived ScanId, raised as Recorded in In order,
-    // then kept as done. Not a scan: no Scanned, LastScanAt unchanged. The rows, none when nothing was
-    // in progress (the window logs them, with the shift end they follow).
+    // then kept as done; every one on pause (Session) gets a Mark with ShiftEnd. Not a scan: no
+    // Scanned, LastScanAt unchanged. The rows, none when nothing was in progress or on pause (the
+    // window logs them, with the shift end they follow).
     public IReadOnlyList<ScanResult> ShiftEnd(int station, DateTimeOffset at, DateTimeOffset now)
     {
         if (Stations.FirstOrDefault(x => x.Number == station) is not { } s) return [];
-        var results = s.ShiftEnd(at, now);
+        var (results, done) = s.ShiftEnd(at, now);
         foreach (var r in results) Recorded?.Invoke(this, r);
-        foreach (var r in results) History.Add(new WorkRecord(r.Station, r.Barcode, at - (r.Duration ?? TimeSpan.Zero), at, ScanEventKind.ShiftEnd));
+        History.AddRange(done);
         _widgetsRefreshed = _reportRefreshed = DateTimeOffset.MinValue;
         return results;
     }

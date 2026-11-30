@@ -1,0 +1,81 @@
+namespace Ventisol.Station.Core;
+
+// What the tile flashes after a scan: green (Warn false) when the scan did what it says, amber when
+// nothing was done (refused, or the state was already so). Title over Detail, as the tile shows them.
+public sealed record OutcomeFlash(bool Warn, string Title, string Detail);
+
+// The tile's words for each outcome (docs/plan-scan-commands.md §2). In Core so they are tested;
+// StationViewModel shows them. An Enkel station's words are exactly those it had before Arbejdsform.
+public static class OutcomeTexts
+{
+    public const string Ready = "Klar – scan elementer";
+    public const string PauseBand = "PAUSE";
+
+    // "Ordre 58556 · Pos. 5 · stk. 3"
+    public static string Element(Barcode b) => $"Ordre {b.Order} · {b.PositionLabel} · stk. {b.Piece}";
+
+    // "Pause 0:12:40": how long the station has been paused, hours always shown.
+    public static string PauseTime(TimeSpan t)
+    {
+        if (t < TimeSpan.Zero) t = TimeSpan.Zero;
+        return $"Pause {(int)t.TotalHours}:{t:mm':'ss}";
+    }
+
+    // The words for a mode in "Station 30 kører Session".
+    public static string ModeName(StationWorkMode mode) => mode switch
+    {
+        StationWorkMode.Session => "Session",
+        StationWorkMode.Pakning => "Pakning",
+        _ => "Enkel",
+    };
+
+    // The flash for an outcome at station. multi: the tile shows rows ("Max i gang" above 1); an
+    // Enkel station with 1 says "Scannet ind", every other "Startet – 3 i gang".
+    public static OutcomeFlash Flash(StationOutcome o, StationConfig station, bool multi)
+    {
+        var session = station.WorkMode == StationWorkMode.Session;
+        var element = o.Element is { } e ? Element(e) : "";
+        var max = Math.Clamp(station.MaxActive, 1, StationConfig.MaxActiveLimit);
+        return o.Kind switch
+        {
+            OutcomeKind.In => new(false, multi || session ? $"Startet – {o.Count} i gang" : "Scannet ind", element),
+            OutcomeKind.Out => new(false, "Scannet ud", $"{element} · {Format.Duration(o.Duration ?? TimeSpan.Zero)}"),
+            OutcomeKind.Switched => new(false, $"Skiftet fra {o.Previous!.Order}",
+                $"{o.Previous.PositionLabel} stk. {o.Previous.Piece} stoppet · {Format.Duration(o.Duration ?? TimeSpan.Zero)}"),
+            OutcomeKind.Started => new(false, "Startet", "Scan elementerne, og Hold når du er færdig"),
+            OutcomeKind.Paused => new(false, "Pause", $"{Elements(o.Count)} på pause · tiden er stoppet"),
+            OutcomeKind.Resumed => new(false, "Fortsætter", $"{o.Count} i gang igen"),
+            OutcomeKind.Held => new(false, $"Hold – {o.Count} afsluttet", Held(o.Done)),
+            OutcomeKind.NoChange => o.Reason switch
+            {
+                OutcomeReason.AlreadyPaused => new(true, "Allerede på pause", "Scan Start for at fortsætte"),
+                _ => new(true, "Allerede i gang", $"{o.Count} i gang"),
+            },
+            _ => o.Reason switch
+            {
+                OutcomeReason.Full => new(true, session ? $"Maks {max} i gang – scan en ud eller Hold" : $"Maks {max} i gang – scan en ud først",
+                    $"{element} er ikke startet"),
+                OutcomeReason.PauseFirst => new(true, "Pause – scan Start først", $"{element} er ikke startet"),
+                OutcomeReason.NothingInProgress => new(true, "Intet i gang", "Scan Start og elementerne først"),
+                OutcomeReason.NotUsedHere => new(true, "Kortet bruges ikke her", $"{station.Name} kører {ModeName(station.WorkMode)}"),
+                OutcomeReason.UnknownCard => new(true, IsPallet(o.Code) ? "Ukendt pallelabel" : "Ukendt kort", o.Code?.Raw ?? ""),
+                _ => new(true, "Ukendt stregkode", $"{o.Code?.Raw} er ikke en elementlabel"),
+            },
+        };
+    }
+
+    // "1 element", "3 elementer".
+    static string Elements(int n) => n == 1 ? "1 element" : $"{n} elementer";
+
+    static bool IsPallet(ScanCode? code) =>
+        code?.Raw.Trim().ToUpperInvariant().Replace('+', '-').StartsWith(ScanCodes.PalletPrefix, StringComparison.Ordinal) == true;
+
+    // "58556 (2), 58557 (1) · 1 t 12 min": the orders held, in the order they were in progress, how
+    // many elements of each, and the time they were worked (pauses left out).
+    public static string Held(IReadOnlyList<WorkRecord> done)
+    {
+        var orders = done.GroupBy(r => r.Barcode.Order).Select(g => $"{g.Key} ({g.Count()})");
+        var time = done.Aggregate(TimeSpan.Zero, (t, r) => t + r.Active);
+        return $"{string.Join(", ", orders)} · {Format.Long(time)}";
+    }
+}

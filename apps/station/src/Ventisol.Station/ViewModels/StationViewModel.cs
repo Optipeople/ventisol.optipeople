@@ -13,13 +13,29 @@ public enum StopReason { OptiPeople, Manual, ShiftEnd }
 // One tile on the screen: a station, what it works on, for how long, and whether its scanner is there.
 // A scan answers on the tile itself, where the operator is already looking. At a station with
 // "Max i gang" 1 the tile shows its one element big; with more, a row per element in progress (Rows).
-public sealed partial class StationViewModel(StationConfig config) : ObservableObject
+// How a scan is answered is the station's Arbejdsform (Workflow: Enkel or Session, StationWorkflow).
+// A Session station on pause turns grey with "PAUSE" and how long, its elements kept with frozen timers.
+public sealed partial class StationViewModel : ObservableObject
 {
     static readonly TimeSpan FlashOk = TimeSpan.FromSeconds(1.6);
     static readonly TimeSpan FlashRejected = TimeSpan.FromSeconds(4);
 
-    readonly StationState _state = new(config);
+    readonly StationConfig config;
+    readonly StationState _state;
     DateTimeOffset _flashUntil;
+
+    public StationViewModel(StationConfig config)
+    {
+        this.config = config;
+        _state = new StationState(config);
+        Workflow = StationWorkflow.For(_state);
+    }
+
+    // The engine that answers a scan here, by the station's Arbejdsform.
+    public IStationWorkflow Workflow { get; }
+
+    // A Session station: the tile says so in its header.
+    public bool IsSession => Config.WorkMode == StationWorkMode.Session;
 
     public StationConfig Config => _state.Station;
     public int Number => config.Number;
@@ -60,8 +76,19 @@ public sealed partial class StationViewModel(StationConfig config) : ObservableO
     public TimeSpan MarkAfter { get; set; } = TimeSpan.FromHours(StationSettings.DefaultMarkAfterHours);
     public string MarkText => $"i gang over {(int)MarkAfter.TotalHours} t";
 
-    // The tile's own stop button, for its one element. With several, each row has its own.
-    public bool ShowsStop => StopOn && IsBusy && !IsMulti;
+    // The tile's own stop button, for its one element (in progress, or on pause). With several, each row has its own.
+    public bool ShowsStop => StopOn && (IsBusy || IsPaused) && !IsMulti;
+
+    // ----- Session (docs/plan-scan-commands.md §2, §7.6)
+
+    // Paused: the grey tile with "PAUSE" and PauseText ("Pause 0:12:40"); the elements stay, frozen.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsStop))]
+    public partial bool IsPaused { get; private set; }
+    [ObservableProperty] public partial string PauseText { get; private set; } = "";
+    // A session started with nothing scanned in yet: "Klar – scan elementer".
+    [ObservableProperty] public partial bool IsSessionReady { get; private set; }
+    public string ReadyText => OutcomeTexts.Ready;
 
     // The elements in progress, oldest first, at a station with several (empty at one with 1).
     public ObservableCollection<ActiveRowViewModel> Rows { get; } = [];
@@ -110,48 +137,48 @@ public sealed partial class StationViewModel(StationConfig config) : ObservableO
 
     static string Element(Barcode b) => $"Ordre {b.Order} · {b.PositionLabel} · stk. {b.Piece}";
 
-    public ScanResult Scan(Barcode barcode, DateTimeOffset now)
+    // A scan here, classified (ScanCodes.Classify): the workflow answers it, the tile flashes its
+    // words (OutcomeTexts). The rows to record are the outcome's, in order.
+    public StationOutcome Handle(ScanCode code, DateTimeOffset now)
     {
-        var result = _state.Scan(barcode, now);
-        var element = Element(barcode);
+        var outcome = Workflow.Handle(code, now);
         StoppedLineGone(now);
-        switch (result.Kind)
+        if (outcome.Kind is not (OutcomeKind.Rejected or OutcomeKind.NoChange)) Show(now);
+        if (outcome is { Kind: OutcomeKind.In, Element: { } element } && StoppedAtShiftEnd(element, now) is { } stoppedAt)
+            ShowFlash(FlashKind.In, ShiftEndTexts.Restarted, ShiftEndTexts.RestartedDetail(stoppedAt, now), now);
+        else
         {
-            case ScanKind.In when StoppedAtShiftEnd(barcode, now) is { } stoppedAt:
-                Show(now);
-                ShowFlash(FlashKind.In, ShiftEndTexts.Restarted, ShiftEndTexts.RestartedDetail(stoppedAt, now), now);
-                break;
-            case ScanKind.In:
-                Show(now);
-                ShowFlash(FlashKind.In, IsMulti ? $"Startet – {_state.Active.Count} i gang" : "Scannet ind", element, now);
-                break;
-            case ScanKind.Out:
-                Show(now);
-                ShowFlash(FlashKind.Out, "Scannet ud", $"{element} · {Format.Duration(result.Duration ?? TimeSpan.Zero)}", now);
-                break;
-            case ScanKind.Switched:
-                // Stopped old order, started new one
-                Show(now);
-                var prev = result.Previous!;
-                ShowFlash(FlashKind.Switched, $"Skiftet fra {prev.Order}",
-                    $"{prev.PositionLabel} stk. {prev.Piece} stoppet · {Format.Duration(result.Duration ?? TimeSpan.Zero)}", now);
-                break;
-            default:
-                // As many in progress as the station takes: nothing is started, nothing is stored.
-                ShowFlash(FlashKind.Rejected, $"Maks {MaxActive} i gang – scan en ud først", $"{element} er ikke startet", now);
-                break;
+            var flash = OutcomeTexts.Flash(outcome, Config, IsMulti);
+            ShowFlash(flash.Warn ? FlashKind.Rejected : outcome.Kind switch
+            {
+                OutcomeKind.Out or OutcomeKind.Paused or OutcomeKind.Held => FlashKind.Out,
+                OutcomeKind.Switched => FlashKind.Switched,
+                _ => FlashKind.In,
+            }, flash.Title, flash.Detail, now);
         }
-        return result;
+        return outcome;
     }
 
     // An element in progress ends without a scan (stopped in OptiPeople, or by hand on the tile):
-    // the same Out as a scan of it would give, with a flash that says why. Null when it is not in
-    // progress here.
-    public ScanResult? Stop(string raw, StopReason reason, DateTimeOffset now)
+    // the same Out as a scan of it would give, with a flash that says why. One on pause (Session)
+    // ends with a Mark (plan §5.2). Null when it is neither here.
+    public StationOutcome? Stop(string raw, StopReason reason, DateTimeOffset now)
     {
-        if (_state.Find(raw) is not { } running) return null;
+        if (_state.Find(raw) is not { } running)
+        {
+            if (_state.EndPaused(raw, now) is not { } ended) return null;
+            Show(now);
+            ShowFlash(FlashKind.Out, "Stoppet manuelt", $"{Element(ended.Element!)} · {Format.Duration(ended.Duration ?? TimeSpan.Zero)}", now);
+            return ended;
+        }
         var barcode = running.Barcode;
-        var result = _state.Scan(barcode, now);
+        var r = _state.Scan(barcode, now);
+        var result = new StationOutcome(OutcomeKind.Out, [r])
+        {
+            Element = barcode,
+            Duration = running.Elapsed(now),
+            Done = [WorkRecord.Chain(r.Station, barcode, running.PassesTo(now), ScanEventKind.Scan)],
+        };
         Show(now);
         var title = reason switch
         {
@@ -165,17 +192,18 @@ public sealed partial class StationViewModel(StationConfig config) : ObservableO
     }
 
     // Every element in progress here stops at at, a shift end's stop (an Out each, oldest first, each
-    // with its derived ScanId). The flash says so, then the idle line until the next scan or shift start.
-    public IReadOnlyList<ScanResult> ShiftEnd(DateTimeOffset at, DateTimeOffset now)
+    // with its derived ScanId); every one on pause is closed (a Mark each). The flash says so, then
+    // the idle line until the next scan or shift start. The rows, and the records they finish.
+    public (IReadOnlyList<ScanResult> Records, IReadOnlyList<WorkRecord> Done) ShiftEnd(DateTimeOffset at, DateTimeOffset now)
     {
-        var results = _state.StopAll(at, ScanEventKind.ShiftEnd);
-        if (results.Count == 0) return results;
+        var (results, done) = _state.EndAll(at, ScanEventKind.ShiftEnd);
+        if (results.Count == 0) return (results, done);
         _due = null;
         _autoStop = new AutoStop(at, [.. results.Select(r => r.Barcode)]);
         Show(now);
         ShowFlash(FlashKind.ShiftEnd, ShiftEndTexts.Stopped(at), Elements(_autoStop.Elements), now);
         ShowShiftEnd(now);
-        return results;
+        return (results, done);
     }
 
     // The countdown, from the window's check (scan station only); null when no stop is coming.
@@ -220,7 +248,7 @@ public sealed partial class StationViewModel(StationConfig config) : ObservableO
             ShiftEndTitle = ShiftEndTexts.Title(state, due);
             ShiftEndText = ShiftEndTexts.Countdown(due.DueAt, now);
         }
-        else if (!IsBusy && _autoStop is { } stop && _lineGoneFor != stop.At && now - stop.At <= CloudSync.Window)
+        else if (!_state.HasWork && _autoStop is { } stop && _lineGoneFor != stop.At && now - stop.At <= CloudSync.Window)
         {
             StoppedText = ShiftEndTexts.Stopped(stop.At);
             state = ShiftEndState.Stopped;
@@ -249,15 +277,10 @@ public sealed partial class StationViewModel(StationConfig config) : ObservableO
         Show(now);
     }
 
-    public void Unreadable(string raw, DateTimeOffset now)
-    {
-        StoppedLineGone(now);
-        ShowFlash(FlashKind.Rejected, "Ukendt stregkode", $"{raw} er ikke en elementlabel", now);
-    }
-
     public void Tick(DateTimeOffset now)
     {
         if (IsBusy) ElapsedText = Format.Duration(_state.Elapsed(now));
+        if (IsPaused && _state.PausedSince is { } since) PauseText = OutcomeTexts.PauseTime(now - since);
         if (_due is not null || ShiftEndState != ShiftEndState.None) ShowShiftEnd(now);
         foreach (var r in Rows) r.Tick(now, MarkAfter);
         if (Flash != FlashKind.None && now >= _flashUntil) Flash = FlashKind.None;
@@ -273,10 +296,12 @@ public sealed partial class StationViewModel(StationConfig config) : ObservableO
         Flash = kind;
     }
 
-    // The tile after a change: the element scanned in last, and at a station with several, a row
-    // per element. A row still in progress keeps its view model.
+    // The tile after a change: the element scanned in last (or, on pause, the one paused last, its
+    // timer frozen), and at a station with several, a row per element in progress or on pause. A row
+    // that stays as it was keeps its view model.
     void Show(DateTimeOffset now)
     {
+        var paused = _state.Paused.Count > 0 ? _state.Paused[^1] : null;
         if (_state.Current is { } current)
         {
             IsBusy = true;
@@ -285,20 +310,37 @@ public sealed partial class StationViewModel(StationConfig config) : ObservableO
             DetailText = $"{current.PositionLabel} · stk. {current.Piece}";
             ElapsedText = Format.Duration(_state.Elapsed(now));
         }
+        else if (paused is not null)
+        {
+            IsBusy = false;
+            Code = paused.Barcode.Raw;
+            OrderNumber = paused.Barcode.Order.ToString();
+            DetailText = $"{paused.Barcode.PositionLabel} · stk. {paused.Barcode.Piece}";
+            ElapsedText = Format.Duration(paused.Before);
+        }
         else
         {
             IsBusy = false;
             Code = OrderNumber = DetailText = null;
             ElapsedText = "";
         }
+        IsPaused = _state.Session == SessionState.Paused;
+        PauseText = _state.PausedSince is { } since ? OutcomeTexts.PauseTime(now - since) : "";
+        IsSessionReady = IsSession && _state.Session == SessionState.Running && !_state.IsBusy;
         CountText = $"{_state.Active.Count} i gang";
         if (!IsMulti) return;
 
-        var keep = Rows.Where(r => _state.Active.Contains(r.Element)).ToDictionary(r => r.Element);
+        var keep = Rows.ToDictionary(r => (r.Element, r.IsPaused));
         Rows.Clear();
         foreach (var a in _state.Active)
         {
-            var row = keep.GetValueOrDefault(a) ?? new ActiveRowViewModel(this, a);
+            var row = keep.GetValueOrDefault((a, false)) ?? new ActiveRowViewModel(this, a);
+            row.Tick(now, MarkAfter);
+            Rows.Add(row);
+        }
+        foreach (var p in _state.Paused)
+        {
+            var row = keep.GetValueOrDefault((p.Element, true)) ?? new ActiveRowViewModel(this, p.Element, p);
             row.Tick(now, MarkAfter);
             Rows.Add(row);
         }
@@ -307,9 +349,12 @@ public sealed partial class StationViewModel(StationConfig config) : ObservableO
 }
 
 // One element in progress on the tile of a station with several: its order, position and piece,
-// its own timer and its own stop button. Marked once it has been in progress longer than "Marker efter".
-public sealed partial class ActiveRowViewModel(StationViewModel station, ActiveElement element) : ObservableObject
+// its own timer and its own stop button. Marked once it has been worked longer than "Marker efter"
+// (its active time: a pause left out). On pause (Session, paused given): grey, its timer frozen at
+// the time it worked; its stop ends it with a Mark.
+public sealed partial class ActiveRowViewModel(StationViewModel station, ActiveElement element, PausedElement? paused = null) : ObservableObject
 {
+    public bool IsPaused => paused is not null;
     public StationViewModel Station => station;
     public ActiveElement Element => element;
     public Barcode Barcode => element.Barcode;
@@ -322,7 +367,7 @@ public sealed partial class ActiveRowViewModel(StationViewModel station, ActiveE
 
     internal void Tick(DateTimeOffset now, TimeSpan markAfter)
     {
-        var elapsed = element.Elapsed(now);
+        var elapsed = paused?.Before ?? element.Elapsed(now);
         ElapsedText = Format.Duration(elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed);
         IsMarked = elapsed > markAfter;
     }

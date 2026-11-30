@@ -163,6 +163,9 @@
                     <StackPanel Width="340">
                         <StackPanel>
                             <TextBlock Style="{StaticResource TextBase}" FontSize="24" Text="{Binding Name}" />
+                            <!-- A Session station (Start / Pause / Hold), told from an Enkel one -->
+                            <TextBlock Style="{StaticResource Kicker}" Text="SESSION" Margin="0,2,0,0"
+                                       Visibility="{Binding IsSession, Converter={x:Static vm:Present.Instance}}" />
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
                                 <local:StatusDot x:Name="Dot" Fill="{StaticResource Off}" VerticalAlignment="Center" Margin="0,2,14,0"
                                                  RenderTransformOrigin="0.5,0.5">
@@ -208,6 +211,8 @@
                         <Viewbox DockPanel.Dock="Top" StretchDirection="DownOnly">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                 <TextBlock Style="{StaticResource TextBase}" FontSize="26" VerticalAlignment="Center" Margin="0,0,22,0" Text="{Binding Name}" />
+                                <TextBlock Style="{StaticResource Kicker}" Text="SESSION" VerticalAlignment="Center" Margin="-12,0,22,0"
+                                           Visibility="{Binding IsSession, Converter={x:Static vm:Present.Instance}}" />
                                 <local:StatusDot x:Name="MultiDot" Fill="{StaticResource Off}" VerticalAlignment="Center" Margin="0,2,12,0" />
                                 <TextBlock x:Name="MultiState" Style="{StaticResource TextBase}" FontSize="34" FontWeight="Bold" VerticalAlignment="Center" Text="Ledig" />
                             </StackPanel>
@@ -250,7 +255,7 @@
                                                                 </ControlTemplate>
                                                             </Button.Template>
                                                         </Button>
-                                                        <TextBlock Grid.Column="1" Style="{StaticResource Figures}" FontSize="44" FontWeight="Bold" VerticalAlignment="Center"
+                                                        <TextBlock x:Name="RowOrder" Grid.Column="1" Style="{StaticResource Figures}" FontSize="44" FontWeight="Bold" VerticalAlignment="Center"
                                                                    Foreground="{StaticResource OkText}" Text="{Binding OrderNumber}" />
                                                         <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="12,0,8,0">
                                                             <TextBlock Style="{StaticResource TextBase}" FontSize="17" Foreground="{StaticResource Ink3}" HorizontalAlignment="Left"
@@ -272,6 +277,12 @@
                                                     <Setter TargetName="Clock" Property="Visibility" Value="Visible" />
                                                     <Setter TargetName="RowTime" Property="Foreground" Value="{StaticResource Warn}" />
                                                     <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                                <!-- On pause (Session): grey, the timer frozen at the time it worked -->
+                                                <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                                                    <Setter TargetName="RowOrder" Property="Foreground" Value="{StaticResource Ink3}" />
+                                                    <Setter TargetName="RowTime" Property="Foreground" Value="{StaticResource Quiet}" />
+                                                    <Setter TargetName="Clock" Property="Foreground" Value="{StaticResource Quiet}" />
                                                 </DataTrigger>
                                             </DataTemplate.Triggers>
                                         </DataTemplate>
@@ -404,6 +415,27 @@
                 <DataTrigger Binding="{Binding IsBusy}" Value="True">
                     <Setter TargetName="MultiDot" Property="Fill" Value="{StaticResource Ok}" />
                     <Setter TargetName="MultiState" Property="Text" Value="{Binding CountText}" />
+                    <Setter TargetName="MultiHint" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+
+                <!-- Session, started with nothing scanned in yet: "Klar – scan elementer" -->
+                <DataTrigger Binding="{Binding IsSessionReady}" Value="True">
+                    <Setter TargetName="State" Property="Text" Value="Startet" />
+                    <Setter TargetName="Hint" Property="Text" Value="{Binding ReadyText}" />
+                    <Setter TargetName="MultiState" Property="Text" Value="Startet" />
+                    <Setter TargetName="MultiHintText" Property="Text" Value="{Binding ReadyText}" />
+                </DataTrigger>
+
+                <!-- Session on pause: the tile turns grey with PAUSE and how long; the elements stay, frozen -->
+                <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                    <Setter TargetName="Panel" Property="Background" Value="{StaticResource Rule}" />
+                    <Setter TargetName="State" Property="Text" Value="PAUSE" />
+                    <Setter TargetName="Time" Property="Text" Value="{Binding PauseText}" />
+                    <Setter TargetName="Time" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Work" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Hint" Property="Visibility" Value="Hidden" />
+                    <Setter TargetName="Order" Property="Foreground" Value="{StaticResource Ink3}" />
+                    <Setter TargetName="MultiState" Property="Text" Value="{Binding PauseText}" />
                     <Setter TargetName="MultiHint" Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
 

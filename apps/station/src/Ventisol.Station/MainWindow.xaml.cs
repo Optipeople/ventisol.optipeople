@@ -389,20 +389,24 @@ public partial class MainWindow : Window
     void OnTileStop(object sender, RoutedEventArgs e)
     {
         if (_editing || Setup.IsOpen || _settings.Mode != StationMode.Scan) return;
+        // An element in progress, or one on pause at a Session station (it ends with a Mark).
         var (s, barcode, elapsed) = sender switch
         {
-            FrameworkElement { DataContext: StationViewModel t } when t.Current is { } b => (t, b, t.ElapsedText),
-            FrameworkElement { DataContext: ActiveRowViewModel r } when r.Station.Has(r.Code) => (r.Station, r.Barcode, r.ElapsedText),
+            FrameworkElement { DataContext: StationViewModel t } when (t.Current ?? t.State.Paused.LastOrDefault()?.Barcode) is { } b => (t, b, t.ElapsedText),
+            FrameworkElement { DataContext: ActiveRowViewModel r } when r.Station.Has(r.Code) || r.Station.State.FindPaused(r.Code) is not null
+                => (r.Station, r.Barcode, r.ElapsedText),
             _ => default((StationViewModel?, Barcode?, string?)),
         };
         if (s is null || barcode is null) return;
         CloseMenu();
         _stopping = (s, barcode);
-        var others = s.State.Active.Count - 1;
+        var paused = s.State.FindPaused(barcode.Raw) is not null;
+        var others = s.State.Active.Count + s.State.Paused.Count - 1;
         StopStation.Text = s.Name.ToUpperInvariant();
         StopTitle.Text = $"Stop ordre {barcode.Order} på {s.Name}?";
-        StopDetail.Text = $"{barcode.PositionLabel} · stk. {barcode.Piece} · i gang {elapsed}\n"
-            + (others > 0 ? $"Kun dette element stoppes. {others} andre er stadig i gang." : "Stationen bliver ledig, og ordren stoppes i OptiPeople.");
+        StopDetail.Text = $"{barcode.PositionLabel} · stk. {barcode.Piece} · {(paused ? "på pause" : "i gang")} {elapsed}\n"
+            + (others > 0 ? $"Kun dette element stoppes. {others} andre er stadig i gang eller på pause."
+                : paused ? "Elementet afsluttes, og stationen bliver ledig." : "Stationen bliver ledig, og ordren stoppes i OptiPeople.");
         StopLayer.Visibility = Visibility.Visible;
         Motion.FadeIn(StopLayer, Motion.Normal);
         Motion.Enter(StopCard, fromY: 16);
@@ -562,12 +566,29 @@ public partial class MainWindow : Window
             KioskAvailable = Updates.Autostart.OwnsEntry(),
             KioskAtOpen = _kiosk,
             PersistKiosk = Updates.Autostart.SetKiosk,
+            PausedPerStation = _vm.Stations.ToDictionary(s => s.Number, s => s.State.Paused.Count),
         };
         // Stations, mode and the OptiCloud login are read at start, so start again with the new ones.
         // Only once they are on the disk: a save that failed leaves the setup open, and says so.
         // Kiosk mode too: a window can't become a kiosk, or a kiosk a window, while it is up.
-        vm.Saved += (_, _) => Restart(vm.KioskChanged);
+        vm.Saved += (_, _) => { EndPausedOnModeChange(); Restart(vm.KioskChanged); };
         Setup.Open(vm);
+    }
+
+    // A station whose Arbejdsform was changed with elements on pause: Gem ends them, as a HOLD would
+    // (docs/plan-scan-commands.md §4), before the restart, so no pause is left without its Session.
+    // A Mark each, recorded like a scan (journal, outbox). Only on a scan station: a viewer records nothing.
+    void EndPausedOnModeChange()
+    {
+        if (_settings.Mode != StationMode.Scan || _showcase) return;
+        var saved = SettingsStore.Load().Stations;
+        var now = DateTimeOffset.Now;
+        foreach (var s in _vm.Stations.Where(s => s.State.Paused.Count > 0))
+        {
+            if (saved.FirstOrDefault(x => x.Number == s.Number)?.WorkMode is not { } mode || mode == s.Config.WorkMode) continue;
+            foreach (var r in _vm.EndPaused(s.Number, now))
+                Log.Write($"{s.Name}: ordre {r.Barcode.Order} ({r.Barcode.Raw}) afsluttet fra pause, arbejdsform skiftet til {OutcomeTexts.ModeName(mode)}");
+        }
     }
 
     // The password first: if the settings then can't be written, the old address is left with the
@@ -1289,7 +1310,7 @@ public partial class MainWindow : Window
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
     // Demo: 1 to 7 scans with that scanner, Shift scans a different element, Ctrl takes the scanner
-    // away and back; in a dev build Alt+V ends every station's shift now. Left and Right change page. Esc closes the menu or layout mode first;
+    // away and back, Alt scans the next command card (START, PAUSE, HOLD); in a dev build Alt+V ends every station's shift now. Left and Right change page. Esc closes the menu or layout mode first;
     // outside kiosk mode it then closes the app, and F11 fills the screen.
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
@@ -1335,6 +1356,13 @@ public partial class MainWindow : Window
             return;
         }
 #endif
+        // Demo: Alt and a station's number scans its next command card, START, PAUSE, HOLD in turn.
+        if (e.Key == Key.System && e.SystemKey is >= Key.D1 and <= Key.D7 && _demoInput)
+        {
+            _demo.Command(e.SystemKey - Key.D0);
+            e.Handled = true;
+            return;
+        }
         if (e.Key is Key.Left or Key.Right) { ShowReport(e.Key == Key.Right); return; }
 
         var n = e.Key switch

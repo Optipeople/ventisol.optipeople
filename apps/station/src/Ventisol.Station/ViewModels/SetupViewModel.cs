@@ -255,7 +255,7 @@ public sealed partial class SetupViewModel : ObservableObject
     public IReadOnlyList<int> MaxActiveOptions { get; } = [.. Enumerable.Range(1, StationConfig.MaxActiveLimit)];
 
     // How many elements are on pause at each station now, by station number, for the warning when
-    // its Arbejdsform changes (SetupRules.ModeChange). Nothing is on pause before Session works.
+    // its Arbejdsform changes (SetupRules.ModeChange); the window gives it from its stations.
     public IReadOnlyDictionary<int, int> PausedPerStation { get; init; } = new Dictionary<int, int>();
 
     // "Marker efter (timer)", for every station: an element in progress longer is marked on its tile.

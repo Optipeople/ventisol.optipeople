@@ -24,6 +24,21 @@ sealed class DemoScanner(MainViewModel vm)
         vm.Scan(scannerNumber, code, DateTimeOffset.Now);
     }
 
+    // The command cards of a Session station, in the order Alt and its number scans them.
+    static readonly string[] Cards = ["VS-START", "VS-PAUSE", "VS-HOLD"];
+    readonly Dictionary<int, int> _nextCard = [];
+
+    // The station's next command card: START, PAUSE, HOLD, then START again. At an Enkel station the
+    // card is refused, as a real one would be.
+    public void Command(int scannerNumber)
+    {
+        var station = vm.Stations.FirstOrDefault(s => s.Number == scannerNumber);
+        if (station is not { ScannerConnected: true }) return;
+        var i = _nextCard.GetValueOrDefault(scannerNumber);
+        _nextCard[scannerNumber] = (i + 1) % Cards.Length;
+        vm.Scan(scannerNumber, Cards[i], DateTimeOffset.Now);
+    }
+
     public void ToggleScanner(int scannerNumber)
     {
         if (vm.Stations.FirstOrDefault(s => s.Number == scannerNumber) is { } station)

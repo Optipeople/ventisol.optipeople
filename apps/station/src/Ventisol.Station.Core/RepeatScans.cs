@@ -11,10 +11,13 @@ public sealed class RepeatScans(TimeSpan window)
 
     public RepeatScans() : this(DefaultWindow) { }
 
-    public bool IsRepeat(int station, Barcode barcode, DateTimeOffset at)
+    public bool IsRepeat(int station, Barcode barcode, DateTimeOffset at) => IsRepeat(station, barcode.Raw, at);
+
+    // The same for any payload, a command card by its word ("VS-START", however the scanner typed it).
+    public bool IsRepeat(int station, string code, DateTimeOffset at)
     {
-        var repeat = _last.TryGetValue(station, out var last) && last.Code == barcode.Raw && at - last.At < window;
-        _last[station] = (barcode.Raw, at);
+        var repeat = _last.TryGetValue(station, out var last) && last.Code == code && at - last.At < window;
+        _last[station] = (code, at);
         return repeat;
     }
 }
