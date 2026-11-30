@@ -622,6 +622,8 @@ export interface OrderStatusSummary {
   elementsSeen: number;
   elementsAssembled: number;
   elementsPacked: number;
+  /** Checked out at a Pakning station (the checklist); 0 without it. */
+  elementsCheckedOut: number;
   startAt: Iso;
   packedAt: Iso | null;
   elapsed: Duration;

@@ -16,7 +16,9 @@ import {
   listDeliveryWeeks,
   listInProgressOrders,
 } from "./index";
-import { IN_PROGRESS_ORDERS, NOW, seedConfig, seedOctober } from "./test-support";
+import type { Scan } from "@/lib/scans";
+import { PACKING, pass, scan } from "@/lib/test-helpers";
+import { CET, element, IN_PROGRESS_ORDERS, local, NOW, seedConfig, seedOctober, TYPE_A } from "./test-support";
 
 const viewer = testClaims("viewer");
 const OCTOBER = { from: "2026-10-01", to: "2026-10-31" };
@@ -419,6 +421,38 @@ describe("getOrderDetail", () => {
 
     const stale = await getOrderDetail(viewer, { orderNo: 50008, now: NOW });
     expect(stale?.notes.map((n) => [n.severity, n.code])).toEqual([["problem", "missing_scan_out"]]);
+  });
+
+  it("an order checked out at Pakning: counted, no time against normal, missing pieces as not checked out", async () => {
+    const checkOut = (time: number, over: Partial<Scan>): Scan =>
+      scan("Out", time, { ...over, ...PACKING, event: "CheckedOut", durationSec: 0 });
+    await db.reset();
+    await seedConfig(db);
+    await seedOctober(db, [
+      {
+        scans: [
+          ...[1, 2, 3].flatMap((piece) =>
+            pass(local("2026-11-12", "07:00", CET), local("2026-11-12", "07:20", CET), element(50011, piece))
+          ),
+          checkOut(local("2026-11-12", "09:00", CET), element(50011, 1)),
+          checkOut(local("2026-11-12", "09:05", CET), element(50011, 2)),
+        ],
+        info: { orderNo: 50011, customer: "Holm Byg", deliveryWeek: 52, deliveryYear: 2026, expectedElements: [{ position: 1, quantity: 3, elementTypeId: TYPE_A }] },
+      },
+    ]);
+    const d = await getOrderDetail(viewer, { orderNo: 50011, now: NOW });
+    expect(d?.order).toMatchObject({ status: "in_progress", elementsCheckedOut: 2, elementsPacked: 2, elements: 3 });
+    const checkouts = d?.intervals.filter((i) => i.isCheckout) ?? [];
+    expect(checkouts.map((i) => [i.stationNo, i.endEvent, i.deviationPercent])).toEqual([
+      [7, "checked_out", null],
+      [7, "checked_out", null],
+    ]);
+    expect(d?.elements.map((e) => e.checkedOutAt != null)).toEqual([true, true, false]);
+    expect(d?.notes.find((n) => n.code === "missing_elements")?.text).toBe(
+      "1 element fra produktionslisten er ikke tjekket ud endnu."
+    );
+    const s = await getOrderStatus(viewer, { orderNo: 50011, now: NOW });
+    expect(s?.elementsCheckedOut).toBe(2);
   });
 
   it("an unknown order is null", async () => {

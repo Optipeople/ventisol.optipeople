@@ -526,16 +526,19 @@ export function deviationNotes(
   }
 
   const missing = order.missingElements ?? [];
-  if (order.elementsPacked > 0 && missing.length > 0) {
-    const pieces = missing.reduce((a, m) => a + Math.max(0, m.expected - m.packed), 0);
+  // With the checklist (Pakning) an element is done when it is checked out.
+  const checklist = intervals.some((i) => i.isCheckout) || (order.elementsCheckedOut ?? 0) > 0;
+  if ((order.elementsPacked > 0 || checklist) && missing.length > 0) {
+    const pieces = missing.reduce((a, m) => a + Math.max(0, m.expected - (checklist ? (m.checkedOut ?? 0) : m.packed)), 0);
+    const what = checklist ? "tjekket ud" : "pakket";
     add({
       severity: "watch",
       code: "missing_elements",
       step: "packing",
       text:
         pieces === 1
-          ? "1 element fra produktionslisten er ikke pakket endnu."
-          : `${pieces} elementer fra produktionslisten er ikke pakket endnu.`,
+          ? `1 element fra produktionslisten er ikke ${what} endnu.`
+          : `${pieces} elementer fra produktionslisten er ikke ${what} endnu.`,
     });
   }
 
@@ -584,17 +587,21 @@ async function orderPartsOn(db: Db, ctx: ReportContext, orderNo: number, now: nu
     ...raw.order,
     currentStationNos: raw.order.currentStationNos ?? [],
     pausedStationNos: raw.order.pausedStationNos ?? [],
+    elementsCheckedOut: raw.order.elementsCheckedOut ?? 0,
   };
 
   const intervals: OrderInterval[] = raw.intervals.map((i) => {
     const d = duration(i.durationSeconds, i.durationWorkingSeconds, ctx.useWorking);
+    // A check-out (Pakning) is a moment: no time to hold against normal.
+    const isCheckout = i.isCheckout ?? i.endEvent === "checked_out";
     return {
       ...i,
+      isCheckout,
       duration: d,
       waitBefore: duration(i.waitBeforeSeconds, i.waitBeforeWorkingSeconds, ctx.useWorking),
       // A pass that lies wholly outside the shifts has 0 working seconds: no comparison then.
       deviationPercent:
-        i.status === "done" && !(d.seconds === 0 && (d.wallSeconds ?? 0) > 0)
+        i.status === "done" && !isCheckout && !(d.seconds === 0 && (d.wallSeconds ?? 0) > 0)
           ? percentChange(d.seconds, i.normalSeconds)
           : null,
     };
@@ -613,6 +620,7 @@ async function orderPartsOn(db: Db, ctx: ReportContext, orderNo: number, now: nu
 
   const elements: OrderElement[] = raw.elements.map((e) => ({
     ...e,
+    checkedOutAt: e.checkedOutAt ?? null,
     stationPath: e.stationPath ?? [],
     pathLabels: (e.stationPath ?? []).map((no) => names[no] ?? `Station nr. ${no}`),
     total: duration(e.totalSeconds, e.totalWorkingSeconds, ctx.useWorking),
@@ -677,6 +685,7 @@ export async function getOrderStatus(
       elementsSeen: o.elementsSeen,
       elementsAssembled: o.elementsAssembled,
       elementsPacked: o.elementsPacked,
+      elementsCheckedOut: o.elementsCheckedOut,
       startAt: o.startAt,
       packedAt: o.packedAt,
       elapsed: o.elapsed,

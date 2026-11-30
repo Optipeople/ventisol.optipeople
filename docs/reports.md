@@ -213,7 +213,17 @@ passes) and `rpt.order_documents`. Null when the order does not exist.
   points at the step.
 - `elements`: section 6, with `pathLabels` (the stations in order).
 - `intervals`: every pass with duration, wait before, the normal time for the
-  station and element type, and `deviationPercent` against it.
+  station and element type, and `deviationPercent` against it. A check-out at
+  Pakning (`isCheckout`) is a moment: `deviationPercent` null, never a
+  `slow_pass`.
+- With check-outs on the order, the page shows the **Pakkeliste** panel
+  (`lib/orders-view/packing.ts`, `packingList`): the positions of the 3E list
+  with a chip per piece, lit when checked out (the time on hover), red
+  outlined when it went back to production after its check-out, amber for an
+  extra (not on the list, never counted). The counter reads "12 af 18 tjekket
+  ud", or "5 tjekket ud · listen kendes ikke" without a list or with an Antal
+  unreadable. The elements table gets a "Tjekket ud" column, and the tile
+  "Elementer pakket" reads "12 af 18 tjekket ud" (`order.elementsCheckedOut`).
 - `notes` and `notesHeadline`: the deviation notes below.
 - `documents`: section 5 of this file.
 
@@ -229,7 +239,7 @@ and, where it applies, step, station, barcode and seconds.
 | `rework` | problem | an element came back to a station it had left |
 | `long_wait` | problem | an element waited longer than `long_dwell_threshold_minutes` before a station |
 | `slow_pass` | watch | a finished pass took more than `slow_threshold_percent` over the normal time |
-| `missing_elements` | watch | something is packed and a position on the 3E list is not fully packed |
+| `missing_elements` | watch | something is packed and a position on the 3E list is not fully packed; with check-outs on the order, "ikke tjekket ud" and counted on `checkedOut` |
 
 The headline is "Her gik det galt" with at least one problem, "Hold øje med"
 with only watch notes, and "Ingen afvigelser" with none. A pass that lies

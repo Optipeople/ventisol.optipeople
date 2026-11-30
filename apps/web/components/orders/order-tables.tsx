@@ -37,7 +37,11 @@ function elementState(e: OrderElement): { text: string; className: string } {
   return { text: "Undervejs", className: muted };
 }
 
-export function ElementsTable({ elements }: { elements: OrderElement[] }) {
+/**
+ * `checkedOut`: the elements checked out once at a Pakning station (the
+ * checklist is in use): adds the "Tjekket ud" column. Left out, no column.
+ */
+export function ElementsTable({ elements, checkedOut }: { elements: OrderElement[]; checkedOut?: Set<string> }) {
   return (
     <TableFrame>
       <DataTable stickyHeader>
@@ -49,6 +53,7 @@ export function ElementsTable({ elements }: { elements: OrderElement[] }) {
           <DataTableHeader align="right">Tid</DataTableHeader>
           <DataTableHeader align="right">Omarbejde</DataTableHeader>
           <DataTableHeader>Status</DataTableHeader>
+          {checkedOut && <DataTableHeader>Tjekket ud</DataTableHeader>}
         </DataTableHead>
         <DataTableBody>
           {elements.map((e) => {
@@ -83,6 +88,19 @@ export function ElementsTable({ elements }: { elements: OrderElement[] }) {
                     <span className="ml-2 text-[12px] text-[var(--ds-red-dark)]">mangler ud-scanning</span>
                   )}
                 </DataTableCell>
+                {checkedOut && (
+                  <DataTableCell className="whitespace-nowrap tabular-nums">
+                    {e.checkedOutAt ? (
+                      formatDayTime(e.checkedOutAt)
+                    ) : checkedOut.has(e.barcode) ? (
+                      <span className="text-[var(--ds-red-dark)]" title="Tjekket ud, og siden scannet ind på en montagestation">
+                        Tilbage i produktion
+                      </span>
+                    ) : (
+                      <span className={muted}>Ikke endnu</span>
+                    )}
+                  </DataTableCell>
+                )}
               </DataTableRow>
             );
           })}
@@ -146,7 +164,9 @@ export function PassesTable({ intervals, elements }: { intervals: OrderInterval[
                           title={
                             i.endEvent === "shift_end"
                               ? "Ikke scannet ud: stationen stoppede elementet ved vagtskifte"
-                              : `Sluttet med kommandokortet ${endEventLabel(i.endEvent)?.toUpperCase()}`
+                              : i.isCheckout
+                                ? "Tjekket ud på pakkelisten: et øjeblik, ingen tid pr. stk."
+                                : `Sluttet med kommandokortet ${endEventLabel(i.endEvent)?.toUpperCase()}`
                           }
                         >
                           ({endEventLabel(i.endEvent)})
@@ -164,16 +184,16 @@ export function PassesTable({ intervals, elements }: { intervals: OrderInterval[
                   )}
                 </DataTableCell>
                 <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
-                  {i.status === "missing_out" || i.status === "paused" ? "" : formatMinutes(i.duration.seconds)}
+                  {i.status === "missing_out" || i.status === "paused" || (i.isCheckout && i.startEstimated) ? "" : formatMinutes(i.duration.seconds)}
                 </DataTableCell>
                 <DataTableCell align="right" className={`whitespace-nowrap tabular-nums ${i.normalSeconds == null ? muted : ""}`}>
-                  {formatMinutes(i.normalSeconds)}
+                  {i.isCheckout ? "" : formatMinutes(i.normalSeconds)}
                 </DataTableCell>
                 <DataTableCell
                   align="right"
                   className={`whitespace-nowrap tabular-nums ${i.deviationPercent != null && i.deviationPercent > 0 ? "text-[var(--ds-red-dark)]" : ""} ${i.deviationPercent == null ? muted : ""}`}
                 >
-                  {i.deviationPercent == null ? (i.status === "done" ? NO_DATA : "") : formatSignedPercent(i.deviationPercent)}
+                  {i.deviationPercent == null ? (i.status === "done" && !i.isCheckout ? NO_DATA : "") : formatSignedPercent(i.deviationPercent)}
                 </DataTableCell>
                 <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
                   {i.waitBefore.seconds == null ? <span className={muted}>Første</span> : formatDuration(i.waitBefore.seconds)}

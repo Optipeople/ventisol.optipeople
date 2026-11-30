@@ -5,9 +5,11 @@ import { DeliveryStatusTag } from "@/components/orders/delivery-status-tag";
 import { DeviationNotes } from "@/components/orders/deviation-notes";
 import { OrderDocuments } from "@/components/orders/order-documents";
 import { ElementsTable, PassesTable } from "@/components/orders/order-tables";
+import { PackingListPanel } from "@/components/orders/packing-list";
 import { RouteGantt, StepsTable } from "@/components/orders/route-gantt";
 import { requireCapability } from "@/lib/auth";
 import { orderLists, pickDocument } from "@/lib/orders-view/documents";
+import { packingList } from "@/lib/orders-view/packing";
 import { CLOCK_LABELS, ordersHref } from "@/lib/orders-view/params";
 import {
   formatCount,
@@ -73,6 +75,9 @@ export default async function OrderPage({ params, searchParams }: { params: Para
   const packed = order.status === "packed";
   const document = pickDocument(detail.documents, wantedDoc);
   const back = ordersHref({ view: packed ? "finished" : "in-progress", clock });
+  // The checklist (Arbejdsform Pakning): only on an order checked out at all.
+  const packing = packingList(orderLists(detail.documents).positions, detail.elements, detail.intervals);
+  const everCheckedOut = packing ? new Set(detail.intervals.filter((i) => i.isCheckout).map((i) => i.barcode)) : undefined;
 
   return (
     <PageShell width="wide">
@@ -120,6 +125,16 @@ export default async function OrderPage({ params, searchParams }: { params: Para
         <EmptyState>Ingen passager er scannet på ordren endnu.</EmptyState>
       )}
 
+      {packing && (
+        <>
+          <SectionTitle
+            title="Pakkeliste"
+            aside="Elementerne tjekket ud ved pakning. Hold musen over et stykke for tidspunktet."
+          />
+          <PackingListPanel list={packing} />
+        </>
+      )}
+
       <SectionTitle
         title="Elementer"
         aside={
@@ -129,7 +144,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
         }
       />
       {detail.elements.length > 0 ? (
-        <ElementsTable elements={detail.elements} />
+        <ElementsTable elements={detail.elements} checkedOut={everCheckedOut} />
       ) : (
         <EmptyState>Ingen elementer er scannet endnu.</EmptyState>
       )}
@@ -197,6 +212,13 @@ function deadline(order: OrderHeader): { value: string; hint?: string } {
   return { value: `Uge ${order.deliveryWeek}`, hint: order.dueAt ? `Frist ${formatDayTime(order.dueAt)}` : undefined };
 }
 
+/** "Elementer pakket": "12 af 18 tjekket ud" once the order is checked out at Pakning, else "12 af 18". */
+function packedValue(order: OrderHeader): string {
+  return order.elementsCheckedOut > 0
+    ? `${formatNumber(order.elementsCheckedOut)} af ${formatNumber(order.elements)} tjekket ud`
+    : `${formatNumber(order.elementsPacked)} af ${formatNumber(order.elements)}`;
+}
+
 function elementsHint(order: OrderHeader): string {
   return order.expectedSource === "scans" ? "Uden produktionsliste: kun de scannede" : `${formatNumber(order.elementsSeen)} scannet`;
 }
@@ -215,9 +237,9 @@ function PackedTiles({ order }: { order: OrderHeader }) {
       <KpiTile label="Leveringsuge" value={due.value} hint={due.hint} bad={order.onTime === false} />
       <KpiTile
         label="Elementer pakket"
-        value={`${formatNumber(order.elementsPacked)} af ${formatNumber(order.elements)}`}
+        value={packedValue(order)}
         hint={elementsHint(order)}
-        bad={order.elementsPacked < order.elements}
+        bad={(order.elementsCheckedOut > 0 ? order.elementsCheckedOut : order.elementsPacked) < order.elements}
       />
     </>
   );
@@ -255,7 +277,7 @@ function InProgressTiles({ order }: { order: OrderHeader }) {
       <KpiTile label="Leveringsuge" value={due.value} hint={due.hint} bad={order.deliveryStatus === "late"} />
       <KpiTile
         label="Elementer pakket"
-        value={`${formatNumber(order.elementsPacked)} af ${formatNumber(order.elements)}`}
+        value={packedValue(order)}
         hint={`${formatNumber(order.elementsAssembled)} samlet. ${elementsHint(order)}`}
       />
     </>
