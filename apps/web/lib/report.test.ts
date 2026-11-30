@@ -157,6 +157,25 @@ describe("pairScans", () => {
     expect(backward).toEqual(forward);
   });
 
+  it("pairs a Pause Out and a Resume In as ordinary passes and ignores a Mark (the old pairing)", () => {
+    const ivs = pairScans(
+      [
+        scan("In", at("07:00")),
+        scan("Out", at("07:30"), { event: "Pause", durationSec: 1800 }),
+        scan("In", at("07:45"), { event: "Resume" }),
+        scan("Out", at("08:00"), { event: "Pause", durationSec: 900 }),
+        scan("Mark", at("08:20"), { event: "Hold" }),
+        // A Mark on its own: no time, no pass.
+        scan("Mark", at("09:00"), { event: "Undo", barcode: "058557010101" }),
+      ],
+      at("12:00")
+    );
+    expect(ivs.map((iv) => [iv.start, iv.end, iv.inProgress, iv.autoStopped])).toEqual([
+      [at("07:00"), at("07:30"), false, false],
+      [at("07:45"), at("08:00"), false, false],
+    ]);
+  });
+
   it("pairs In and Out with the same timestamp as a zero-length pass", () => {
     const t = at("07:00");
     const ivs = pairScans([scan("Out", t), scan("In", t)], at("12:00"));

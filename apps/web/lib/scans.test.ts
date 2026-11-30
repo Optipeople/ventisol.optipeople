@@ -138,6 +138,29 @@ describe("parseScanRow", () => {
     expect(toRawScan({ id: "r", values: { ...values, direction: "Sideways" } })?.direction).toBeNull();
   });
 
+  // Every row kind of docs/plan-scan-commands.md §6.1: Direction and Event as
+  // OptiCloud holds them, and what the portal makes of them.
+  it.each([
+    ["In", undefined, "In", null, undefined],
+    ["Out", undefined, "Out", null, undefined],
+    ["Out", "Pause", "Out", "Pause", "Pause"],
+    ["In", "Resume", "In", "Resume", "Resume"],
+    ["Out", "Hold", "Out", "Hold", "Hold"],
+    ["Mark", "Hold", "Mark", "Hold", "Hold"],
+    ["Out", "CheckedOut", "Out", "CheckedOut", "CheckedOut"],
+    ["Mark", "Undo", "Mark", "Undo", "Undo"],
+    ["Out", "ShiftEnd", "Out", "ShiftEnd", "ShiftEnd"],
+    ["Mark", "ShiftEnd", "Mark", "ShiftEnd", "ShiftEnd"],
+  ] as const)("maps a %s row with Event %s", (direction, event, rawDirection, rawEvent, scanEvent) => {
+    const row = { id: "r", values: event === undefined ? { ...values, direction } : { ...values, direction, Event: event } };
+    expect(toRawScan(row)).toMatchObject({ direction: rawDirection, event: rawEvent });
+    const scan = parseScanRow(row);
+    expect(scan?.direction).toBe(direction);
+    expect(scan?.event).toBe(scanEvent);
+    // A row without the column reads exactly as before it existed.
+    if (event === undefined) expect(scan).not.toHaveProperty("event");
+  });
+
   it("rejects a row without direction, time or station", () => {
     expect(parseScanRow({ id: "a", values: { ...values, direction: "Sideways" } })).toBeNull();
     expect(parseScanRow({ id: "b", values: { ...values, scanTime: null } })).toBeNull();
