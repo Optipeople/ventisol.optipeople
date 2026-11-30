@@ -479,6 +479,36 @@ describe("pairHistory with pauses", () => {
     expect(stale.map((iv) => [iv.status, iv.endEvent])).toEqual([["done", "pause"]]);
   });
 
+  it("a PAUSE and a START in the same second: the Pause Out ends the pass, the Resume opens the next", () => {
+    const a = scan("In", at("10:00"), STATION_30);
+    const b = scan("Out", at("10:30"), { ...STATION_30, event: "Pause", durationSec: 1800 });
+    const c = scan("In", at("10:30"), { ...STATION_30, event: "Resume" });
+    // Handed in either way round.
+    for (const scans of [[a, b, c], [a, c, b]]) {
+      const ivs = pairHistory(scans, { now: at("11:00") });
+      expect(ivs.map((iv) => [iv.status, iv.start, iv.end, iv.startEvent, iv.endEvent, iv.visit])).toEqual([
+        ["done", a.time, b.time, null, "pause", 1],
+        ["open", c.time, null, "resume", null, 1],
+      ]);
+    }
+  });
+
+  it("a late Pause Out after a ShiftEnd ends that pass on pause: the element is paused", () => {
+    const a = scan("In", at("13:20"), STATION_30);
+    const b = scan("Out", at("14:00"), { ...STATION_30, event: "ShiftEnd", durationSec: 2400 });
+    const late = scan("Out", at("14:30"), { ...STATION_30, event: "Pause", durationSec: 4200 });
+    const ivs = pairHistory([a, b, late], { now: at("15:00") });
+    expect(ivs.map((iv) => [iv.status, iv.start, iv.end, iv.endEvent])).toEqual([
+      ["done", a.time, late.time, "pause"],
+      ["paused", late.time, null, null],
+    ]);
+    // A Mark still closes it.
+    const mark = scan("Mark", at("14:45"), { ...STATION_30, event: "Hold" });
+    expect(pairHistory([a, b, late, mark], { now: at("15:00") }).map((iv) => [iv.status, iv.endEvent])).toEqual([
+      ["done", "hold"],
+    ]);
+  });
+
   it("a paused element scanned anywhere since is not paused here", () => {
     const scans = [
       scan("In", at("08:00"), STATION_30),

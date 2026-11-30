@@ -317,6 +317,22 @@ describe("deriveStationDay with pauses and visits (command cards)", () => {
     expect(f).toMatchObject({ countThrough: 2, pausedSeconds: 30 * MIN, busySeconds: 90 * MIN, idleSeconds: 0 });
   });
 
+  it("a pause the element left for another station ends there: a later START is another pause's", () => {
+    // PAUSE at S30 10:30, at S20 10:40 to 10:50, back at S30 11:00, PAUSE 11:30, START 12:00.
+    const S20 = { station: "Station 20", stationNo: 2 };
+    const scans = [
+      scan("In", at("10:00"), { ...el(1), ...S30 }),
+      scan("Out", at("10:30"), { ...el(1), ...S30, event: "Pause", durationSec: 30 * MIN }),
+      ...pass(at("10:40"), at("10:50"), { ...el(1), ...S20 }),
+      scan("In", at("11:00"), { ...el(1), ...S30 }),
+      scan("Out", at("11:30"), { ...el(1), ...S30, event: "Pause", durationSec: 30 * MIN }),
+      scan("In", at("12:00"), { ...el(1), ...S30, event: "Resume" }),
+      scan("Out", at("12:30"), { ...el(1), ...S30, durationSec: 30 * MIN }),
+    ];
+    const f = facts(scans, at("13:00"), {}, DAY, 3) as StationDayFactsRow;
+    expect(f.pausedSeconds).toBe(30 * MIN);
+  });
+
   it("passes the 60 minute rule joins are one piece too, counted on the day the visit ends", () => {
     // Out 07:10, back in at 07:40 (a short break): one visit of 20 minutes.
     const scans = [...pass(at("07:00"), at("07:10"), el(1)), ...pass(at("07:40"), at("07:50"), el(1))];

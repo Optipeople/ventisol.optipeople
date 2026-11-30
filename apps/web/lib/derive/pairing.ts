@@ -77,15 +77,23 @@ export interface PairOptions {
   calendar?: WorkCalendar;
 }
 
-const TIE_ORDER: Record<Scan["direction"], number> = { In: 0, Out: 1, Mark: 2 };
-
 /**
- * Chronological; on a tie In, then Out, then Mark, so a zero-length pass still
- * pairs and a Mark (closing a pause, an Undo) comes after the Out it is about.
+ * On a tie: an ordinary In, a Pause Out, a Resume In, any other Out, a Mark.
+ * An In before an Out so a zero-length pass still pairs; a Pause Out before
+ * the Resume In of a START in the same second, or the Resume would supersede
+ * the running pass and the Pause Out pair with nothing; a Mark (closing a
+ * pause, an Undo) after the Out it is about.
  */
+function tieRank(s: Scan): number {
+  if (s.direction === "Mark") return 4;
+  if (s.direction === "In") return s.event === "Resume" ? 2 : 0;
+  return s.event === "Pause" ? 1 : 3;
+}
+
+/** Chronological; on a tie as `tieRank`. */
 function byTime(a: Scan, b: Scan): number {
   if (a.time !== b.time) return a.time - b.time;
-  return TIE_ORDER[a.direction] - TIE_ORDER[b.direction];
+  return tieRank(a) - tieRank(b);
 }
 
 const pairKey = (s: Scan) => `${s.barcode}\u0000${stationKey(s)}`;
@@ -160,7 +168,7 @@ function inProgress(fresh: Scan[], opts: PairOptions): Set<Scan> {
 
 /**
  * Pairs In and Out per station (StationNo) and barcode over whatever scans
- * are handed in, oldest first, an In before an Out at the same time.
+ * are handed in, oldest first; on a tie in time as `tieRank`.
  *
  * - In then Out: a done interval.
  * - A second In while one is open on the same element and station: the later
@@ -273,7 +281,9 @@ export function pairHistory(scans: Scan[], opts: PairOptions): PairedInterval[] 
       // A late Out after a ShiftEnd: within 12 hours it ends the pass, later it is skipped.
       if (scan.time - stopped.end <= LATE_OUT_MAX_MS) {
         Object.assign(stopped, { end: scan.time, outScanId: scan.id, ...ending(scan) });
-        closed.delete(key);
+        // A late Pause Out leaves the pass on pause: a Mark may still close it,
+        // and it gets its paused row.
+        if (stopped.endEvent !== "pause") closed.delete(key);
       }
       continue;
     }

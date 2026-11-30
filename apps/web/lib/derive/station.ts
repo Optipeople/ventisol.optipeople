@@ -144,14 +144,18 @@ export function deriveStationDay(
 
   // Pause: from a Pause Out to the Resume In of the same element here, or to
   // now while it is on pause. A pause a Hold ended (a Mark) has no time of its
-  // own: its pass ends at the Pause Out as any pass.
+  // own: its pass ends at the Pause Out as any pass. Nor has one the element
+  // left: scanned at another station it leaves the paused set
+  // (plan-scan-commands.md §5.2), so its next pass here is an ordinary In and
+  // a later Resume belongs to a later pause.
   const pauseSpans: Span[] = [];
   for (const m of counted) {
     if (m.row.status !== "done" || m.row.endEvent !== "pause" || m.end == null) continue;
     const pauseEnd = m.end;
-    const resumed = counted
-      .filter((r) => r.row.barcode === m.row.barcode && r.row.startEvent === "resume" && r.start >= pauseEnd)
+    const next = counted
+      .filter((r) => r !== m && r.row.barcode === m.row.barcode && r.start >= pauseEnd)
       .sort((a, b) => a.start - b.start)[0];
+    const resumed = next?.row.startEvent === "resume" ? next : undefined;
     if (resumed) pauseSpans.push([pauseEnd, resumed.start]);
     else if (pausedOut.has(m.row.outScanId)) pauseSpans.push([pauseEnd, Math.max(pauseEnd, ctx.now)]);
   }
