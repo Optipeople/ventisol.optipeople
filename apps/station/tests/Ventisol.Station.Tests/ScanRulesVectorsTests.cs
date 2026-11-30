@@ -15,10 +15,10 @@ public class ScanRulesVectorsTests
 
     // A case tagged "needs" waits for a rule not built yet (see the file's _doc): "events" for Session
     // (Event, Mark, pause chains), "shift-end" for the stop at shift end. It is left out here until
-    // the step that builds it adds the tag to this list.
-    static readonly string[] Built = ["shift-end", "events"];
+    // the step that builds it adds the tag to this list. "checkout" for Pakning's check-outs and undos.
+    static readonly string[] Built = ["shift-end", "events", "checkout"];
 
-    static readonly string[] Known = ["events", "shift-end"];
+    static readonly string[] Known = ["events", "shift-end", "checkout"];
 
     static string? Needs(JsonElement c) => c.TryGetProperty("needs", out var n) ? n.GetString() : null;
 

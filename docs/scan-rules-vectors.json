@@ -37,7 +37,16 @@
     "  inProgress entries gain beforeSec, compared when given: the chain's passes before its latest In.",
     "  A late Out: an Out with no open In, at most 12 h after a ShiftEnd Out of the same element at the",
     "       same station with no In between, ends that record instead (endEvent Scan). Later than 12 h",
-    "       it is skipped."
+    "       it is skipped.",
+    "",
+    "Pakning (docs/plan-packing-checklist.md §5, §7). A case with \"needs\": \"checkout\" uses them; a",
+    "suite skips it until it builds the rule (the station with plan step 2, the web with step 3).",
+    "  A check-out: an Out with event CheckedOut at a Packing station, durationSec 0 (or the seconds since",
+    "       its open In there). It pairs like any Out: a record of no length, or its pass; endEvent CheckedOut.",
+    "       It is never a late Out: with no open In it is its own record.",
+    "  An undo: a Mark with event Undo. It cancels the latest CheckedOut record of the same barcode at",
+    "       the same station that ends at or before it and is not cancelled yet, and drops itself; with",
+    "       none, it does nothing."
   ],
   "cases": [
     {
@@ -471,6 +480,135 @@
       "expected": {
         "done": [ { "barcode": "058556050103", "stationNo": 1, "start": "2026-10-21T04:10:00Z", "end": "2026-10-21T04:40:00Z", "activeSec": 1800 } ],
         "inProgress": [ { "stationNo": 2, "barcode": "058557010101", "since": "2026-10-21T04:15:00Z" } ],
+        "paused": []
+      }
+    },
+    {
+      "name": "checkout: a check-out is an Out of 0 seconds with no In, a record of no length",
+      "needs": "checkout",
+      "now": "2026-10-21T10:30:00Z", "todayStart": "2026-10-20T22:00:00Z", "windowStart": "2026-10-19T22:30:00Z",
+      "events": [
+        { "id": "00000000-0000-0000-0027-000000000001", "barcode": "058830020101", "stationNo": 1, "station": "Station 10", "stationKind": "Assembly", "direction": "In", "time": "2026-10-21T06:00:00Z", "durationSec": null },
+        { "id": "00000000-0000-0000-0027-000000000002", "barcode": "058830020101", "stationNo": 1, "station": "Station 10", "stationKind": "Assembly", "direction": "Out", "time": "2026-10-21T06:10:00Z", "durationSec": 600 },
+        { "id": "00000000-0000-0000-0027-000000000003", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T08:00:00Z", "durationSec": 0 }
+      ],
+      "expected": {
+        "done": [
+          { "barcode": "058830020101", "stationNo": 1, "start": "2026-10-21T06:00:00Z", "end": "2026-10-21T06:10:00Z", "activeSec": 600 },
+          { "barcode": "058830020101", "stationNo": 7, "start": "2026-10-21T08:00:00Z", "end": "2026-10-21T08:00:00Z", "activeSec": 0, "endEvent": "CheckedOut" }
+        ],
+        "inProgress": [],
+        "paused": []
+      }
+    },
+    {
+      "name": "checkout: a check-out of an element in progress at packing ends its pass",
+      "needs": "checkout",
+      "now": "2026-10-21T10:30:00Z", "todayStart": "2026-10-20T22:00:00Z", "windowStart": "2026-10-19T22:30:00Z",
+      "events": [
+        { "id": "00000000-0000-0000-0028-000000000001", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "In", "time": "2026-10-21T07:50:00Z", "durationSec": null },
+        { "id": "00000000-0000-0000-0028-000000000002", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T08:00:00Z", "durationSec": 600 }
+      ],
+      "expected": {
+        "done": [
+          { "barcode": "058830020101", "stationNo": 7, "start": "2026-10-21T07:50:00Z", "end": "2026-10-21T08:00:00Z", "activeSec": 600, "endEvent": "CheckedOut" }
+        ],
+        "inProgress": [],
+        "paused": []
+      }
+    },
+    {
+      "name": "checkout: an Undo (a Mark) drops itself and the check-out it cancels",
+      "needs": "checkout",
+      "now": "2026-10-21T10:30:00Z", "todayStart": "2026-10-20T22:00:00Z", "windowStart": "2026-10-19T22:30:00Z",
+      "events": [
+        { "id": "00000000-0000-0000-0029-000000000001", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T08:00:00Z", "durationSec": 0 },
+        { "id": "00000000-0000-0000-0029-000000000002", "barcode": "058830030101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T08:01:00Z", "durationSec": 0 },
+        { "id": "00000000-0000-0000-0029-000000000003", "barcode": "058830030101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Mark", "event": "Undo", "time": "2026-10-21T08:02:00Z", "durationSec": null }
+      ],
+      "expected": {
+        "done": [
+          { "barcode": "058830020101", "stationNo": 7, "start": "2026-10-21T08:00:00Z", "end": "2026-10-21T08:00:00Z", "activeSec": 0, "endEvent": "CheckedOut" }
+        ],
+        "inProgress": [],
+        "paused": []
+      }
+    },
+    {
+      "name": "checkout: a check-out after a rework In is a new record, the first one stays",
+      "needs": "checkout",
+      "now": "2026-10-21T10:30:00Z", "todayStart": "2026-10-20T22:00:00Z", "windowStart": "2026-10-19T22:30:00Z",
+      "events": [
+        { "id": "00000000-0000-0000-0030-000000000001", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T08:00:00Z", "durationSec": 0 },
+        { "id": "00000000-0000-0000-0030-000000000002", "barcode": "058830020101", "stationNo": 3, "station": "Station 30", "stationKind": "Assembly", "direction": "In", "time": "2026-10-21T09:00:00Z", "durationSec": null },
+        { "id": "00000000-0000-0000-0030-000000000003", "barcode": "058830020101", "stationNo": 3, "station": "Station 30", "stationKind": "Assembly", "direction": "Out", "time": "2026-10-21T09:20:00Z", "durationSec": 1200 },
+        { "id": "00000000-0000-0000-0030-000000000004", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T10:00:00Z", "durationSec": 0 }
+      ],
+      "expected": {
+        "done": [
+          { "barcode": "058830020101", "stationNo": 7, "start": "2026-10-21T08:00:00Z", "end": "2026-10-21T08:00:00Z", "activeSec": 0, "endEvent": "CheckedOut" },
+          { "barcode": "058830020101", "stationNo": 3, "start": "2026-10-21T09:00:00Z", "end": "2026-10-21T09:20:00Z", "activeSec": 1200 },
+          { "barcode": "058830020101", "stationNo": 7, "start": "2026-10-21T10:00:00Z", "end": "2026-10-21T10:00:00Z", "activeSec": 0, "endEvent": "CheckedOut" }
+        ],
+        "inProgress": [],
+        "paused": []
+      }
+    },
+    {
+      "name": "checkout: an Undo cancels only the latest check-out of its barcode at its station, once",
+      "needs": "checkout",
+      "now": "2026-10-21T10:30:00Z", "todayStart": "2026-10-20T22:00:00Z", "windowStart": "2026-10-19T22:30:00Z",
+      "events": [
+        { "id": "00000000-0000-0000-0031-000000000001", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T08:00:00Z", "durationSec": 0 },
+        { "id": "00000000-0000-0000-0031-000000000002", "barcode": "058830020101", "stationNo": 3, "station": "Station 30", "stationKind": "Assembly", "direction": "In", "time": "2026-10-21T09:00:00Z", "durationSec": null },
+        { "id": "00000000-0000-0000-0031-000000000003", "barcode": "058830020101", "stationNo": 3, "station": "Station 30", "stationKind": "Assembly", "direction": "Out", "time": "2026-10-21T09:20:00Z", "durationSec": 1200 },
+        { "id": "00000000-0000-0000-0031-000000000004", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T10:00:00Z", "durationSec": 0 },
+        { "id": "00000000-0000-0000-0031-000000000005", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Mark", "event": "Undo", "time": "2026-10-21T10:05:00Z", "durationSec": null },
+        { "id": "00000000-0000-0000-0031-000000000006", "barcode": "058830020101", "stationNo": 1, "station": "Station 10", "stationKind": "Assembly", "direction": "Mark", "event": "Undo", "time": "2026-10-21T10:06:00Z", "durationSec": null }
+      ],
+      "expected": {
+        "done": [
+          { "barcode": "058830020101", "stationNo": 7, "start": "2026-10-21T08:00:00Z", "end": "2026-10-21T08:00:00Z", "activeSec": 0, "endEvent": "CheckedOut" },
+          { "barcode": "058830020101", "stationNo": 3, "start": "2026-10-21T09:00:00Z", "end": "2026-10-21T09:20:00Z", "activeSec": 1200 }
+        ],
+        "inProgress": [],
+        "paused": []
+      }
+    },
+    {
+      "name": "checkout: two Undos cancel two check-outs; an Undo with none left does nothing",
+      "needs": "checkout",
+      "now": "2026-10-21T10:30:00Z", "todayStart": "2026-10-20T22:00:00Z", "windowStart": "2026-10-19T22:30:00Z",
+      "events": [
+        { "id": "00000000-0000-0000-0032-000000000001", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T08:00:00Z", "durationSec": 0 },
+        { "id": "00000000-0000-0000-0032-000000000002", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T08:30:00Z", "durationSec": 0 },
+        { "id": "00000000-0000-0000-0032-000000000003", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Mark", "event": "Undo", "time": "2026-10-21T09:00:00Z", "durationSec": null },
+        { "id": "00000000-0000-0000-0032-000000000004", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Mark", "event": "Undo", "time": "2026-10-21T09:01:00Z", "durationSec": null },
+        { "id": "00000000-0000-0000-0032-000000000005", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Mark", "event": "Undo", "time": "2026-10-21T09:02:00Z", "durationSec": null },
+        { "id": "00000000-0000-0000-0032-000000000006", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T09:10:00Z", "durationSec": 0 }
+      ],
+      "expected": {
+        "done": [
+          { "barcode": "058830020101", "stationNo": 7, "start": "2026-10-21T09:10:00Z", "end": "2026-10-21T09:10:00Z", "activeSec": 0, "endEvent": "CheckedOut" }
+        ],
+        "inProgress": [],
+        "paused": []
+      }
+    },
+    {
+      "name": "checkout: a check-out is never a late Out of a stop at shift end",
+      "needs": "checkout",
+      "now": "2026-10-21T10:00:00Z", "todayStart": "2026-10-20T22:00:00Z", "windowStart": "2026-10-19T22:00:00Z",
+      "events": [
+        { "id": "00000000-0000-0000-0033-000000000001", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "In", "time": "2026-10-20T19:00:00Z", "durationSec": null },
+        { "id": "00000000-0000-0000-0033-000000000002", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "ShiftEnd", "time": "2026-10-20T20:00:00Z", "durationSec": 3600 },
+        { "id": "00000000-0000-0000-0033-000000000003", "barcode": "058830020101", "stationNo": 7, "station": "Pakning", "stationKind": "Packing", "direction": "Out", "event": "CheckedOut", "time": "2026-10-21T06:00:00Z", "durationSec": 0 }
+      ],
+      "expected": {
+        "done": [
+          { "barcode": "058830020101", "stationNo": 7, "start": "2026-10-21T06:00:00Z", "end": "2026-10-21T06:00:00Z", "activeSec": 0, "endEvent": "CheckedOut" }
+        ],
+        "inProgress": [],
         "paused": []
       }
     }

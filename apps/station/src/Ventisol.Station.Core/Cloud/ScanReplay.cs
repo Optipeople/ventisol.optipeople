@@ -50,6 +50,10 @@ public static class ScanReplay
     // - A late Out (docs/plan-shift-end.md §4.6): an Out with no open In, when the last record of that
     //   station and barcode ended with ShiftEnd at most ShiftEndRule.LateOutWins before, ends that
     //   record instead (EndEvent Scan); later than that it is skipped.
+    // - Pakning (docs/plan-packing-checklist.md §5): an Out with CheckedOut pairs like any Out (a
+    //   record of no length when it has no In; DurationSec 0), but is never a late Out. A Mark with
+    //   Undo cancels the latest CheckedOut record of its barcode at its station not cancelled yet, and
+    //   is itself dropped; with none, it does nothing.
     // - Done: with today, only records that end at or after today (one spanning midnight counts
     //   for the day it ends); without, all.
     // Each ScanId counts once. Stations come from the settings by number, so records compare
@@ -70,6 +74,8 @@ public static class ScanReplay
         // Records that ended with ShiftEnd, when that stop was (the Out's or the Mark's time), and
         // whether an Out ended it (only then can a late Out follow).
         var stops = new Dictionary<int, (DateTimeOffset At, bool ByOut)>();
+        // Check-outs an Undo cancelled (indexes into records).
+        var undone = new HashSet<int>();
 
         StationConfig StationOf(ScanEvent e) => known.GetValueOrDefault(e.StationNo) ?? new StationConfig(e.StationNo, e.Station, e.StationKind);
 
@@ -95,7 +101,16 @@ public static class ScanReplay
             // A Mark carries no time and never pairs. One that closes a pause ends that chain.
             if (e.Direction == ScanDirection.Mark)
             {
-                if (paused.ContainsKey(key))
+                if (e.Event == ScanEventKind.Undo)
+                {
+                    for (var i = records.Count - 1; i >= 0; i--)
+                        if (!undone.Contains(i) && records[i] is { IsCheckout: true } r && r.Station.Number == e.StationNo && r.Barcode.Raw == e.Barcode.Raw && r.End <= e.At)
+                        {
+                            undone.Add(i);
+                            break;
+                        }
+                }
+                else if (paused.ContainsKey(key))
                 {
                     var i = EndPause(key, e.Event);
                     if (e.Event == ScanEventKind.ShiftEnd) stops[i] = (e.At, false);
@@ -128,7 +143,7 @@ public static class ScanReplay
                 chain = [.. opening.Earlier, new Pass(opening.In.At, e.At)];
                 lastIn = opening.In;
             }
-            else if (last.TryGetValue(key, out var i) && stops.TryGetValue(i, out var stop) && stop.ByOut)
+            else if (e.Event != ScanEventKind.CheckedOut && last.TryGetValue(key, out var i) && stops.TryGetValue(i, out var stop) && stop.ByOut)
             {
                 // A late Out after a stop at shift end: the real Out wins within LateOutWins, else it is skipped.
                 if (e.At - records[i].End <= ShiftEndRule.LateOutWins)
@@ -155,7 +170,7 @@ public static class ScanReplay
         }
 
         // In the order they finished; a record a late Out moved finishes at that Out.
-        var done = records.Where(r => today is not { } t || r.End >= t).OrderBy(r => r.End).ToList();
+        var done = records.Where((r, i) => !undone.Contains(i) && (today is not { } t || r.End >= t)).OrderBy(r => r.End).ToList();
 
         var autoStopped = stops.GroupBy(s => records[s.Key].Station.Number).ToDictionary(
             g => g.Key,

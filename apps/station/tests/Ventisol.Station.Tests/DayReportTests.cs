@@ -256,4 +256,27 @@ public class DayReportTests
         flow.Handle(ScanCodes.Classify("VS-START", null), T0.AddMinutes(50));
         Assert.Equal(TimeSpan.FromMinutes(30), Assert.Single(DayReport.Orders([], [s30], T0.AddMinutes(60))).Total);
     }
+    // Pakning: a check-out is a moment. It counts as an element done and at packing, never in an average.
+    [Fact]
+    public void A_check_out_counts_as_done_but_not_in_the_average_time()
+    {
+        var pack = StationConfig.Defaults[6];
+        var check = new WorkRecord(pack, Code("058556050103"), T0.AddMinutes(30), T0.AddMinutes(30), ScanEventKind.CheckedOut);
+        var done = new[] { Done(S10, "058556050103", 0, 10), Done(pack, "058556050102", 12, 16), check };
+
+        var k = DayReport.Totals(done, [], T0.AddMinutes(40));
+        Assert.Equal(2, k.Elements);
+        Assert.Equal(TimeSpan.FromMinutes(7), k.AverageTime);
+        Assert.Equal(1, k.OrdersAtPacking);
+
+        var lines = DayReport.Stations(done, [new StationState(S10), new StationState(pack)], T0.AddMinutes(40), T0);
+        var packing = lines.Single(l => l.Station.Number == 7);
+        Assert.Equal(2, packing.Done);
+        Assert.Equal(TimeSpan.FromMinutes(4), packing.Average);
+
+        var only = DayReport.Stations([check], [new StationState(pack)], T0.AddMinutes(40), T0).Single();
+        Assert.Equal(1, only.Done);
+        Assert.Null(only.Average);
+        Assert.Null(DayReport.Totals([check], [], T0.AddMinutes(40)).AverageTime);
+    }
 }

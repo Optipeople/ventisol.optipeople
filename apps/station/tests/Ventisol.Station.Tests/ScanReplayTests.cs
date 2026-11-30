@@ -407,4 +407,48 @@ public class ScanReplayTests
         Assert.Equal(2, Replay(In(A, 3, T0), Out(A, 3, T0.AddMinutes(30)) with { Event = ScanEventKind.Pause }, mark,
             Scan(A, 3, ScanDirection.Out, T0.AddHours(7), 60)).Done.Count);
     }
+    // ----- Pakning (docs/plan-packing-checklist.md §5)
+
+    static ScanEvent CheckOut(string barcode, DateTimeOffset at, int duration = 0) =>
+        Scan(barcode, 7, ScanDirection.Out, at, duration) with { Event = ScanEventKind.CheckedOut };
+
+    static ScanEvent Undo(string barcode, DateTimeOffset at, int station = 7) =>
+        Scan(barcode, station, ScanDirection.Mark, at) with { Event = ScanEventKind.Undo };
+
+    [Fact]
+    public void A_check_out_is_a_record_of_no_length_marked_as_a_check_out()
+    {
+        var r = Replay(CheckOut(A, T0));
+
+        var d = Assert.Single(r.Done);
+        Assert.True(d.IsCheckout);
+        Assert.Equal(TimeSpan.Zero, d.Active);
+        Assert.Equal(T0, d.Start);
+        Assert.Empty(r.InProgress);
+    }
+
+    [Fact]
+    public void An_undo_cancels_the_latest_check_out_of_its_barcode_there_and_is_dropped()
+    {
+        var r = Replay(CheckOut(A, T0), CheckOut(B, T0.AddMinutes(1)), CheckOut(A, T0.AddMinutes(30)), Undo(A, T0.AddMinutes(31)),
+            Undo(B, T0.AddMinutes(32), station: 1));
+
+        Assert.Equal([(A, T0), (B, T0.AddMinutes(1))], r.Done.Select(d => (d.Barcode.Raw, d.End)));
+    }
+
+    [Fact]
+    public void An_undo_before_any_check_out_does_nothing()
+    {
+        var r = Replay(Undo(A, T0), CheckOut(A, T0.AddMinutes(1)));
+
+        Assert.Equal(T0.AddMinutes(1), Assert.Single(r.Done).End);
+    }
+
+    [Fact]
+    public void Ordinary_records_are_not_check_outs()
+    {
+        var r = Replay(In(A, 7, T0), Out(A, 7, T0.AddMinutes(5)));
+
+        Assert.False(Assert.Single(r.Done).IsCheckout);
+    }
 }

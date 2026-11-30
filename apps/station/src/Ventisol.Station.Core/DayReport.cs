@@ -30,6 +30,10 @@ public sealed record WorkRecord(StationConfig Station, Barcode Barcode, DateTime
     // Stopped at shift end, not scanned out (docs/plan-shift-end.md).
     public bool AutoStopped => EndEvent == ScanEventKind.ShiftEnd;
 
+    // A check-out at a Pakning station (docs/plan-packing-checklist.md §5): a moment, not a measured
+    // time. It counts as an element done, but not in an average time per element.
+    public bool IsCheckout => EndEvent == ScanEventKind.CheckedOut;
+
     // A chain made of passes: Start the first's From, End the last's To. One pass is a plain record.
     public static WorkRecord Chain(StationConfig station, Barcode barcode, IReadOnlyList<Pass> passes, ScanEventKind endEvent) =>
         new(station, barcode, passes[0].From, passes[^1].To, endEvent) { Passes = passes.Count > 1 ? passes : null };
@@ -93,6 +97,7 @@ public static class DayReport
 
     // The day in four numbers: elements worked on, average time per element at a station,
     // stations working now, and orders scanned out at a packing station (a count of scans, not a claim they're packed).
+    // A check-out (Pakning) counts as an element and at packing, but not in the average: it has no time.
     public static Kpis Totals(IEnumerable<WorkRecord> done, IEnumerable<StationState> stations, DateTimeOffset now)
     {
         var finished = done.ToList();
@@ -100,7 +105,8 @@ public static class DayReport
         var elements = finished.Select(r => r.Barcode.Raw)
             .Concat(all.SelectMany(s => s.Active).Select(a => a.Barcode.Raw))
             .Concat(all.SelectMany(s => s.Paused).Select(p => p.Barcode.Raw)).Distinct().Count();
-        TimeSpan? average = finished.Count > 0 ? finished.Aggregate(TimeSpan.Zero, (t, r) => t + r.Active) / finished.Count : null;
+        var timed = finished.Where(r => !r.IsCheckout).ToList();
+        TimeSpan? average = timed.Count > 0 ? timed.Aggregate(TimeSpan.Zero, (t, r) => t + r.Active) / timed.Count : null;
         var atPacking = finished.Where(r => r.Station.Kind == StationKind.Packing).Select(r => r.Barcode.Order).Distinct().Count();
         return new Kpis(elements, average, all.Count(s => s.IsBusy), all.Count, atPacking);
     }
@@ -112,7 +118,8 @@ public static class DayReport
     // that first scan counts. So one element left in over night neither stretches the day back to
     // midnight for every station nor gets the night as work. Time with several elements in progress
     // at once (a station with "Max i gang" above 1) counts once: the union of the elements' times,
-    // not their sum; a pause (Session) is no work. The average is of the elements' whole time.
+    // not their sum; a pause (Session) is no work. The average is of the elements' whole time; a
+    // check-out (Pakning) counts as done but is left out of it.
     public static IReadOnlyList<StationLine> Stations(IEnumerable<WorkRecord> done, IEnumerable<StationState> stations, DateTimeOffset now, DateTimeOffset? today = null)
     {
         var finished = done.ToList();
@@ -133,7 +140,8 @@ public static class DayReport
                 .Concat(s.Active.SelectMany(a => a.PassesTo(now)))
                 .Concat(s.Paused.SelectMany(p => p.Passes))
                 .Select(p => (Later(p.From, first), p.To)));
-            TimeSpan? average = mine.Count > 0 ? mine.Aggregate(TimeSpan.Zero, (t, r) => t + r.Active) / mine.Count : null;
+            var timed = mine.Where(r => !r.IsCheckout).ToList();
+            TimeSpan? average = timed.Count > 0 ? timed.Aggregate(TimeSpan.Zero, (t, r) => t + r.Active) / timed.Count : null;
             var utilization = day > TimeSpan.Zero ? Math.Clamp(busy / day, 0, 1) : 0;
             return new StationLine(s.Station, mine.Count, average, utilization);
         }).ToList();
