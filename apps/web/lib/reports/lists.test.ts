@@ -117,7 +117,10 @@ describe("listMissingScanOuts with auto-stops", () => {
 
   it("counts the auto-stop on its station day, and the pass in time", async () => {
     const day = await getStationDay(viewer, { day: "2026-11-13" });
-    expect(day.rows.find((r) => r.stationNo === 1)).toMatchObject({ autoStoppedCount: 1, countThrough: 1, missingScanOutCount: 0 });
+    // The piece is counted on Monday, when its visit ends (pieces by visit).
+    expect(day.rows.find((r) => r.stationNo === 1)).toMatchObject({ autoStoppedCount: 1, countThrough: 0, missingScanOutCount: 0 });
+    const mondayDay = await getStationDay(viewer, { day: "2026-11-16" });
+    expect(mondayDay.rows.find((r) => r.stationNo === 1)).toMatchObject({ countThrough: 3, autoStoppedCount: 0 });
     const detail = await getStationDetail(viewer, { stationNo: 1, day: "2026-11-13", clock: "wall" });
     expect(detail.timeline.map((t) => [t.orderNo, t.autoStopped, t.endEvent, t.duration.seconds])).toEqual([
       [50010, true, "shift_end", 2400],

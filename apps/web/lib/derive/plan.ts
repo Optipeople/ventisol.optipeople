@@ -62,7 +62,8 @@ export function stationDaysTouched(rows: StationIntervalRow[], now: number): Sta
   const days = new Map<string, StationDay>();
   for (const r of rows) {
     const start = Date.parse(r.startAt);
-    const end = r.endAt != null ? Date.parse(r.endAt) : r.status === "open" ? Math.max(start, now) : start;
+    const end =
+      r.endAt != null ? Date.parse(r.endAt) : r.status === "open" || r.status === "paused" ? Math.max(start, now) : start;
     addSpan(days, r.stationNo, start, end);
   }
   return sorted(days);

@@ -111,15 +111,19 @@ export function forecastOrder(input: ForecastInput, typical: TypicalTimes, calen
 
 /**
  * "Er nu ved": the stations the order has an element on, else the step it is
- * waiting in. Danish, for the UI.
+ * waiting in. A station where its elements are all on pause says so:
+ * "Station 30 (pause)". Danish, for the UI.
  */
 export function currentLabel(
-  order: Pick<OrderRow, "status" | "currentStep" | "currentStationNos">,
+  order: Pick<OrderRow, "status" | "currentStep" | "currentStationNos"> & Partial<Pick<OrderRow, "pausedStationNos">>,
   stationNames: Record<number, string> = {}
 ): string {
   if (order.status === "packed") return "Pakket";
   if (order.currentStationNos.length > 0) {
-    return order.currentStationNos.map((no) => stationNames[no] ?? `Station nr. ${no}`).join(", ");
+    const paused = new Set(order.pausedStationNos ?? []);
+    return order.currentStationNos
+      .map((no) => `${stationNames[no] ?? `Station nr. ${no}`}${paused.has(no) ? " (pause)" : ""}`)
+      .join(", ");
   }
   if (order.currentStep === "assembly") return "Montage, venter";
   return order.currentStep ? STEP_LABELS[order.currentStep] : "Ukendt";

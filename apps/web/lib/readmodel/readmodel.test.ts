@@ -12,6 +12,7 @@ import {
   applyDocumentChanges,
   applyScanChanges,
   continueRebuild,
+  DERIVE_VERSION,
   onCalendarChanged,
   onElementTypesChanged,
   onSettingsChanged,
@@ -531,6 +532,28 @@ describe("rebuildAll", () => {
       REBUILD_STATE,
     ]);
     expect(state.detail.status).toBe("done");
+    expect(await continueRebuild(NOW)).toEqual({ orders: 0, stationDays: 0, complete: true });
+  }, 120_000);
+
+  it("rebuilds everything once when the derive rules changed (a deploy), then goes on as before", async () => {
+    await seedAll();
+    await rebuildAll(NOW, { restart: true });
+    const full = await snapshot();
+    expect((await one<{ detail: { deriveVersion: string } }>("select detail from app.sync_state where name = $1", [REBUILD_STATE])).detail.deriveVersion).toBe(DERIVE_VERSION);
+    expect(await continueRebuild(NOW)).toEqual({ orders: 0, stationDays: 0, complete: true });
+
+    // A rebuild made by older rules: the next run starts over, from the start.
+    await query("update core.orders set customer = 'forkert'");
+    await query("update app.sync_state set detail = detail - 'deriveVersion' where name = $1", [REBUILD_STATE]);
+    const again = await continueRebuild(NOW);
+    expect(again.complete).toBe(true);
+    expect(again.orders).toBeGreaterThan(0);
+    expectSame(await snapshot(), full);
+    expect(await continueRebuild(NOW)).toEqual({ orders: 0, stationDays: 0, complete: true });
+
+    // Never rebuilt at all: the same.
+    await query("delete from app.sync_state where name = $1", [REBUILD_STATE]);
+    expect((await continueRebuild(NOW)).complete).toBe(true);
     expect(await continueRebuild(NOW)).toEqual({ orders: 0, stationDays: 0, complete: true });
   }, 120_000);
 

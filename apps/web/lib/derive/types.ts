@@ -252,8 +252,13 @@ export interface OrderRow {
   onTime: boolean | null;
   /** In progress only: the step the order is in at computedAt. */
   currentStep: StepKey | null;
-  /** In progress only: stations with an element of the order on them now. */
+  /** In progress only: stations with an element of the order on them now (in progress or on pause). */
   currentStationNos: number[];
+  /**
+   * Those of currentStationNos where the order's elements are all on pause
+   * (a PAUSE card), none in progress: "Station 30 (pause)".
+   */
+  pausedStationNos: number[];
   /** Estimate. Null when packed or without typical times. */
   forecastReadyAt: Iso | null;
   forecastRemainingSeconds: number | null;
@@ -390,7 +395,12 @@ export interface StationDayFactsRow {
   localDay: LocalDay;
   station: string;
   stationKind: StationKind;
-  /** Finished passes that ended this day ("Gennem i dag"). */
+  /**
+   * Finished visits that ended this day ("Gennem i dag"): an element's passes
+   * here that make one visit (a break, a PAUSE and START) count once, on the
+   * day its last pass ended. A visit with a pass in progress or on pause has
+   * not ended.
+   */
   countThrough: number;
   /** Distinct elements among them. */
   elementsThrough: number;
@@ -399,7 +409,7 @@ export interface StationDayFactsRow {
   /** Finished passes that ended this day stopped by the station at shift end (end_event shift_end). */
   autoStoppedCount: number;
   openCount: number;
-  /** Median of the finished passes ("Tid pr. stk."). Null with none. */
+  /** Median of the finished visits, each the sum of its passes' split time ("Tid pr. stk."). Null with none. */
   timePerPieceSeconds: number | null;
   timePerPieceWorkingSeconds: number | null;
   meanPieceSeconds: number | null;
@@ -411,8 +421,14 @@ export interface StationDayFactsRow {
   /** Seconds with an element at the station, inside the day. */
   busySeconds: number;
   busyInShiftSeconds: number;
-  /** Shift seconds with no element at the station, inside the standstill window. */
+  /** Shift seconds with no element at the station, inside the standstill window. Pause time is not idle. */
   idleSeconds: number;
+  /**
+   * Shift seconds inside the day with elements on pause at the station (a
+   * PAUSE card) and none in progress. Not busy and not a gap: a registered
+   * break is never "Stod stille".
+   */
+  pausedSeconds: number;
   longestGapSeconds: number;
   /** The in-shift gaps of at least gapFloorSeconds. "Stod stille" is summed from these at read time. */
   gaps: StationGap[];

@@ -154,3 +154,38 @@ describe("parallel work at a station with Max i gang 6", () => {
     ]);
   });
 });
+
+describe("an element on pause at the station (command cards)", () => {
+  it("takes no share while paused, and its pause is pause time, not idle", async () => {
+    // d: 06:30 to 07:00, then PAUSE; on pause now. The others as above from 08:00.
+    await scan("d-in", 58004, "In", at("06:30"));
+    await scan("d-out", 58004, "Out", at("07:00"), 1800);
+    await query("update raw.scans set event = 'Pause' where scan_id = 'd-out'");
+    await rebuildAll(NOW, { restart: true });
+
+    const rows = await query<{ order_no: number; status: string; allocated_seconds: number | null; start_event: string | null; end_event: string | null }>(
+      `select order_no, status, allocated_seconds, start_event, end_event
+         from core.station_intervals where order_no = 58004 order by start_at`
+    );
+    expect(rows).toEqual([
+      { order_no: 58004, status: "done", allocated_seconds: 30 * MIN, start_event: null, end_event: "pause" },
+      { order_no: 58004, status: "paused", allocated_seconds: null, start_event: "pause", end_event: null },
+    ]);
+    // The others share as before: the paused element is not on the station.
+    expect((await passes()).filter((p) => p.order_no !== 58004).map((p) => p.allocated_seconds)).toEqual([
+      25 * MIN, 25 * MIN, 10 * MIN + 60 * MIN,
+    ]);
+
+    const [day] = await query<{ paused_seconds: number; count_through: number; open_count: number }>(
+      "select paused_seconds, count_through, open_count from core.station_day_facts where station_no = 3 and local_day = $1",
+      [dayKey(NOW)]
+    );
+    // On pause 07:00 to 08:00 with nothing in progress; from 08:00 the station works.
+    expect(day).toEqual({ paused_seconds: 60 * MIN, count_through: 2, open_count: 1 });
+
+    const [order] = await query<{ current_station_nos: number[]; paused_station_nos: number[]; open_count: number }>(
+      "select current_station_nos, paused_station_nos, open_count from core.orders where order_no = 58004"
+    );
+    expect(order).toEqual({ current_station_nos: [3], paused_station_nos: [3], open_count: 0 });
+  });
+});

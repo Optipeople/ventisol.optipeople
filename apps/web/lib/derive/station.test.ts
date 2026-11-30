@@ -259,3 +259,81 @@ describe("stationStatus", () => {
     expect(stationStatus(f, 2 * H, { useWorkingTime: false }).deviationPercent).toBe(800);
   });
 });
+
+describe("deriveStationDay with pauses and visits (command cards)", () => {
+  const S30 = { station: "Station 30", stationNo: 3 };
+
+  it("counts a visit once, with the time of its passes, and the pause as pause time, not a gap", () => {
+    // 07:00 to 08:00 work, PAUSE until 09:00, START, work to 09:30, HOLD.
+    const scans = [
+      scan("In", at("07:00"), { ...el(1), ...S30 }),
+      scan("Out", at("08:00"), { ...el(1), ...S30, event: "Pause", durationSec: H }),
+      scan("In", at("09:00"), { ...el(1), ...S30, event: "Resume" }),
+      scan("Out", at("09:30"), { ...el(1), ...S30, event: "Hold", durationSec: 30 * MIN }),
+    ];
+    const f = facts(scans, at("09:30"), {}, DAY, 3) as StationDayFactsRow;
+    expect(f).toMatchObject({
+      countThrough: 1,
+      elementsThrough: 1,
+      reworkPasses: 0,
+      timePerPieceSeconds: 90 * MIN,
+      meanPieceSeconds: 90 * MIN,
+      passSecondsTotal: 90 * MIN,
+      busySeconds: 90 * MIN,
+      pausedSeconds: H,
+      idleSeconds: 0, // up to now: work and pause, no gap
+      gaps: [],
+    });
+    expect(f.byElementType).toEqual([{ elementTypeId: null, count: 1, medianSeconds: 90 * MIN, meanSeconds: 90 * MIN }]);
+  });
+
+  it("an element on pause now: no piece yet, the pause counts to now, the station did not stand still", () => {
+    const scans = [
+      scan("In", at("07:00"), { ...el(1), ...S30 }),
+      scan("Out", at("08:00"), { ...el(1), ...S30, event: "Pause", durationSec: H }),
+    ];
+    const f = facts(scans, at("10:00"), {}, DAY, 3) as StationDayFactsRow;
+    expect(f).toMatchObject({
+      countThrough: 0,
+      openCount: 0,
+      timePerPieceSeconds: null,
+      busySeconds: H,
+      pausedSeconds: 2 * H,
+      idleSeconds: 0,
+      gaps: [],
+    });
+    expect(stationStatus(f, 30 * MIN).status).not.toBe("stood_still");
+  });
+
+  it("pause time while another element is in progress is busy time, not pause time", () => {
+    const scans = [
+      scan("In", at("07:00"), { ...el(1), ...S30 }),
+      scan("Out", at("07:30"), { ...el(1), ...S30, event: "Pause", durationSec: 30 * MIN }),
+      ...pass(at("07:30"), at("08:00"), { ...el(2), ...S30 }),
+      scan("In", at("08:30"), { ...el(1), ...S30, event: "Resume" }),
+      scan("Out", at("09:00"), { ...el(1), ...S30, durationSec: 30 * MIN }),
+    ];
+    const f = facts(scans, at("09:00"), {}, DAY, 3) as StationDayFactsRow;
+    expect(f).toMatchObject({ countThrough: 2, pausedSeconds: 30 * MIN, busySeconds: 90 * MIN, idleSeconds: 0 });
+  });
+
+  it("passes the 60 minute rule joins are one piece too, counted on the day the visit ends", () => {
+    // Out 07:10, back in at 07:40 (a short break): one visit of 20 minutes.
+    const scans = [...pass(at("07:00"), at("07:10"), el(1)), ...pass(at("07:40"), at("07:50"), el(1))];
+    const f = facts(scans, at("10:00")) as StationDayFactsRow;
+    expect(f).toMatchObject({ countThrough: 1, elementsThrough: 1, timePerPieceSeconds: 20 * MIN, pausedSeconds: 0 });
+  });
+
+  it("a visit's earlier passes on another day count in its time, on the day it ends", () => {
+    // Tuesday 13:30 to 14:00, back Wednesday 06:10 (a pause in shift time): one visit.
+    const scans = [
+      ...pass(at("13:30", "2026-10-20"), at("14:00", "2026-10-20"), el(1)),
+      ...pass(at("06:10"), at("06:40"), el(1)),
+    ];
+    const list = rows(scans, at("10:00"));
+    expect(list.map((r) => r.visit)).toEqual([1, 1]);
+    const ctx = { now: at("10:00"), calendar: DEFAULT_CALENDAR };
+    expect(deriveStationDay(1, "2026-10-20", list, ctx)).toMatchObject({ countThrough: 0, passSecondsTotal: 0 });
+    expect(deriveStationDay(1, DAY, list, ctx)).toMatchObject({ countThrough: 1, timePerPieceSeconds: 60 * MIN });
+  });
+});

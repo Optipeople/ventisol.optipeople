@@ -452,6 +452,9 @@ function deriveOne(
     onTime: packedAt != null && due ? packedAt < due.dueAt : null,
     currentStep,
     currentStationNos: [...new Set(atStation.map((iv) => iv.stationNo))].sort((a, b) => a - b),
+    pausedStationNos: [...new Set(paused.map((iv) => iv.stationNo))]
+      .filter((no) => !open.some((iv) => iv.stationNo === no))
+      .sort((a, b) => a - b),
     forecastReadyAt: forecastReadyAt != null ? iso(forecastReadyAt) : null,
     forecastRemainingSeconds,
     forecastBasis,

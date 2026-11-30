@@ -485,6 +485,32 @@ describe("on pause (command cards)", () => {
   });
 });
 
+describe("on pause: where the order is now", () => {
+  it("says a station where its elements are all on pause, and not one with an element in progress", () => {
+    const names = { 1: "Station 10", 2: "Station 20" };
+    const paused = derive(
+      [scan("In", at("07:00"), el(1)), scan("Out", at("07:30"), { ...el(1), event: "Pause", durationSec: 30 * MIN })],
+      info(2),
+      ctx(at("08:00"))
+    );
+    expect(paused.order).toMatchObject({ currentStationNos: [1], pausedStationNos: [1] });
+    expect(currentLabel(paused.order, names)).toBe("Station 10 (pause)");
+
+    const mixed = derive(
+      [
+        scan("In", at("07:00"), el(1)),
+        scan("Out", at("07:30"), { ...el(1), event: "Pause", durationSec: 30 * MIN }),
+        scan("In", at("07:00"), { ...el(2), ...S2 }),
+        scan("In", at("07:40"), el(3)),
+      ],
+      info(3),
+      ctx(at("08:00"))
+    );
+    expect(mixed.order).toMatchObject({ currentStationNos: [1, 2], pausedStationNos: [] });
+    expect(currentLabel(mixed.order, names)).toBe("Station 10, Station 20");
+  });
+});
+
 describe("elements and intervals", () => {
   it("rework is counted and shows in the path", () => {
     const d = derive(

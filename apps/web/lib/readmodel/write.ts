@@ -412,6 +412,13 @@ export async function refreshTouch(db: Db, orderNos: number[], now: number): Pro
 /** Longest stretch of days read in one go. */
 export const DAY_WINDOW = 31;
 
+/** The columns of core.station_intervals that toIntervalRow reads. */
+const INTERVAL_COLUMNS = `interval_id, order_no, barcode, station_no, station, station_kind, visit, is_rework,
+            status, missing_reason, start_at, end_at, start_estimated, duration_seconds,
+            duration_working_seconds, allocated_seconds, allocated_working_seconds,
+            wait_before_seconds, wait_before_working_seconds,
+            element_type_id, local_day, in_scan_id, out_scan_id, end_event, start_event`;
+
 interface IntervalDbRow {
   interval_id: string;
   order_no: number;
@@ -506,17 +513,13 @@ export async function replaceStationDays(
   const stations = [...new Set(days.map((d) => d.stationNo))];
 
   // A pass with no end touches a day only while it is open (to now), or on
-  // the day it started (a missing scan-out).
+  // the day it started (a missing scan-out). A paused row: from its start on.
   const rows = await db.query<IntervalDbRow>(
-    `select interval_id, order_no, barcode, station_no, station, station_kind, visit, is_rework,
-            status, missing_reason, start_at, end_at, start_estimated, duration_seconds,
-            duration_working_seconds, allocated_seconds, allocated_working_seconds,
-            wait_before_seconds, wait_before_working_seconds,
-            element_type_id, local_day, in_scan_id, out_scan_id, end_event, start_event
+    `select ${INTERVAL_COLUMNS}
        from core.station_intervals
       where station_no = any($1::int[])
         and start_at < $3::timestamptz
-        and (end_at >= $2::timestamptz or (end_at is null and (status = 'open' or start_at >= $2::timestamptz)))
+        and (end_at >= $2::timestamptz or (end_at is null and (status in ('open', 'paused') or start_at >= $2::timestamptz)))
       order by start_at, interval_id`,
     [stations, new Date(dayStart(first)).toISOString(), new Date(dayEnd(last)).toISOString()]
   );
@@ -529,14 +532,70 @@ export async function replaceStationDays(
   }
   const moved = await splitPasses(db, [...byStation.values()].flat(), config, now);
 
+  // A piece is a visit (deriveStationDay): the passes of the visits read
+  // that lie outside the stretch come too, for its time and its end.
+  const visitOf = (r: { barcode: string; stationNo: number; visit: number | null }) =>
+    r.visit != null ? `${r.barcode}|${r.stationNo}|${r.visit}` : null;
+  const keys = new Map<string, { barcode: string; stationNo: number; visit: number }>();
+  for (const list of byStation.values()) {
+    for (const { row } of list) {
+      const key = visitOf(row);
+      if (key && isCounted(row)) keys.set(key, { barcode: row.barcode, stationNo: row.stationNo, visit: row.visit as number });
+    }
+  }
+  const byVisit = new Map<string, StationIntervalRow[]>();
+  const addToVisit = (row: StationIntervalRow) => {
+    const key = visitOf(row);
+    if (!key || !isCounted(row)) return;
+    const list = byVisit.get(key);
+    if (list) list.push(row);
+    else byVisit.set(key, [row]);
+  };
+  for (const list of byStation.values()) for (const { row } of list) addToVisit(row);
+  if (keys.size > 0) {
+    const wanted = [...keys.values()];
+    const siblings = await db.query<IntervalDbRow>(
+      `select ${INTERVAL_COLUMNS}
+         from core.station_intervals
+        where interval_id in (
+                select s.interval_id
+                  from core.station_intervals s
+                  join unnest($1::text[], $2::int[], $3::int[]) as k(barcode, station_no, visit)
+                    on s.barcode = k.barcode and s.station_no = k.station_no and s.visit = k.visit
+                 where s.status in ('done', 'open'))
+          and not (interval_id = any($4::text[]))`,
+      [
+        wanted.map((k) => k.barcode),
+        wanted.map((k) => k.stationNo),
+        wanted.map((k) => k.visit),
+        rows.map((r) => r.interval_id),
+      ]
+    );
+    for (const r of siblings) addToVisit(toIntervalRow(r));
+  }
+
   const facts: StationDayFactsRow[] = [];
   const gone: { station_no: number; local_day: string }[] = [];
   for (const day of days) {
     const from = dayStart(day.localDay);
     const to = dayEnd(day.localDay);
-    const touching = (byStation.get(day.stationNo) ?? [])
-      .filter((e) => e.start < to && (e.end != null ? e.end >= from : e.row.status === "open" || e.start >= from))
+    const inDay = (byStation.get(day.stationNo) ?? [])
+      .filter(
+        (e) =>
+          e.start < to &&
+          (e.end != null ? e.end >= from : e.row.status === "open" || e.row.status === "paused" || e.start >= from)
+      )
       .map((e) => e.row);
+    const seen = new Set(inDay.map((r) => r.intervalId));
+    const touching = [...inDay];
+    for (const key of new Set(inDay.map(visitOf))) {
+      for (const row of (key && byVisit.get(key)) || []) {
+        if (!seen.has(row.intervalId)) {
+          seen.add(row.intervalId);
+          touching.push(row);
+        }
+      }
+    }
     const row = deriveStationDay(day.stationNo, day.localDay, touching, {
       now,
       calendar: config.calendar,
@@ -661,7 +720,7 @@ export async function clockStationDays(db: Db, today: string): Promise<StationDa
     `select distinct station_no, $1::date as local_day
        from core.station_intervals
       where start_at < $3::timestamptz
-        and (end_at >= $2::timestamptz or (end_at is null and (status = 'open' or start_at >= $2::timestamptz)))
+        and (end_at >= $2::timestamptz or (end_at is null and (status in ('open', 'paused') or start_at >= $2::timestamptz)))
      union
      select station_no, local_day from core.station_day_facts
       where local_day = $1::date or (local_day < $1::date and not is_complete)`,

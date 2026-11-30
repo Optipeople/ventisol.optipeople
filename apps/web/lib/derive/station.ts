@@ -1,8 +1,11 @@
 // Station figures per Copenhagen day, and the read-time status label. Pure.
 //
 // deriveStationDay turns the interval rows of one station around one day into
-// one core.station_day_facts row. Time per piece (median, mean, by element
-// type, the pass-time total) is split time; busy time, utilisation and gaps
+// one core.station_day_facts row. Pieces are counted by visit: an element's
+// passes here that make one visit (numberVisits: a short break, a PAUSE and
+// START) are one piece, on the day the visit ended. Time per piece (median,
+// mean, by element type, the pass-time total) is a visit's split time, the
+// sum over its passes; busy time, utilisation and gaps
 // are wall clock, where overlapping passes count once. It stores primitives only (median time per
 // piece, the in-shift gaps, the longest wait). Everything that depends on a
 // setting (normal time, thresholds) is applied at read time by stationStatus,
@@ -72,8 +75,10 @@ const seconds = (ms: number) => Math.round(ms / 1000);
 /**
  * One station, one local day. `rows` are the station's interval rows that
  * touch the day (any order): started before the day ends and not ended before
- * it starts. Rows of other stations are ignored. Null when nothing touches
- * the day: delete the stored row then.
+ * it starts, plus the other passes of the visits among them (a visit's time
+ * is the sum of its passes, also those on another day). Rows of other
+ * stations are ignored. Null when nothing touches the day: delete the stored
+ * row then.
  */
 export function deriveStationDay(
   stationNo: number,
@@ -99,7 +104,27 @@ export function deriveStationDay(
   const done = counted.filter((m) => m.row.status === "done" && inDay(m.end as number));
   const openNow = counted.filter((m) => m.row.status === "open" && m.start < cutoff);
   const touching = counted.filter((m) => m.start < cutoff && m.until > from);
-  if (done.length === 0 && touching.length === 0 && missing.length === 0) return null;
+  const pausedRows = mine.filter((m) => m.row.status === "paused");
+  const pausedTouching = pausedRows.filter((m) => m.start < cutoff && m.until > from);
+  if (done.length === 0 && touching.length === 0 && missing.length === 0 && pausedTouching.length === 0) return null;
+
+  // Visits: the passes of one element here with the same visit number. A
+  // visit has ended when every pass is done and the last is not on pause now.
+  const pausedOut = new Set(pausedRows.map((m) => m.row.outScanId));
+  const visits = new Map<string, typeof counted>();
+  for (const m of counted) {
+    const key = `${m.row.barcode}|${m.row.visit ?? m.row.intervalId}`;
+    const list = visits.get(key);
+    if (list) list.push(m);
+    else visits.set(key, [m]);
+  }
+  const ended = [...visits.values()]
+    .map((passes) => passes.sort((a, b) => a.start - b.start))
+    .filter((passes) => {
+      const last = passes[passes.length - 1];
+      return passes.every((m) => m.row.status === "done") && !pausedOut.has(last.row.outScanId) && inDay(last.end as number);
+    })
+    .sort((a, b) => (a[a.length - 1].end as number) - (b[b.length - 1].end as number));
 
   const named = [...mine].sort((a, b) => b.start - a.start)[0].row;
 
@@ -117,33 +142,54 @@ export function deriveStationDay(
   const busy = union(clip(touching.map((m): Span => [m.start, m.until]), from, cutoff));
   const busyInShift = observedShifts.flatMap(([s, e]) => clip(busy, s, e));
 
+  // Pause: from a Pause Out to the Resume In of the same element here, or to
+  // now while it is on pause. A pause a Hold ended (a Mark) has no time of its
+  // own: its pass ends at the Pause Out as any pass.
+  const pauseSpans: Span[] = [];
+  for (const m of counted) {
+    if (m.row.status !== "done" || m.row.endEvent !== "pause" || m.end == null) continue;
+    const pauseEnd = m.end;
+    const resumed = counted
+      .filter((r) => r.row.barcode === m.row.barcode && r.row.startEvent === "resume" && r.start >= pauseEnd)
+      .sort((a, b) => a.start - b.start)[0];
+    if (resumed) pauseSpans.push([pauseEnd, resumed.start]);
+    else if (pausedOut.has(m.row.outScanId)) pauseSpans.push([pauseEnd, Math.max(pauseEnd, ctx.now)]);
+  }
+  const pausedAll = union(clip(pauseSpans, from, cutoff));
+  const pausedOnly = subtract(union(observedShifts.flatMap(([s, e]) => clip(pausedAll, s, e))), busy);
+
   // Standstill window: from the first scan of the day (or the start of the
   // day when an element was already on the station) to the end of the
   // observed day, unless the parameters say otherwise.
   const carriedIn = touching.some((m) => m.start < from);
   const windowStart = params.standstillCountBeforeFirstScan || carriedIn ? from : (firstScan ?? cutoff);
   const windowEnd =
-    params.standstillCountAfterLastScan || openNow.length > 0 ? cutoff : Math.min(cutoff, lastScan ?? from);
-  const idle = subtract(clip(observedShifts, windowStart, windowEnd), busy);
+    params.standstillCountAfterLastScan || openNow.length > 0 || pausedTouching.length > 0
+      ? cutoff
+      : Math.min(cutoff, lastScan ?? from);
+  // A pause is neither work nor a gap.
+  const idle = subtract(clip(observedShifts, windowStart, windowEnd), union([...busy, ...pausedAll]));
   const gaps: StationGap[] = idle
     .filter(([s, e]) => e - s >= params.gapFloorSeconds * 1000)
     .map(([s, e]) => ({ startAt: iso(s), endAt: iso(e), seconds: seconds(e - s) }));
 
   // Time per piece is split time (docs/read-model.md §2): with several
   // elements on the station at once, each pass counts its share. A row not
-  // split yet counts its wall-clock time.
-  const durations = done.map(
-    (m) => m.row.allocatedSeconds ?? m.row.durationSeconds ?? seconds((m.end as number) - m.start)
+  // split yet counts its wall-clock time. A piece is a visit: its passes summed.
+  const durations = ended.map((passes) =>
+    sum(passes.map((m) => m.row.allocatedSeconds ?? m.row.durationSeconds ?? seconds((m.end as number) - m.start)))
   );
-  const workingDurations = done
-    .map((m) => m.row.allocatedWorkingSeconds ?? m.row.durationWorkingSeconds)
-    .filter((v): v is number => v != null);
+  const workingDurations = ended
+    .map((passes) => passes.map((m) => m.row.allocatedWorkingSeconds ?? m.row.durationWorkingSeconds))
+    .filter((list): list is number[] => list.every((v) => v != null))
+    .map(sum);
 
   const byType = new Map<string | null, number[]>();
-  done.forEach((m, i) => {
-    const list = byType.get(m.row.elementTypeId);
+  ended.forEach((passes, i) => {
+    const type = passes[passes.length - 1].row.elementTypeId;
+    const list = byType.get(type);
     if (list) list.push(durations[i]);
-    else byType.set(m.row.elementTypeId, [durations[i]]);
+    else byType.set(type, [durations[i]]);
   });
   const byElementType: ElementTypeCount[] = [...byType.entries()]
     .map(([elementTypeId, list]) => ({
@@ -163,8 +209,8 @@ export function deriveStationDay(
     localDay,
     station: named.station,
     stationKind: named.stationKind,
-    countThrough: done.length,
-    elementsThrough: new Set(done.map((m) => m.row.barcode)).size,
+    countThrough: ended.length,
+    elementsThrough: new Set(ended.map((passes) => passes[0].row.barcode)).size,
     reworkPasses: done.filter((m) => m.row.isRework).length,
     missingScanOutCount: missing.length,
     autoStoppedCount: done.filter((m) => m.row.endEvent === "shift_end").length,
@@ -178,6 +224,7 @@ export function deriveStationDay(
     busySeconds: seconds(length(busy)),
     busyInShiftSeconds: seconds(length(busyInShift)),
     idleSeconds: seconds(length(idle)),
+    pausedSeconds: seconds(length(pausedOnly)),
     longestGapSeconds: idle.length > 0 ? seconds(Math.max(...idle.map(([s, e]) => e - s))) : 0,
     gaps,
     longestWaitBeforeSeconds: waits.length > 0 ? Math.max(...waits) : null,

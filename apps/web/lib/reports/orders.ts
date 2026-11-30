@@ -221,6 +221,7 @@ interface InProgressRaw {
   waitWorkingSeconds: number;
   currentStep: StepKey | null;
   currentStationNos: number[] | null;
+  pausedStationNos: number[] | null;
   forecastReadyAt: string | null;
   forecastRemainingSeconds: number | null;
   forecastBasis: "document" | "seen_elements" | null;
@@ -283,12 +284,17 @@ export async function inProgressOn(
     ({ totalCount, elapsedSeconds, elapsedWorkingSeconds, workSeconds, workWorkingSeconds, waitSeconds, waitWorkingSeconds, ...r }) => {
       void totalCount;
       const currentStationNos = r.currentStationNos ?? [];
+      const pausedStationNos = r.pausedStationNos ?? [];
       const delivery = orderDeliveryStatus({ status: "in_progress", onTime: null, dueAt: r.dueAt, atRisk: r.atRisk }, p.now);
       return {
         ...r,
         currentStationNos,
+        pausedStationNos,
         elements: r.elementsExpected ?? r.elementsSeen,
-        currentLabel: currentLabel({ status: "in_progress", currentStep: r.currentStep, currentStationNos }, names),
+        currentLabel: currentLabel(
+          { status: "in_progress", currentStep: r.currentStep, currentStationNos, pausedStationNos },
+          names
+        ),
         elapsed: duration(elapsedSeconds, elapsedWorkingSeconds, ctx.useWorking),
         work: duration(workSeconds, workWorkingSeconds, ctx.useWorking),
         wait: duration(waitSeconds, waitWorkingSeconds, ctx.useWorking),
@@ -574,7 +580,11 @@ async function orderPartsOn(db: Db, ctx: ReportContext, orderNo: number, now: nu
   if (!row?.detail) return null;
   const raw = fromDb<DetailRaw>(row.detail);
   const names = await stationNamesOn(db);
-  const o: OrderRow = { ...raw.order, currentStationNos: raw.order.currentStationNos ?? [] };
+  const o: OrderRow = {
+    ...raw.order,
+    currentStationNos: raw.order.currentStationNos ?? [],
+    pausedStationNos: raw.order.pausedStationNos ?? [],
+  };
 
   const intervals: OrderInterval[] = raw.intervals.map((i) => {
     const d = duration(i.durationSeconds, i.durationWorkingSeconds, ctx.useWorking);

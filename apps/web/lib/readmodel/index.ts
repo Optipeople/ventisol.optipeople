@@ -101,6 +101,16 @@ export const ORDER_CHUNK = 150;
 export const READMODEL_STATE = "readmodel";
 export const REBUILD_STATE = "readmodel_rebuild";
 
+/**
+ * The version of the derive rules. A change to how core.* is computed from
+ * the same raw rows (not only new columns) bumps it: the first sync run that
+ * finds a rebuild of another version starts a full rebuild from the start
+ * (continueRebuild), so a deploy brings every past figure in line.
+ *
+ * 2026-11-30: pieces counted by visit, pause time (docs/plan-scan-commands.md §8.3).
+ */
+export const DERIVE_VERSION = "2026-11-30-visits";
+
 /** An unfinished rebuild older than this is not resumed: it starts over. */
 const RESUME_MAX_AGE_MS = 24 * 3_600_000;
 
@@ -363,6 +373,8 @@ interface RebuildProgress {
   dayCursor: string | null;
   orders: number;
   stationDays: number;
+  /** DERIVE_VERSION of the code that ran it. Missing on rebuilds before it existed. */
+  deriveVersion?: string;
 }
 
 /** Thrown inside a rebuild's transaction once another rebuild owns the progress row. */
@@ -421,6 +433,7 @@ export async function rebuildAll(now: number, options: RebuildOptions = {}): Pro
     dayCursor: null,
     orders: 0,
     stationDays: 0,
+    deriveVersion: DERIVE_VERSION,
   };
   const result: RebuildResult = { orders: 0, stationDays: 0, complete: false };
   const save = async (db: Db) => {
@@ -436,7 +449,7 @@ export async function rebuildAll(now: number, options: RebuildOptions = {}): Pro
       // transaction first; its next one then sees this id and stops.
       await db.query("select 1 from app.sync_state where name = $1 for update", [REBUILD_STATE]);
       const prior = options.restart ? null : resumable(await readStateDetail(db, REBUILD_STATE), now);
-      if (prior) progress = { ...prior, status: "running", runId };
+      if (prior?.deriveVersion === DERIVE_VERSION) progress = { ...prior, status: "running", runId };
       await ensureStations(db, null);
       const config = await loadConfig(db, now);
       const all = await db.query<{ order_no: number }>(
@@ -570,9 +583,17 @@ export async function rebuildAll(now: number, options: RebuildOptions = {}): Pro
 /**
  * Goes on with a rebuild that was left unfinished (a time budget ran out, or
  * the process died). Does nothing when there is none. For the cron run.
+ *
+ * Starts a full rebuild instead when the last one (finished or not) was made
+ * by other derive rules than these (DERIVE_VERSION), or there never was one:
+ * the first run after a deploy that changed the rules rebuilds everything.
  */
 export async function continueRebuild(now: number, options: Omit<RebuildOptions, "restart"> = {}): Promise<RebuildResult> {
-  const pending = await withService(async (db) => resumable(await readStateDetail(db, REBUILD_STATE), now));
+  const { pending, outdated } = await withService(async (db) => {
+    const detail = await readStateDetail(db, REBUILD_STATE);
+    return { pending: resumable(detail, now), outdated: detail?.deriveVersion !== DERIVE_VERSION };
+  });
+  if (outdated) return rebuildAll(now, { ...options, restart: true });
   if (!pending) return { orders: 0, stationDays: 0, complete: true };
   return rebuildAll(now, options);
 }

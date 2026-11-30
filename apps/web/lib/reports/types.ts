@@ -426,7 +426,9 @@ export interface InProgressOrderRow {
   lastScanAt: Iso;
   currentStep: StepKey | null;
   currentStationNos: number[];
-  /** Er nu ved: station names, else "Montage, venter" or "Venter før pakning". */
+  /** Those of currentStationNos where the order's elements are all on pause. */
+  pausedStationNos: number[];
+  /** Er nu ved: station names ("Station 30 (pause)" on pause), else "Montage, venter" or "Venter før pakning". */
   currentLabel: string;
   /** Tid indtil nu, as of computedAt. */
   elapsed: Duration;
