@@ -4,6 +4,8 @@ The customer portal at **ventisol.optipeople.dk**, branded "Opticloud MES" in th
 
 Drafted 2026-11-13. Scope source: `context/Ventisol MES.html`, the newest customer version with prices (Nov 13), which replaces `Ventisol_MES_kunde_med_priser.html` (Oct 23). Inspiration: `optipeople.vola` (reporting portal) and `optipeople.ai.chat` (Opti Assist).
 
+**Status 2026-11-30:** phases 0 to 3 (§10) are built and deployed: login with two-factor authentication, the Supabase read model with its sync jobs, the four tabs with Excel/PDF export, Ugeplan, Indstillinger and the AI chat. Phase 4 (hardening and go-live) is left. §2 describes the starting point on 2026-11-13, not today.
+
 ## 1. What we promised
 
 The proposal's base subscription (12,500 kr/md) includes, for the portal:
@@ -29,9 +31,9 @@ The deck's AI demo is a contract in practice. These six questions must answer co
 5. "Hvor mange skal stå ved montagen?" (staffing)
 6. "Hvad skal ledelsen vide i dag?" (management summary)
 
-## 2. Where we start from
+## 2. Where we started from (2026-11-13)
 
-- **`apps/web`** is a working reports site: Next.js 16.4, `@optipeople/ui` 0.2.2, OptiCloud login with refresh, Danish UI, 94 unit tests. Three views: Dagsoverblik, Ordre (timeline), Periode. Never deployed; only run against fixtures.
+- **`apps/web`** is a working reports site: Next.js 16.4, `@optipeople/ui` 0.2.2, OptiCloud login with refresh, Danish UI, 94 unit tests. Three views: Dagsoverblik, Ordre (timeline), Periode. Not yet deployed then; only run against fixtures.
 - It reads only `VentisolScans`, by paging `MasterData/GetRowsPaged` newest-first in memory (no date filter in the API, up to 600 pages). The cache and the rate limiter live in process memory, which doesn't hold on Vercel.
 - The station app writes scans (`VentisolScans`), each element as a machine order (`PartOrderNumber` + custom fields), and every 3E PDF (`VentisolOrderDocuments`). Nothing reads the PDFs yet.
 - No Supabase, no Vercel project, no web CI. The `Optipeople` Vercel team (`mortens-projects-37a479c6`) holds `optipeople.dk`, `optipeople-vola` and `optipeople-ai-chat`.
@@ -318,24 +320,24 @@ For **OptiPeople** (backend owner):
 
 Each phase ends deployed on ventisol.optipeople.dk. Work inside a phase runs in parallel workstreams that own separate folders.
 
-**Phase 0: Foundation** (one session, sequential)
+**Phase 0: Foundation** (one session, sequential). *Done.*
 - Vercel project, domain, env; Supabase project via Marketplace; `supabase/` migrations; CI workflow.
 - Auth on top of current `lib/auth.ts`: `portal_users`, roles, minted JWT, RLS helpers, role-aware nav with the new tab structure.
 - Deploy the current three reports as-is behind the new auth so Ventisol can log in from day one.
 
-**Phase 1: Read model** (parallel; shape depends on §3.1)
+**Phase 1: Read model** (parallel; shape depends on §3.1). *Done.*
 - A. Sync jobs (scans, order documents), watermark, reconcile, rebuild, sync-status page.
 - B. Derive module (`core.*`) on the shared rules, with vectors and real-day tests.
 - C. 3E PDF parser in TypeScript + element-type mapping + document chunks/embeddings.
 - D. `config.*` tables and the Indstillinger pages for stations, element types, times, calendar, users.
 
-**Phase 2: The four tabs** (parallel, one per tab, on `rpt.*` functions)
+**Phase 2: The four tabs** (parallel, one per tab, on `rpt.*` functions). *Done.*
 - Overblik, Stationer, Ordrer (incl. order page, PDF viewer, forecast v1), Ledelse (without sending). Excel/PDF export shared module first. Old routes retired.
 
-**Phase 3: AI chat** (parallel with late Phase 2)
+**Phase 3: AI chat** (parallel with late Phase 2). *Done; MCP not built.*
 - Chat tools on `rpt.*`, persistence, generative charts, document search, usage/cost, evals with the six deck questions, side panel. MCP second.
 
-**Phase 4: Hardening and go-live**
+**Phase 4: Hardening and go-live**. *Left.*
 - Security review, load test on a year of synthetic data, e2e green, docs, handover to the value meetings.
 
 **Not scheduled: automations and agents.** Built in the central project (§6) when sold; the portal's part then is an MCP endpoint on `lib/tools/` and an approval inbox.
