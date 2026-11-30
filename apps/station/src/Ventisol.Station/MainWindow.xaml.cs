@@ -287,7 +287,7 @@ public partial class MainWindow : Window
                     // Another PC ended (or started again) an element here: nothing is written, the station follows the rows.
                     Log.Write($"{s.Name}: stop ved vagtskifte ikke skrevet, OptiCloud har allerede en scanning efter elementets start");
                     var rows = ScanReplay.Replay(_shiftEnd.Rows.Concat(_recorded), _vm.Stations.Select(x => x.Config));
-                    s.Restore(rows.InProgress.GetValueOrDefault(s.Number) ?? [], now);
+                    s.Restore(rows.InProgress.GetValueOrDefault(s.Number) ?? [], rows.Paused.GetValueOrDefault(s.Number) ?? [], now);
                     s.ShiftEndComing(null, now);
                     stopped = true;
                     break;

@@ -181,7 +181,7 @@ public sealed partial class MainViewModel : ObservableObject
         History.AddRange(today.Done);
         foreach (var s in Stations)
         {
-            s.Restore(today.InProgress.GetValueOrDefault(s.Number) ?? [], now);
+            s.Restore(today.InProgress.GetValueOrDefault(s.Number) ?? [], today.Paused.GetValueOrDefault(s.Number) ?? [], now);
         }
         // A viewer sees a stop at shift end when its row arrives; the first read only shows the idle line.
         ApplyAutoStopped(today.AutoStopped, now, flash: IsViewer && _applied);

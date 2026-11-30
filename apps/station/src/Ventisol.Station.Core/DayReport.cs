@@ -51,29 +51,37 @@ public sealed record Kpis(int Elements, TimeSpan? AverageTime, int StationsBusy,
 public sealed record StationLine(StationConfig Station, int Done, TimeSpan? Average, double Utilization);
 
 // What the operators' report view shows, worked out from the finished work and what runs now.
-// Time on an element that is still in progress counts up to now.
+// Time on an element that is still in progress counts up to now. A record's time is its Active
+// time: at a Session station the passes of a chain, the pauses left out, and a chain counts once.
+// An element on pause (Session) counts its time so far, and shows where it waits.
 public static class DayReport
 {
     // Orders seen today, most recent first. Each element in progress counts, also several at one
-    // station, each with its own wall-clock time.
+    // station, each with its own wall-clock time; one on pause with its time before the pause.
     public static IReadOnlyList<OrderLine> Orders(IEnumerable<WorkRecord> done, IEnumerable<StationState> stations, DateTimeOffset now)
     {
-        var active = stations.SelectMany(s => s.Active.Select(a => (s.Station, a.Barcode, a.Since))).ToList();
+        var all = stations.ToList();
+        var active = all.SelectMany(s => s.Active.Select(a => (s.Station, a.Barcode, Time: a.Elapsed(now)))).ToList();
+        var paused = all.SelectMany(s => s.Paused.Select(p => (s.Station, p.Barcode, Time: p.Before, p.At))).ToList();
         var finished = done.ToList();
 
         return finished.Select(r => r.Barcode.Order)
             .Concat(active.Select(a => a.Barcode.Order))
+            .Concat(paused.Select(p => p.Barcode.Order))
             .Distinct()
             .Select(order =>
             {
                 var mine = finished.Where(r => r.Barcode.Order == order).ToList();
                 var here = active.Where(a => a.Barcode.Order == order).ToList();
-                var total = mine.Aggregate(TimeSpan.Zero, (t, r) => t + r.Duration)
-                          + here.Aggregate(TimeSpan.Zero, (t, a) => t + (now - a.Since));
-                var lastSeen = here.Count > 0 ? now : mine.Max(r => r.End);
+                var waiting = paused.Where(p => p.Barcode.Order == order).ToList();
+                var total = mine.Aggregate(TimeSpan.Zero, (t, r) => t + r.Active)
+                          + here.Aggregate(TimeSpan.Zero, (t, a) => t + a.Time)
+                          + waiting.Aggregate(TimeSpan.Zero, (t, p) => t + p.Time);
+                var lastSeen = here.Count > 0 ? now : mine.Select(r => r.End).Concat(waiting.Select(p => p.At)).Max();
                 var last = mine.MaxBy(r => r.End)?.Station.Name;
-                return new OrderLine(order, mine.Select(r => r.Barcode.Raw).Distinct().Count(), total,
-                    [.. here.Select(a => a.Station.Name).Distinct()], lastSeen, last);
+                var at = here.Select(a => a.Station.Name).Distinct().ToList();
+                at.AddRange(waiting.Select(p => p.Station.Name).Distinct().Where(n => !at.Contains(n)).Select(n => $"{n} (pause)"));
+                return new OrderLine(order, mine.Select(r => r.Barcode.Raw).Distinct().Count(), total, at, lastSeen, last);
             })
             .OrderByDescending(o => o.LastSeen)
             .ToList();
@@ -89,8 +97,10 @@ public static class DayReport
     {
         var finished = done.ToList();
         var all = stations.ToList();
-        var elements = finished.Select(r => r.Barcode.Raw).Concat(all.SelectMany(s => s.Active).Select(a => a.Barcode.Raw)).Distinct().Count();
-        TimeSpan? average = finished.Count > 0 ? finished.Aggregate(TimeSpan.Zero, (t, r) => t + r.Duration) / finished.Count : null;
+        var elements = finished.Select(r => r.Barcode.Raw)
+            .Concat(all.SelectMany(s => s.Active).Select(a => a.Barcode.Raw))
+            .Concat(all.SelectMany(s => s.Paused).Select(p => p.Barcode.Raw)).Distinct().Count();
+        TimeSpan? average = finished.Count > 0 ? finished.Aggregate(TimeSpan.Zero, (t, r) => t + r.Active) / finished.Count : null;
         var atPacking = finished.Where(r => r.Station.Kind == StationKind.Packing).Select(r => r.Barcode.Order).Distinct().Count();
         return new Kpis(elements, average, all.Count(s => s.IsBusy), all.Count, atPacking);
     }
@@ -102,27 +112,33 @@ public static class DayReport
     // that first scan counts. So one element left in over night neither stretches the day back to
     // midnight for every station nor gets the night as work. Time with several elements in progress
     // at once (a station with "Max i gang" above 1) counts once: the union of the elements' times,
-    // not their sum. The average is of the elements' whole time.
+    // not their sum; a pause (Session) is no work. The average is of the elements' whole time.
     public static IReadOnlyList<StationLine> Stations(IEnumerable<WorkRecord> done, IEnumerable<StationState> stations, DateTimeOffset now, DateTimeOffset? today = null)
     {
         var finished = done.ToList();
         var all = stations.ToList();
         var midnight = today ?? Cloud.CloudSync.Midnight(now);
+        // An element in progress or on pause, from the first In of its chain.
+        static DateTimeOffset First(ActiveElement a) => a.Earlier.Count > 0 ? a.Earlier[0].From : a.Since;
         var scans = finished.Select(r => r.Start >= midnight ? r.Start : r.End)
-            .Concat(all.SelectMany(s => s.Active).Select(a => a.Since >= midnight ? a.Since : now)).ToList();
+            .Concat(all.SelectMany(s => s.Active).Select(a => First(a) >= midnight ? First(a) : now))
+            .Concat(all.SelectMany(s => s.Paused).Select(p => First(p.Element) >= midnight ? First(p.Element) : p.At)).ToList();
         var first = scans.Count > 0 ? Later(scans.Min(), midnight) : now;
         var day = Positive(now - first);
 
         return all.Select(s =>
         {
             var mine = finished.Where(r => r.Station.Number == s.Station.Number).ToList();
-            var busy = Union(mine.Select(r => (Later(r.Start, first), r.End))
-                .Concat(s.Active.Select(a => (Later(a.Since, first), now))));
-            TimeSpan? average = mine.Count > 0 ? mine.Aggregate(TimeSpan.Zero, (t, r) => t + r.Duration) / mine.Count : null;
+            var busy = Union(mine.SelectMany(r => r.Worked)
+                .Concat(s.Active.SelectMany(a => a.PassesTo(now)))
+                .Concat(s.Paused.SelectMany(p => p.Passes))
+                .Select(p => (Later(p.From, first), p.To)));
+            TimeSpan? average = mine.Count > 0 ? mine.Aggregate(TimeSpan.Zero, (t, r) => t + r.Active) / mine.Count : null;
             var utilization = day > TimeSpan.Zero ? Math.Clamp(busy / day, 0, 1) : 0;
             return new StationLine(s.Station, mine.Count, average, utilization);
         }).ToList();
     }
+
 
     // The time covered by the intervals, overlaps counted once. Empty or reversed ones add nothing.
     static TimeSpan Union(IEnumerable<(DateTimeOffset From, DateTimeOffset To)> intervals)

@@ -148,6 +148,71 @@ public sealed class CloudSyncTests : IDisposable
         Assert.Equal(TimeSpan.FromMinutes(6), Assert.Single(today.Done).Duration);
     }
 
+    // A Session station paused, then a restart (docs/plan-scan-commands.md §10 step 6): the paused
+    // set comes back from the journal alone, from OptiCloud alone, and from both (each row once).
+    [Fact(Timeout = 10000)]
+    public async Task A_restart_while_paused_brings_the_paused_set_back_from_journal_cloud_or_both()
+    {
+        ScanEvent[] rows =
+        [
+            In(A, 3, Now.AddMinutes(-40)),
+            In(B, 3, Now.AddMinutes(-35)),
+            Scan(A, 3, ScanDirection.Out, Now.AddMinutes(-10), 1800) with { Event = ScanEventKind.Pause },
+            Scan(B, 3, ScanDirection.Out, Now.AddMinutes(-10), 1500) with { Event = ScanEventKind.Pause },
+            // C was paused and closed with a Mark: done, not paused.
+            In(C, 3, Now.AddMinutes(-50)),
+            Scan(C, 3, ScanDirection.Out, Now.AddMinutes(-45), 300) with { Event = ScanEventKind.Pause },
+            Scan(C, 3, ScanDirection.Mark, Now.AddMinutes(-44)) with { Event = ScanEventKind.Hold },
+        ];
+        static void Paused(ReplayResult r)
+        {
+            Assert.Empty(r.InProgress);
+            Assert.Equal([(A, 30), (B, 25)], r.Paused[3].Select(p => (p.Barcode.Raw, (int)p.Before.TotalMinutes)));
+            var c = Assert.Single(r.Done);
+            Assert.Equal((C, ScanEventKind.Hold, TimeSpan.FromMinutes(5)), (c.Barcode.Raw, c.EndEvent, c.Active));
+        }
+
+        // Recorded here and sent: the journal has them, and so does OptiCloud.
+        var api = new FakeOptiCloud();
+        using (var first = Sync(api))
+        {
+            first.Start();
+            foreach (var row in rows) first.Record(row);
+            await Until(() => api.RowCount == rows.Length && first.Pending == 0);
+        }
+
+        // Journal only: no network.
+        api.Down = true;
+        using (var offline = Sync(api))
+        {
+            var loaded = Watch(offline);
+            offline.Start();
+            Paused(Today(Assert.Single(loaded)));
+        }
+
+        // Both: the journal at once, then OptiCloud with the same rows.
+        api.Down = false;
+        using (var both = Sync(api))
+        {
+            var loaded = Watch(both);
+            both.Start();
+            await Until(() => Count(loaded) >= 2);
+            Assert.True(loaded[1].FromCloud);
+            Paused(Today(loaded[1]));
+        }
+
+        // OptiCloud only: another PC (no journal here).
+        Directory.Delete(Path.Combine(_folder, "journal"), recursive: true);
+        using (var cloud = Sync(api))
+        {
+            var loaded = Watch(cloud);
+            cloud.Start();
+            await Until(() => Count(loaded) >= 2);
+            Assert.Empty(Today(loaded[0]).Paused);
+            Paused(Today(loaded[1]));
+        }
+    }
+
     [Fact(Timeout = 10000)]
     public async Task A_viewer_keeps_no_journal_and_shows_nothing_before_it_has_read()
     {

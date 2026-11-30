@@ -6,11 +6,15 @@ namespace Ventisol.Station.Core.Cloud;
 // AutoStopped: per station number, its latest stop at shift end in the scans given (the window, not
 // only today) and the elements it stopped; a station with none is left out. For the idle line and
 // the "Startet igen" text (docs/plan-shift-end.md §6.4).
+// Paused: per station number, the elements on pause there (Session, docs/plan-scan-commands.md
+// §7.5), in the order they were in progress; a station with none is left out.
 public sealed record ReplayResult(IReadOnlyDictionary<int, IReadOnlyList<ActiveElement>> InProgress, IReadOnlyList<WorkRecord> Done)
 {
     public static ReplayResult Empty { get; } = new(new Dictionary<int, IReadOnlyList<ActiveElement>>(), []);
 
     public IReadOnlyDictionary<int, AutoStop> AutoStopped { get; init; } = new Dictionary<int, AutoStop>();
+
+    public IReadOnlyDictionary<int, IReadOnlyList<PausedElement>> Paused { get; init; } = new Dictionary<int, IReadOnlyList<PausedElement>>();
 }
 
 // A stop at shift end at a station: its time (the ShiftEnd rows' ScanTime) and the elements stopped then.
@@ -27,16 +31,22 @@ public sealed record LoadedScans(IReadOnlyList<ScanEvent> Events, DateTimeOffset
 // against the same vectors (docs/scan-rules-vectors.json).
 public static class ScanReplay
 {
-    // Pairs by station number and barcode, oldest first, In before Out at the same time. Mark rows are skipped.
-    // - In then Out: one WorkRecord. Scanning it in again later (rework) makes another.
+    // Pairs by station number and barcode, oldest first, In before Out at the same time.
+    // - In then Out: one pass. Scanning it in again later (rework) makes another record.
     // - A second In while one is open: the earlier never got its Out (a missed scan), the later wins.
     // - An Out with no In: its In is older than the scans given, so the start is put back from
     //   DurationSec; without one it can't be timed and is skipped.
     // - In progress at a station: its latest Ins with no Out, as many as its "Max i gang" (one at a
     //   station with 1), over all the scans given, so an element scanned in before midnight is still
     //   there in the morning. An older open In beyond that is a missed scan-out.
-    // - A record's EndEvent is its Out's Event; a Mark that follows a record ending with Pause (the
-    //   element's last row there, no In since) closes that pause and gives it the Mark's Event.
+    // - Session (docs/plan-scan-commands.md §7.5): an Out with Pause does not end the record, it
+    //   pauses it. An In with Resume at the same station joins the next pass to it: a chain, one
+    //   record, Start its first In, End its last Out, Active the sum of its passes. An element whose
+    //   last row anywhere is such a Pause Out is paused there (Paused), not done; its In carries the
+    //   chain so far (ActiveElement.Earlier, Before). A Mark closes a pause: the record is done at its
+    //   Pause Out with the Mark's Event (Hold, or ShiftEnd). Any other row of the element, here or at
+    //   another station, ends the pause too: the record is done at its Pause Out (EndEvent Pause).
+    // - A record's EndEvent is the Event of the row that ended it.
     // - A late Out (docs/plan-shift-end.md §4.6): an Out with no open In, when the last record of that
     //   station and barcode ended with ShiftEnd at most ShiftEndRule.LateOutWins before, ends that
     //   record instead (EndEvent Scan); later than that it is skipped.
@@ -50,7 +60,10 @@ public static class ScanReplay
         IReadOnlyDictionary<int, int>? maxOpen = null)
     {
         var known = stations.GroupBy(s => s.Number).ToDictionary(g => g.Key, g => g.First());
-        var open = new Dictionary<(int Station, string Barcode), ScanEvent>();
+        // Per station and barcode: its open In, and the passes of its chain before that In.
+        var open = new Dictionary<(int Station, string Barcode), (ScanEvent In, IReadOnlyList<Pass> Earlier)>();
+        // Per station and barcode: a chain on pause, its passes (the last ends at the Pause Out) and its last In.
+        var paused = new Dictionary<(int Station, string Barcode), (IReadOnlyList<Pass> Passes, ScanEvent? LastIn, ScanEvent Pause)>();
         var records = new List<WorkRecord>();
         // Per station and barcode, its last record (an index into records), while no In came after it.
         var last = new Dictionary<(int Station, string Barcode), int>();
@@ -58,35 +71,69 @@ public static class ScanReplay
         // whether an Out ended it (only then can a late Out follow).
         var stops = new Dictionary<int, (DateTimeOffset At, bool ByOut)>();
 
+        StationConfig StationOf(ScanEvent e) => known.GetValueOrDefault(e.StationNo) ?? new StationConfig(e.StationNo, e.Station, e.StationKind);
+
+        int Add((int Station, string Barcode) key, WorkRecord record)
+        {
+            last[key] = records.Count;
+            records.Add(record);
+            return records.Count - 1;
+        }
+
+        // A chain on pause that ends without a Resume: done at its pause, with endEvent.
+        int EndPause((int Station, string Barcode) key, ScanEventKind endEvent)
+        {
+            var (passes, _, pause) = paused[key];
+            paused.Remove(key);
+            return Add(key, WorkRecord.Chain(StationOf(pause), pause.Barcode, passes, endEvent));
+        }
+
         foreach (var e in events.DistinctBy(e => e.ScanId).OrderBy(e => e.At).ThenBy(e => e.Direction))
         {
             var key = (e.StationNo, e.Barcode.Raw);
-            // A Mark carries no time and never pairs. One that closes a pause gives the record its
-            // Event; the rest of the Session rules (docs/plan-scan-commands.md §7.5) come later.
+
+            // A Mark carries no time and never pairs. One that closes a pause ends that chain.
             if (e.Direction == ScanDirection.Mark)
             {
-                if (!open.ContainsKey(key) && last.TryGetValue(key, out var paused) && records[paused].EndEvent == ScanEventKind.Pause)
+                if (paused.ContainsKey(key))
                 {
-                    records[paused] = records[paused] with { EndEvent = e.Event };
-                    if (e.Event == ScanEventKind.ShiftEnd) stops[paused] = (e.At, false);
+                    var i = EndPause(key, e.Event);
+                    if (e.Event == ScanEventKind.ShiftEnd) stops[i] = (e.At, false);
                 }
                 continue;
             }
+
+            // Any other row of the element ends its pauses, but a Resume where it was paused: that goes on.
+            var resumes = e is { Direction: ScanDirection.In, Event: ScanEventKind.Resume } && paused.ContainsKey(key);
+            foreach (var other in paused.Keys.Where(k => k.Barcode == e.Barcode.Raw && !(resumes && k == key)).ToList())
+                EndPause(other, ScanEventKind.Pause);
+
             if (e.Direction == ScanDirection.In)
             {
-                open[key] = e;
+                IReadOnlyList<Pass> earlier = [];
+                if (resumes)
+                {
+                    earlier = paused[key].Passes;
+                    paused.Remove(key);
+                }
+                open[key] = (e, earlier);
                 last.Remove(key);
                 continue;
             }
 
-            DateTimeOffset start;
-            if (open.Remove(key, out var opening)) start = opening.At;
+            IReadOnlyList<Pass> chain;
+            ScanEvent? lastIn = null;
+            if (open.Remove(key, out var opening))
+            {
+                chain = [.. opening.Earlier, new Pass(opening.In.At, e.At)];
+                lastIn = opening.In;
+            }
             else if (last.TryGetValue(key, out var i) && stops.TryGetValue(i, out var stop) && stop.ByOut)
             {
                 // A late Out after a stop at shift end: the real Out wins within LateOutWins, else it is skipped.
                 if (e.At - records[i].End <= ShiftEndRule.LateOutWins)
                 {
-                    records[i] = records[i] with { End = e.At, EndEvent = e.Event };
+                    records[i] = WorkRecord.Chain(records[i].Station, records[i].Barcode, [.. records[i].Worked.SkipLast(1), new Pass(records[i].Worked.Last().From, e.At)], e.Event);
                     stops.Remove(i);
                 }
                 continue;
@@ -95,13 +142,16 @@ public static class ScanReplay
             // late from another PC's outbox, before the stop time): the element is done; the stop
             // must not count its time again from its DurationSec.
             else if (e.Event == ScanEventKind.ShiftEnd && last.ContainsKey(key)) continue;
-            else if (e.DurationSec is { } seconds) start = e.At - TimeSpan.FromSeconds(Math.Max(0, seconds));
+            else if (e.DurationSec is { } seconds) chain = [new Pass(e.At - TimeSpan.FromSeconds(Math.Max(0, seconds)), e.At)];
             else continue;
 
-            var station = known.GetValueOrDefault(e.StationNo) ?? new StationConfig(e.StationNo, e.Station, e.StationKind);
-            last[key] = records.Count;
-            if (e.Event == ScanEventKind.ShiftEnd) stops[records.Count] = (e.At, true);
-            records.Add(new WorkRecord(station, e.Barcode, start, e.At, e.Event));
+            if (e.Event == ScanEventKind.Pause)
+            {
+                paused[key] = (chain, lastIn, e);
+                continue;
+            }
+            var added = Add(key, WorkRecord.Chain(StationOf(e), e.Barcode, chain, e.Event));
+            if (e.Event == ScanEventKind.ShiftEnd) stops[added] = (e.At, true);
         }
 
         // In the order they finished; a record a late Out moved finishes at that Out.
@@ -120,10 +170,19 @@ public static class ScanReplay
             var max = maxOpen is not null && maxOpen.TryGetValue(station, out var given) ? given : known.GetValueOrDefault(station)?.MaxActive ?? 1;
             return Math.Clamp(max, 1, StationConfig.MaxActiveLimit);
         }
-        var inProgress = open.Values.GroupBy(e => e.StationNo).ToDictionary(
+        var inProgress = open.Values.GroupBy(o => o.In.StationNo).ToDictionary(
             g => g.Key,
-            g => (IReadOnlyList<ActiveElement>)[.. g.OrderBy(e => e.At).ThenBy(e => e.Barcode.Raw, StringComparer.Ordinal)
-                .TakeLast(Max(g.Key)).Select(e => new ActiveElement(e.Barcode, e.At, e.ScanId))]);
-        return new ReplayResult(inProgress, done) { AutoStopped = autoStopped };
+            g => (IReadOnlyList<ActiveElement>)[.. g.OrderBy(o => o.In.At).ThenBy(o => o.In.Barcode.Raw, StringComparer.Ordinal)
+                .TakeLast(Max(g.Key)).Select(o => new ActiveElement(o.In.Barcode, o.In.At, o.In.ScanId) { Earlier = o.Earlier })]);
+
+        // A paused element as the station holds it: its last pass's In (Since, its ScanId when the In
+        // is among the scans), the passes before it, and its pause.
+        var pausedNow = paused.Values.GroupBy(p => p.Pause.StationNo).ToDictionary(
+            g => g.Key,
+            g => (IReadOnlyList<PausedElement>)[.. g
+                .Select(p => new PausedElement(new ActiveElement(p.Pause.Barcode, p.Passes[^1].From, p.LastIn?.ScanId) { Earlier = [.. p.Passes.SkipLast(1)] }, p.Pause.At))
+                .OrderBy(p => p.Element.Since).ThenBy(p => p.Barcode.Raw, StringComparer.Ordinal)]);
+
+        return new ReplayResult(inProgress, done) { AutoStopped = autoStopped, Paused = pausedNow };
     }
 }

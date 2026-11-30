@@ -228,23 +228,24 @@ public sealed partial class StationViewModel(StationConfig config) : ObservableO
         ShiftEndState = state;
     }
 
-    // What OptiCloud says this station is working on, after a restart or on a viewer. No flash:
-    // nobody just scanned.
-    public void Restore(IReadOnlyList<ActiveElement> active, DateTimeOffset now)
+    // What OptiCloud says this station is working on, after a restart or on a viewer: the elements in
+    // progress, and those on pause (Session). No flash: nobody just scanned.
+    public void Restore(IReadOnlyList<ActiveElement> active, IReadOnlyList<PausedElement> paused, DateTimeOffset now)
     {
-        if (active.Count == 0)
+        if (active.Count == 0 && paused.Count == 0)
         {
-            if (_state.IsBusy) { _state.Reset(); Show(now); }
+            if (_state.HasWork) { _state.Reset(); Show(now); }
             return;
         }
         // The same elements: only their In's ScanIds may be new, kept for the stop at shift end.
-        if (_state.Active.SequenceEqual(active.OrderBy(a => a.Since).TakeLast(MaxActive)))
+        if (_state.Active.SequenceEqual(active.OrderBy(a => a.Since).TakeLast(MaxActive))
+            && _state.Paused.SequenceEqual(paused.OrderBy(p => p.Element.Since).ThenBy(p => p.Barcode.Raw, StringComparer.Ordinal)))
         {
             foreach (var a in active)
                 if (a.InScanId is { } id && _state.Find(a.Barcode.Raw) is { InScanId: null }) _state.NoteInScanId(a.Barcode.Raw, id);
             return;
         }
-        _state.Restore(active);
+        _state.Restore(active, paused);
         Show(now);
     }
 

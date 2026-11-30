@@ -167,8 +167,8 @@ public class ScanReplayTests
         Assert.Equal(3, given.InProgress[3].Count);
     }
 
-    // A Mark carries no time and never pairs. Until the Session rules read them (plan step 6), they
-    // change nothing: not an Out, not an In, not a record.
+    // A Mark carries no time and never pairs. One with no pause to close changes nothing: not an
+    // Out, not an In, not a record.
     [Fact]
     public void A_mark_row_is_left_out_of_the_pairing()
     {
@@ -184,18 +184,128 @@ public class ScanReplayTests
         Assert.Equal(new WorkRecord(StationConfig.Defaults[0], Code(A), T0, T0.AddMinutes(10)), Assert.Single(closed.Done));
     }
 
-    // Pause-Out and Resume-In pair as ordinary passes for now (plan §6.1); chains come with step 6.
+    // --- Session: chains and pauses (docs/plan-scan-commands.md §7.5)
+
+    static ScanEvent PauseOut(string barcode, int station, DateTimeOffset at, int seconds) =>
+        Scan(barcode, station, ScanDirection.Out, at, seconds) with { Event = ScanEventKind.Pause };
+
+    static ScanEvent ResumeIn(string barcode, int station, DateTimeOffset at) => In(barcode, station, at) with { Event = ScanEventKind.Resume };
+
+    static ScanEvent Mark(string barcode, int station, DateTimeOffset at, ScanEventKind ev) =>
+        Scan(barcode, station, ScanDirection.Mark, at) with { Event = ev };
+
     [Fact]
-    public void Rows_with_an_event_pair_as_ordinary_passes()
+    public void A_pause_and_its_resume_make_one_record_of_two_passes()
     {
         var r = Replay(
             In(A, 1, T0),
-            Out(A, 1, T0.AddMinutes(10)) with { Event = ScanEventKind.Pause },
-            In(A, 1, T0.AddMinutes(30)) with { Event = ScanEventKind.Resume },
+            PauseOut(A, 1, T0.AddMinutes(10), 600),
+            ResumeIn(A, 1, T0.AddMinutes(30)),
             Out(A, 1, T0.AddMinutes(35)) with { Event = ScanEventKind.ShiftEnd });
 
         Assert.Empty(r.InProgress);
-        Assert.Equal([TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(5)], r.Done.Select(d => d.Duration));
+        Assert.Empty(r.Paused);
+        var d = Assert.Single(r.Done);
+        Assert.Equal((T0, T0.AddMinutes(35), ScanEventKind.ShiftEnd), (d.Start, d.End, d.EndEvent));
+        Assert.Equal(TimeSpan.FromMinutes(15), d.Active);
+        Assert.Equal(TimeSpan.FromMinutes(35), d.Duration);
+    }
+
+    [Fact]
+    public void After_a_restart_while_paused_the_station_is_paused_and_start_resumes_with_the_time_before()
+    {
+        var station = StationConfig.Defaults[2] with { MaxActive = 4, WorkMode = StationWorkMode.Session };
+        var inA = In(A, 3, T0);
+        var rows = new[] { inA, In(B, 3, T0.AddMinutes(5)), PauseOut(A, 3, T0.AddMinutes(30), 1800), PauseOut(B, 3, T0.AddMinutes(30), 1500) };
+
+        var r = ScanReplay.Replay(rows, [station]);
+        var state = new StationState(station);
+        state.Restore(r.InProgress.GetValueOrDefault(3) ?? [], r.Paused[3]);
+
+        Assert.Equal(SessionState.Paused, state.Session);
+        Assert.Equal([(A, 30), (B, 25)], state.Paused.Select(p => (p.Barcode.Raw, (int)p.Before.TotalMinutes)));
+        Assert.Equal(inA.ScanId, state.Paused[0].Element.InScanId);
+        Assert.Equal(T0.AddMinutes(30), state.PausedSince);
+
+        var resumed = StationWorkflow.For(state).Handle(ScanCodes.Classify("VS-START", null), T0.AddMinutes(45));
+        Assert.Equal([A, B], resumed.Records.Select(x => x.Barcode.Raw));
+        Assert.Equal(TimeSpan.FromMinutes(40), state.Active[0].Elapsed(T0.AddMinutes(55)));
+    }
+
+    [Fact]
+    public void After_a_restart_while_running_again_an_element_keeps_its_time_before_and_ends_as_one_record()
+    {
+        var station = StationConfig.Defaults[2] with { MaxActive = 4, WorkMode = StationWorkMode.Session };
+        var rows = new[] { In(A, 3, T0), PauseOut(A, 3, T0.AddMinutes(30), 1800), ResumeIn(A, 3, T0.AddMinutes(40)) };
+
+        var r = ScanReplay.Replay(rows, [station]);
+        var state = new StationState(station);
+        state.Restore(r.InProgress[3], r.Paused.GetValueOrDefault(3));
+
+        var a = Assert.Single(state.Active);
+        Assert.Equal((T0.AddMinutes(40), TimeSpan.FromMinutes(30)), (a.Since, a.Before));
+        Assert.Equal(SessionState.Running, state.Session);
+
+        var outcome = StationWorkflow.For(state).Handle(ScanCodes.Classify(A, null, [Code(A)]), T0.AddMinutes(50));
+        var done = Assert.Single(outcome.Done);
+        // The same record the rows give once its Out is in.
+        var after = ScanReplay.Replay([.. rows, ScanEvent.From(outcome.Records[0], null)!], [station]);
+        Assert.Equal(Assert.Single(after.Done), done);
+        Assert.Equal(TimeSpan.FromMinutes(40), done.Active);
+    }
+
+    [Fact]
+    public void A_mark_closes_a_pause_and_the_record_ends_at_its_pause_with_the_marks_event()
+    {
+        var r = Replay(In(A, 3, T0), PauseOut(A, 3, T0.AddMinutes(20), 1200), Mark(A, 3, T0.AddMinutes(50), ScanEventKind.Hold));
+
+        Assert.Empty(r.Paused);
+        var d = Assert.Single(r.Done);
+        Assert.Equal((T0, T0.AddMinutes(20), ScanEventKind.Hold), (d.Start, d.End, d.EndEvent));
+        Assert.Empty(r.AutoStopped);
+    }
+
+    [Fact]
+    public void A_paused_element_scanned_anywhere_else_leaves_the_pause_and_its_record_is_done_at_the_pause()
+    {
+        var r = Replay(
+            In(A, 3, T0), In(B, 3, T0),
+            PauseOut(A, 3, T0.AddMinutes(30), 1800), PauseOut(B, 3, T0.AddMinutes(30), 1800),
+            In(A, 4, T0.AddMinutes(40)));
+
+        var d = Assert.Single(r.Done);
+        Assert.Equal((A, 3, T0.AddMinutes(30), ScanEventKind.Pause), (d.Barcode.Raw, d.Station.Number, d.End, d.EndEvent));
+        Assert.Equal([B], r.Paused[3].Select(p => p.Barcode.Raw));
+        Assert.Equal([A], r.InProgress[4].Select(a => a.Barcode.Raw));
+        Assert.Equal(TimeSpan.Zero, r.InProgress[4][0].Before);
+    }
+
+    [Fact]
+    public void A_plain_in_after_a_pause_at_the_same_station_is_a_new_pass_not_a_resume()
+    {
+        var r = Replay(In(A, 3, T0), PauseOut(A, 3, T0.AddMinutes(30), 1800), In(A, 3, T0.AddMinutes(40)));
+
+        Assert.Equal(T0.AddMinutes(30), Assert.Single(r.Done).End);
+        Assert.Equal(TimeSpan.Zero, Assert.Single(r.InProgress[3]).Before);
+    }
+
+    [Fact]
+    public void A_pause_whose_in_is_before_the_window_is_timed_from_its_duration()
+    {
+        var r = Replay(PauseOut(A, 3, T0, 3600));
+
+        var p = Assert.Single(r.Paused[3]);
+        Assert.Equal((T0.AddHours(-1), (Guid?)null, TimeSpan.FromHours(1)), (p.Element.Since, p.Element.InScanId, p.Before));
+    }
+
+    [Fact]
+    public void Enkel_rows_give_no_passes_and_nothing_on_pause()
+    {
+        var r = Replay(In(A, 1, T0), Out(A, 1, T0.AddMinutes(10)), In(B, 1, T0.AddMinutes(11)));
+
+        Assert.Null(Assert.Single(r.Done).Passes);
+        Assert.Empty(r.Paused);
+        Assert.Empty(r.InProgress[1][0].Earlier);
     }
 
     // --- Stop at shift end (docs/plan-shift-end.md §4.5, §4.6, §6.4)

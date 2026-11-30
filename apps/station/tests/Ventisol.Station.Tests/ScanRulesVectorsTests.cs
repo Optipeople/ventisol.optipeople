@@ -16,7 +16,7 @@ public class ScanRulesVectorsTests
     // A case tagged "needs" waits for a rule not built yet (see the file's _doc): "events" for Session
     // (Event, Mark, pause chains), "shift-end" for the stop at shift end. It is left out here until
     // the step that builds it adds the tag to this list.
-    static readonly string[] Built = ["shift-end"];
+    static readonly string[] Built = ["shift-end", "events"];
 
     static readonly string[] Known = ["events", "shift-end"];
 
@@ -54,7 +54,7 @@ public class ScanRulesVectorsTests
             : [];
         var r = ScanReplay.Replay(events, [], today, maxOpen);
 
-        // endEvent: missing means Scan. activeSec, when given, is the record's time (no chains yet).
+        // endEvent: missing means Scan. activeSec, when given, is the record's Active time (a chain's passes).
         var expectedDone = expected.GetProperty("done").EnumerateArray()
             .Select(d => (d.GetProperty("barcode").GetString()!, d.GetProperty("stationNo").GetInt32(), Time(d, "start"), Time(d, "end"),
                 d.TryGetProperty("endEvent", out var ev) ? Enum.Parse<ScanEventKind>(ev.GetString()!) : ScanEventKind.Scan))
@@ -66,10 +66,22 @@ public class ScanRulesVectorsTests
             .OrderBy(d => Time(d, "end")).ThenBy(d => d.GetProperty("stationNo").GetInt32()).ThenBy(d => d.GetProperty("barcode").GetString(), StringComparer.Ordinal)
             .Select((d, i) => (d, i)))
             if (d.TryGetProperty("activeSec", out var active))
-                Assert.Equal(active.GetInt32(), (int)actualDone[i].Item4.Subtract(actualDone[i].Item3).TotalSeconds);
+                Assert.Equal(active.GetInt32(), (int)r.Done.Single(x => (x.Barcode.Raw, x.Station.Number, x.Start, x.End) ==
+                    (actualDone[i].Raw, actualDone[i].Number, actualDone[i].Start, actualDone[i].End)).Active.TotalSeconds);
 
-        // Paused elements are a Session rule: no case run here may expect one.
-        if (expected.TryGetProperty("paused", out var paused)) Assert.Empty(paused.EnumerateArray());
+        // paused: missing means none; beforeSec is the chain's time so far.
+        var expectedPaused = expected.TryGetProperty("paused", out var paused)
+            ? paused.EnumerateArray().Select(p => (p.GetProperty("stationNo").GetInt32(), p.GetProperty("barcode").GetString()!, Time(p, "since"), p.GetProperty("beforeSec").GetInt32()))
+                .OrderBy(p => p.Item1).ThenBy(p => p.Item3).ThenBy(p => p.Item2, StringComparer.Ordinal).ToList()
+            : [];
+        Assert.Equal(expectedPaused,
+            r.Paused.SelectMany(p => p.Value.Select(x => (p.Key, x.Barcode.Raw, x.At, (int)x.Before.TotalSeconds)))
+                .OrderBy(p => p.Key).ThenBy(p => p.At).ThenBy(p => p.Raw, StringComparer.Ordinal));
+
+        // beforeSec on an element in progress, when given: the chain's passes before its latest In.
+        foreach (var p in expected.GetProperty("inProgress").EnumerateArray().Where(p => p.TryGetProperty("beforeSec", out _)))
+            Assert.Equal(p.GetProperty("beforeSec").GetInt32(), (int)r.InProgress[p.GetProperty("stationNo").GetInt32()]
+                .Single(a => a.Barcode.Raw == p.GetProperty("barcode").GetString()).Before.TotalSeconds);
 
         Assert.Equal(
             expected.GetProperty("inProgress").EnumerateArray().Select(p => (p.GetProperty("stationNo").GetInt32(), p.GetProperty("barcode").GetString()!, Time(p, "since")))

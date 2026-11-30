@@ -213,4 +213,47 @@ public class DayReportTests
         Assert.Equal(2, DayReport.Totals(done, [new StationState(S10)], now).Elements);
         Assert.Equal(TimeSpan.FromMinutes(30), Assert.Single(DayReport.Orders(done, [], now)).Total);
     }
+
+    // --- Session: a chain is one record, its time the passes (docs/plan-scan-commands.md §7.5)
+
+    static WorkRecord Chain(StationConfig s, string raw, params (int From, int To)[] passes) =>
+        WorkRecord.Chain(s, Code(raw), [.. passes.Select(p => new Pass(T0.AddMinutes(p.From), T0.AddMinutes(p.To)))], ScanEventKind.Hold);
+
+    [Fact]
+    public void A_chain_counts_once_with_its_passes_and_its_pause_is_no_work()
+    {
+        // 0-30, a break to 60, 60-70: 40 minutes worked, one element.
+        var done = new[] { Chain(S10, "058556050103", (0, 30), (60, 70)) };
+        var now = T0.AddMinutes(100);
+
+        Assert.Equal(TimeSpan.FromMinutes(40), Assert.Single(DayReport.Orders(done, [], now)).Total);
+        var kpis = DayReport.Totals(done, [new StationState(S10)], now);
+        Assert.Equal((1, TimeSpan.FromMinutes(40)), (kpis.Elements, kpis.AverageTime!.Value));
+        var line = DayReport.Stations(done, [new StationState(S10)], now, T0.AddHours(-8)).Single();
+        Assert.Equal((1, TimeSpan.FromMinutes(40)), (line.Done, line.Average!.Value));
+        // The day runs from 0 to 100; the station worked 40 of it.
+        Assert.Equal(0.4, line.Utilization, 3);
+    }
+
+    [Fact]
+    public void An_element_on_pause_counts_its_time_so_far_and_shows_where_it_waits()
+    {
+        var s30 = new StationState(StationConfig.Defaults[2] with { MaxActive = 4, WorkMode = StationWorkMode.Session });
+        var flow = StationWorkflow.For(s30);
+        flow.Handle(ScanCodes.Classify("058557020102", null), T0);
+        flow.Handle(ScanCodes.Classify("VS-PAUSE", null), T0.AddMinutes(20));
+
+        var line = Assert.Single(DayReport.Orders([], [s30], T0.AddMinutes(50)));
+
+        Assert.Equal(TimeSpan.FromMinutes(20), line.Total);
+        Assert.Equal(["Station 30 (pause)"], line.ActiveAt);
+        Assert.Equal(T0.AddMinutes(20), line.LastSeen);
+        var kpis = DayReport.Totals([], [s30], T0.AddMinutes(50));
+        Assert.Equal((1, 0), (kpis.Elements, kpis.StationsBusy));
+        Assert.Equal(0.4, DayReport.Stations([], [s30], T0.AddMinutes(50), T0.AddHours(-8)).Single().Utilization, 3);
+
+        // Resumed: the time before the pause counts on, the pause does not.
+        flow.Handle(ScanCodes.Classify("VS-START", null), T0.AddMinutes(50));
+        Assert.Equal(TimeSpan.FromMinutes(30), Assert.Single(DayReport.Orders([], [s30], T0.AddMinutes(60))).Total);
+    }
 }
