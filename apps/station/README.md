@@ -179,6 +179,9 @@ journal, rows in OptiCloud) are read whatever their order (`Barcode.TryParse`).
 A Zebra cradle ships in USB keyboard mode, and that works out of the box: plug it in and scan.
 The app tells a scanner from a person by speed (a fast burst ended by Enter). It is one scanner,
 known as `keyboard`, so it scans for whichever station is set to scanner `keyboard`.
+A key counts by the character it makes in the PC's keyboard layout (Danish at Ventisol), and only
+letters, digits, `-` and `+` belong to a scan (`ScanKeys`). A cradle set to a US keyboard types the
+`-` of `VS-START` with the key that is `+` on a Danish layout; `VS+START` reads as `VS-START`.
 
 In COM port mode the app opens Zebra cradles (USB vendor id 05E0) and nothing else, when it finds
 at least one. With no Zebra cradle plugged in it reads every USB serial device as a scanner, so

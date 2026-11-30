@@ -149,19 +149,12 @@ public sealed class KeyboardScanSource : IScanSource
         Raise(() => Scanned?.Invoke(this, new RawScan(Id, scan, DateTimeOffset.Now)));
     }
 
-    // Plain letters and digits only. Shift+digit and Ctrl or Alt keys stay the window's.
-    static char? CharOf(Key key, ModifierKeys mods)
-    {
-        if ((mods & (ModifierKeys.Control | ModifierKeys.Alt)) != 0) return null;
-        var shift = mods.HasFlag(ModifierKeys.Shift);
-        return key switch
-        {
-            >= Key.D0 and <= Key.D9 when !shift => (char)('0' + (key - Key.D0)),
-            >= Key.NumPad0 and <= Key.NumPad9 => (char)('0' + (key - Key.NumPad0)),
-            >= Key.A and <= Key.Z => (char)((shift ? 'A' : 'a') + (key - Key.A)),
-            _ => null,
-        };
-    }
+    // The character the key makes in the PC's keyboard layout (Danish at Ventisol), when it belongs to a
+    // payload: letters, digits, - and + (ScanKeys). Shift+digit (! " # on a Danish layout) and Ctrl or
+    // Alt keys stay the window's.
+    static char? CharOf(Key key, ModifierKeys mods) =>
+        ScanKeys.CharOf(KeyInterop.VirtualKeyFromKey(key), mods.HasFlag(ModifierKeys.Shift),
+            (mods & (ModifierKeys.Control | ModifierKeys.Alt)) != 0, KeyboardLayouts.Current);
 
     // A failing handler must not leave a key stuck in the burst.
     static void Raise(Action raise)
