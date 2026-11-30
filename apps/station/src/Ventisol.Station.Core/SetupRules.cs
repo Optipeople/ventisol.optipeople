@@ -68,6 +68,15 @@ public static class SetupRules
     // checklist, PackingWorkflow; only at a packing station, WorkModeAllowed).
     public static IReadOnlyList<StationWorkMode> OfferedWorkModes { get; } = [StationWorkMode.Enkel, StationWorkMode.Session, StationWorkMode.Pakning];
 
+    // Whether Gem ends the elements on pause at a station (docs/plan-scan-commands.md §4): its
+    // Arbejdsform changed, or the station is gone from the saved setup, so no pause is left without
+    // its Session. The new Arbejdsform, or null when the station was removed.
+    public static bool EndsPaused(StationConfig station, IEnumerable<StationConfig> saved, out StationWorkMode? mode)
+    {
+        mode = saved.FirstOrDefault(s => s.Number == station.Number)?.WorkMode;
+        return mode != station.WorkMode;
+    }
+
     public static string WorkModeLabel(StationWorkMode mode) => mode switch
     {
         StationWorkMode.Session => "Session (Start / Pause / Hold)",

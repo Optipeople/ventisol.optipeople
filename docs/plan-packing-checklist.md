@@ -615,6 +615,10 @@ Station app:
 - A piece's rework mark is kept when the rows no longer hold its check-out or its rework `In` (the
   36-hour window): `PackingChecklist.Apply` keeps a tick it can't see in the rows as it was, and
   `packing.json` keeps the mark across a restart.
+- A scan of an already checked piece of another order makes it active and, as a check-out does,
+  saves `packing.json` and reads that order's list and history. `packing.json` is written only when
+  its text changes. A complete order, not active, leaves memory 14 days after its last check-out
+  (`PackingStation.Prune`); an order without a check-out stays.
 - `PackingStation.Apply` takes the station number. A viewer shows the checklist only if its own
   Opsætning has that station on Pakning.
 - The sounds ("Lyd ved pakning") are made in code (`Sounds.cs`), no WAV files.

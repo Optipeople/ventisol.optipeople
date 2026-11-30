@@ -282,6 +282,21 @@ public class StationSettingsTests
         Assert.Equal("Pakning (tjekliste og paller)", SetupRules.WorkModeLabel(StationWorkMode.Pakning));
     }
 
+    // Gem ends the elements on pause at a station whose Arbejdsform changed, and at one removed.
+    [Fact]
+    public void Gem_ends_the_pauses_of_a_station_changed_or_removed()
+    {
+        var session = StationConfig.Defaults[2] with { WorkMode = StationWorkMode.Session };
+        var others = StationConfig.Defaults.Where(s => s.Number != session.Number).ToList();
+
+        Assert.False(SetupRules.EndsPaused(session, [.. others, session], out var same));
+        Assert.Equal(StationWorkMode.Session, same);
+        Assert.True(SetupRules.EndsPaused(session, [.. others, session with { WorkMode = StationWorkMode.Enkel }], out var changed));
+        Assert.Equal(StationWorkMode.Enkel, changed);
+        Assert.True(SetupRules.EndsPaused(session, others, out var removed));
+        Assert.Null(removed);
+    }
+
     [Fact]
     public void Session_with_max_1_gets_a_hint_that_does_not_stop_a_save()
     {

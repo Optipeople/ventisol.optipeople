@@ -9,9 +9,11 @@ namespace Ventisol.Station.Core.Packing;
 // earlier one). Count / Expected: "12 af 18" after it (Expected null: not known). Loading: the list is
 // not there yet. NoList: no production list was found (the list is the scans). SwitchedFrom: the order
 // that was active before, left half done; Missing: how many it still misses (null: not known).
+// Activated: the scan made its order the active one (it was not before), also when it checked nothing.
 public sealed record PackingNote(int Order, Barcode Piece)
 {
     public bool Opened { get; init; }
+    public bool Activated { get; init; }
     public bool Completed { get; init; }
     public bool Extra { get; init; }
     public bool Again { get; init; }
@@ -66,6 +68,19 @@ public sealed class PackingStation
     // At least one check-out (standing, or one back in production) and not complete.
     public static bool IsOpen(PackingChecklist c) => !c.IsComplete && c.Ticks.Count > 0;
 
+    // Complete orders done with: not active, the last check-out more than StripDays before now. They
+    // leave memory (packing.json drops them already); a scan or the rows bring one back. An order
+    // with no check-out is kept: the rows of the last 36 hours would make it again at every load. True
+    // when one went.
+    public bool Prune(DateTimeOffset now)
+    {
+        var gone = _orders.Values
+            .Where(c => c.Order != ActiveOrder && c.IsComplete && c.LastCheck is { } last && now - last > StripDays)
+            .Select(c => c.Order).ToList();
+        foreach (var o in gone) _orders.Remove(o);
+        return gone.Count > 0;
+    }
+
     // Orders whose list is not loaded yet, the active one first.
     public IEnumerable<int> NeedList() =>
         _orders.Values.Where(c => c.List is null).OrderByDescending(c => c.Order == ActiveOrder).Select(c => c.Order);
@@ -95,6 +110,7 @@ public sealed class PackingStation
         var note = new PackingNote(piece.Order, piece)
         {
             Opened = opened,
+            Activated = previous?.Order != piece.Order,
             Completed = r.Completed,
             Extra = r.Extra,
             Again = r.Again,

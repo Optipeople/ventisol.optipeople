@@ -108,6 +108,47 @@ public class PackingStationTests
         Assert.True(PackingStation.IsOpen(p.Find(58830)!));
     }
 
+    // A piece already checked out of another order makes that order active, nothing stored: the
+    // window then saves, reads its list and its history, as on a check-out (Activated).
+    [Fact]
+    public void A_piece_already_checked_of_another_order_activates_it_and_says_so()
+    {
+        var p = WithList();
+        p.Scan(Pack, Code("058830010101"), T0);
+        var first = p.Scan(Pack, Code("058831010101"), T0.AddMinutes(1));
+        Assert.True(first.Packing!.Activated);
+
+        var back = p.Scan(Pack, Code("058830010101"), T0.AddMinutes(2));
+        var same = p.Scan(Pack, Code("058830010101"), T0.AddMinutes(3));
+        var next = p.Scan(Pack, Code("058830010102"), T0.AddMinutes(4));
+
+        Assert.Equal((OutcomeKind.NoChange, true, 58830), (back.Kind, back.Packing!.Activated, p.ActiveOrder));
+        Assert.False(same.Packing!.Activated);
+        Assert.False(next.Packing!.Activated);
+    }
+
+    // Complete orders not active and quiet past the strip's 14 days leave memory; open ones, the
+    // active one and recent ones stay.
+    [Fact]
+    public void Prune_drops_complete_orders_older_than_the_strip()
+    {
+        var p = WithList();
+        foreach (var b in p.Find(58830)!.List!.ExpectedPieces()) p.Scan(Pack, b, T0);
+        p.SetList(PackingDocs.List58830() with { Order = 58831 });
+        p.Scan(Pack, Code("058831010101"), T0.AddMinutes(1));
+        p.SetList(PackingDocs.List58830() with { Order = 58832 });
+        foreach (var b in p.Find(58832)!.List!.ExpectedPieces()) p.Scan(Pack, b, T0.AddDays(10));
+        p.Scan(Pack, Code("058831010102"), T0.AddDays(10));
+
+        Assert.False(p.Prune(T0.AddDays(14)));
+        Assert.True(p.Prune(T0.AddDays(15)));
+
+        Assert.Null(p.Find(58830));
+        Assert.NotNull(p.Find(58831));
+        Assert.NotNull(p.Find(58832));
+        Assert.False(p.Prune(T0.AddDays(15)));
+    }
+
     [Fact]
     public void A_piece_not_on_the_list_is_checked_out_anyway()
     {

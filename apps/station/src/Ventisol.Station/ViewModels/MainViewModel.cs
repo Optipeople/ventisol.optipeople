@@ -121,7 +121,9 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var r in outcome.Records) Record(station, r);
         if (stoppedAt is not null && outcome is { Kind: OutcomeKind.CheckedOut, Element: { } checkedOut, Packing.Completed: false })
             station.ShowFlash(Core.Packing.PackingTexts.StoppedElsewhere(checkedOut, stoppedAt), now);
-        if (outcome.Kind == OutcomeKind.CheckedOut) PackingChanged?.Invoke(this, station.Number);
+        // A check-out, or a piece already checked out that made its order the active one: saved, its
+        // list and its history read.
+        if (outcome.Kind == OutcomeKind.CheckedOut || outcome.Packing is { Activated: true }) PackingChanged?.Invoke(this, station.Number);
         Answered?.Invoke(this, (station, outcome));
         // The Pakkeliste answers at the next tick, not a second later.
         if (station.IsPakning) _widgetsRefreshed = DateTimeOffset.MinValue;
@@ -131,8 +133,8 @@ public sealed partial class MainViewModel : ObservableObject
     // Raised for every scan a station answered, with its answer (the Pakning station's sound).
     public event EventHandler<(StationViewModel Station, StationOutcome Outcome)>? Answered;
 
-    // Raised after a change to a Pakning station's checklists (its number): a check-out there, or a
-    // piece of it scanned in at an assembly station. The window saves packing.json and loads lists.
+    // Raised after a change to a Pakning station's checklists (its number): a check-out there, another
+    // order made active there, or a piece of it scanned in at an assembly station. The window saves packing.json and loads lists.
     public event EventHandler<int>? PackingChanged;
 
     // The element in progress or on pause at any other station here ends there (an Out, or a Mark

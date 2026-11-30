@@ -592,7 +592,7 @@ public partial class MainWindow : Window
         Setup.Open(vm);
     }
 
-    // A station whose Arbejdsform was changed with elements on pause: Gem ends them, as a HOLD would
+    // A station whose Arbejdsform was changed, or that was removed, with elements on pause: Gem ends them, as a HOLD would
     // (docs/plan-scan-commands.md §4), before the restart, so no pause is left without its Session.
     // A Mark each, recorded like a scan (journal, outbox). Only on a scan station: a viewer records nothing.
     void EndPausedOnModeChange()
@@ -602,9 +602,10 @@ public partial class MainWindow : Window
         var now = DateTimeOffset.Now;
         foreach (var s in _vm.Stations.Where(s => s.State.Paused.Count > 0))
         {
-            if (saved.FirstOrDefault(x => x.Number == s.Number)?.WorkMode is not { } mode || mode == s.Config.WorkMode) continue;
+            if (!SetupRules.EndsPaused(s.Config, saved.Select(x => x.Config), out var mode)) continue;
+            var why = mode is { } m ? $"arbejdsform skiftet til {OutcomeTexts.ModeName(m)}" : "stationen er fjernet";
             foreach (var r in _vm.EndPaused(s.Number, now))
-                Log.Write($"{s.Name}: ordre {r.Barcode.Order} ({r.Barcode.Raw}) afsluttet fra pause, arbejdsform skiftet til {OutcomeTexts.ModeName(mode)}");
+                Log.Write($"{s.Name}: ordre {r.Barcode.Order} ({r.Barcode.Raw}) afsluttet fra pause, {why}");
         }
     }
 
@@ -749,17 +750,26 @@ public partial class MainWindow : Window
     {
         var stations = PackingStations();
         if (stations.Count == 0 || _settings.Mode != StationMode.Scan) return;
-        if (PackingStore.Load(AtomicFile.TryRead(PackingFile, Log.Write), stations, Log.Write))
+        var text = AtomicFile.TryRead(PackingFile, Log.Write);
+        if (PackingStore.Load(text, stations, Log.Write))
+        {
             Log.Write($"Pakning: {stations.Values.Sum(p => p.Checklists.Count)} ordrer hentet fra {PackingStore.FileName}");
+            _packingSaved = text;
+        }
         foreach (var p in stations.Values) LoadPackingLists(p);
     }
+
+    // packing.json as written (or read) last: it is written again only when it would change.
+    string? _packingSaved;
 
     void SavePacking()
     {
         if (_settings.Mode != StationMode.Scan || _showcase) return;
         var stations = PackingStations();
         if (stations.Count == 0) return;
-        AtomicFile.TryWrite(PackingFile, PackingStore.Serialize(stations.Select(p => (p.Key, p.Value))), Log.Write);
+        var text = PackingStore.Serialize(stations.Select(p => (p.Key, p.Value)));
+        if (text == _packingSaved) return;
+        if (AtomicFile.TryWrite(PackingFile, text, Log.Write)) _packingSaved = text;
     }
 
     void OnPackingChanged(int station)
@@ -777,9 +787,11 @@ public partial class MainWindow : Window
     void ApplyPacking(IReadOnlyList<ScanEvent> events)
     {
         if (_showcase) return;
+        var now = DateTimeOffset.Now;
         foreach (var (number, packing) in PackingStations())
         {
             packing.Apply(events, number);
+            packing.Prune(now);
             if (_settings.Mode == StationMode.Viewer || packing.ActiveOrder is null)
                 packing.Activate(PackingStation.ActiveFromRows(events, number) ?? packing.ActiveOrder);
             LoadPackingLists(packing);

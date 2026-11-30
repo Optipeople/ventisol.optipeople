@@ -597,7 +597,10 @@ Station app:
 - START resumes the paused elements also when some elements are running beside them.
 - The stop on a paused tile row ends that element with a `Mark` / `Hold` row; the tile says
   `Stoppet manuelt`.
-- Changing the Arbejdsform ends the station's paused elements with `Mark` / `Hold` on Gem (as §4).
+- Changing the Arbejdsform ends the station's paused elements with `Mark` / `Hold` on Gem (as §4);
+  so does removing the station in Opsætning.
+- A paused element scanned at another station on the same PC leaves the paused set at once, no row,
+  its record done at its pause, as the replay has it (§5.2, `StationState.LeavePause`).
 - An element scanned during a pause is refused (§9, question 1: the plan's default).
 - Demo in a dev build: Alt and a station number scans that station's next card, START, PAUSE, HOLD
   in turn.
