@@ -16,6 +16,7 @@ public static class StationSettingsJson
     sealed record FileStation(int Number, string? Name, StationKind Kind, Guid? MachineId, string? ScannerSerial, int MaxActive = 1,
         string? WorkMode = null);
 
+    // PackingSound ("Lyd ved pakning") came with Pakning: a file without it reads as on.
     // The Vagtslut settings came later still: a file without them reads as on, 60 minutes and no standard
     // shift (0 minutes is "not given"). The standard shift's times are "HH:mm" text; one that can't be read
     // makes it none (logged), never the whole file unreadable.
@@ -23,7 +24,7 @@ public static class StationSettingsJson
 
     sealed record FileSettings(int Version, StationMode Mode, string? ApiBaseUrl, Guid? AccountId, string? Username, List<FileStation>? Stations,
         string? DocumentsFolder = null, int MarkAfterHours = StationSettings.DefaultMarkAfterHours,
-        bool? ShiftEndOn = null, int ShiftEndGraceMinutes = 0, FileShift? StandardShift = null);
+        bool? ShiftEndOn = null, int ShiftEndGraceMinutes = 0, FileShift? StandardShift = null, bool? PackingSound = null);
 
     static readonly JsonSerializerOptions Options = new()
     {
@@ -36,7 +37,8 @@ public static class StationSettingsJson
         new FileSettings(Version, s.Mode, s.ApiBaseUrl, s.AccountId, s.Username,
             [.. s.Stations.Select(t => new FileStation(t.Number, t.Name, t.Kind, t.MachineId, t.ScannerSerial, t.MaxActive, t.WorkMode.ToString()))],
             s.DocumentsFolder, s.MarkAfterHours, s.ShiftEndOn, s.ShiftEndGraceMinutes,
-            s.StandardShift is { } shift ? new FileShift(StandardShift.Time(shift.Start), StandardShift.Time(shift.End)) : null),
+            s.StandardShift is { } shift ? new FileShift(StandardShift.Time(shift.Start), StandardShift.Time(shift.End)) : null,
+            s.PackingSound),
         Options);
 
     // Null when the text isn't settings at all; otherwise the settings, made whole (see Normalize).
@@ -73,7 +75,8 @@ public static class StationSettingsJson
                 f.MarkAfterHours,
                 f.ShiftEndOn ?? true,
                 f.ShiftEndGraceMinutes,
-                standard));
+                standard,
+                f.PackingSound ?? true));
         }
         catch (JsonException) { return null; }
         catch (NotSupportedException) { return null; }
@@ -125,7 +128,7 @@ public static class StationSettingsJson
         var grace = s.ShiftEndGraceMinutes <= 0 ? StationSettings.DefaultShiftEndGraceMinutes
             : Math.Clamp(s.ShiftEndGraceMinutes, StationSettings.MinShiftEndGraceMinutes, StationSettings.MaxShiftEndGraceMinutes);
         return new StationSettings(s.Mode, url, account, user, stations, NormalizeFolder(s.DocumentsFolder), mark,
-            s.ShiftEndOn, grace, NormalizeShift(s.StandardShift));
+            s.ShiftEndOn, grace, NormalizeShift(s.StandardShift), s.PackingSound);
     }
 
     // Whole minutes; a shift that starts and ends at the same time is none.

@@ -433,4 +433,36 @@ public class StationSettingsTests
     [InlineData("25:00")]
     [InlineData("morgen")]
     public void Other_text_is_no_shift_time(string? text) => Assert.Null(StandardShift.ParseTime(text));
+    // ----- Pakning (docs/plan-packing-checklist.md §6)
+
+    [Fact]
+    public void Pakning_is_only_for_a_packing_station()
+    {
+        var ok = WithModes((7, StationWorkMode.Pakning, 1));
+        Assert.Empty(SetupRules.Problems(ok));
+        Assert.Empty(SetupRules.Hints(ok));
+
+        var wrong = WithModes((3, StationWorkMode.Pakning, 1));
+        Assert.Equal("Svejs: Pakning er kun for en pakkestation", Assert.Single(SetupRules.Problems(wrong)));
+        Assert.Equal("Kun for en pakkestation", SetupRules.Hints(wrong)[3]);
+        Assert.True(SetupRules.WorkModeAllowed(StationKind.Packing, StationWorkMode.Pakning));
+        Assert.False(SetupRules.WorkModeAllowed(StationKind.Assembly, StationWorkMode.Pakning));
+        Assert.True(SetupRules.WorkModeAllowed(StationKind.Packing, StationWorkMode.Session));
+    }
+
+    [Fact]
+    public void Packing_sound_is_on_by_default_and_survives_a_round_trip()
+    {
+        Assert.True(StationSettings.Default.PackingSound);
+
+        var off = StationSettingsJson.Deserialize(StationSettingsJson.Serialize(Configured() with { PackingSound = false }))!;
+        Assert.False(off.PackingSound);
+        Assert.True(StationSettingsJson.Deserialize(StationSettingsJson.Serialize(Configured()))!.PackingSound);
+        Assert.False(StationSettingsJson.Normalize(Configured() with { PackingSound = false }).PackingSound);
+
+        var old = StationSettingsJson.Deserialize("""
+            { "version": 1, "mode": "Scan", "stations": [] }
+            """)!;
+        Assert.True(old.PackingSound);
+    }
 }

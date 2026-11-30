@@ -43,6 +43,9 @@ public static class SetupRules
                      .GroupBy(t => t.ScannerSerial!.Trim(), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
             problems.Add($"Samme scanner er sat på {string.Join(" og ", g.Select(t => t.Name))}");
 
+        foreach (var t in s.Stations.Where(t => !WorkModeAllowed(t.Kind, t.WorkMode)))
+            problems.Add($"{t.Name}: Pakning er kun for en pakkestation");
+
         return problems;
     }
 
@@ -74,10 +77,16 @@ public static class SetupRules
     };
 
     public const string SessionOneAtATime = "Session med Maks 1: ét element ad gangen";
+    public const string PakningOnlyPacking = "Kun for en pakkestation";
 
-    // A note on a station's Arbejdsform that doesn't stop a save, or null.
+    // Pakning only at a station of kind Packing: its rows must say StationKind Packing for the read
+    // model (docs/plan-packing-checklist.md §6). Every other Arbejdsform at any station.
+    public static bool WorkModeAllowed(StationKind kind, StationWorkMode mode) => mode != StationWorkMode.Pakning || kind == StationKind.Packing;
+
+    // A note on a station's Arbejdsform, or null. Pakning at an assembly station also stops the save (Problems).
     public static string? WorkModeHint(StationSetup t) =>
-        t is { WorkMode: StationWorkMode.Session, MaxActive: 1 } ? SessionOneAtATime : null;
+        !WorkModeAllowed(t.Kind, t.WorkMode) ? PakningOnlyPacking
+        : t is { WorkMode: StationWorkMode.Session, MaxActive: 1 } ? SessionOneAtATime : null;
 
     // The hints of every station, by station number. None stops a save.
     public static IReadOnlyDictionary<int, string> Hints(StationSettings s) =>

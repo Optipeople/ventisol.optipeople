@@ -96,6 +96,7 @@ public sealed partial class SetupViewModel : ObservableObject
         MarkAfterHours = settings.MarkAfterHours;
         MarkAfterOptions = [.. DefaultMarkAfterOptions.Append(settings.MarkAfterHours).Distinct().Order()];
         ShiftEndOn = settings.ShiftEndOn;
+        PackingSound = settings.PackingSound;
         ShiftEndGraceMinutes = settings.ShiftEndGraceMinutes;
         GraceOptions = [.. DefaultGraceOptions.Append(settings.ShiftEndGraceMinutes).Distinct().Order()];
         // Every quarter of an hour, plus a saved time between them (a hand-edited file), so it shows.
@@ -269,6 +270,10 @@ public sealed partial class SetupViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsShiftEndOff))]
     public partial bool ShiftEndOn { get; set; } = true;
+
+    // "Lyd ved pakning": a Pakning station plays a sound when a piece is accepted.
+    [ObservableProperty]
+    public partial bool PackingSound { get; set; } = true;
 
     public bool IsShiftEndOff { get => !ShiftEndOn; set { if (value) ShiftEndOn = false; } }
 
@@ -556,7 +561,8 @@ public sealed partial class SetupViewModel : ObservableObject
             MarkAfterHours,
             ShiftEndOn,
             ShiftEndGraceMinutes,
-            ChosenShift);
+            ChosenShift,
+            PackingSound);
         return ok;
     }
 
@@ -709,7 +715,7 @@ public sealed partial class SetupStationViewModel : ObservableObject
     public partial string Name { get; set; } = "";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsAssembly), nameof(IsPacking))]
+    [NotifyPropertyChangedFor(nameof(IsAssembly), nameof(IsPacking), nameof(WorkModeNote), nameof(IsWorkModeWarning))]
     public partial StationKind Kind { get; set; }
 
     public bool IsAssembly { get => Kind == StationKind.Assembly; set { if (value) Kind = StationKind.Assembly; } }
@@ -732,7 +738,7 @@ public sealed partial class SetupStationViewModel : ObservableObject
     // A line under the row about the Arbejdsform: the warning that Gem ends the elements on pause,
     // else a hint (Session with Max i gang 1). Neither stops a save.
     public string? WorkModeNote => WorkModeWarning ?? SetupRules.WorkModeHint(ToSetup());
-    public bool IsWorkModeWarning => WorkModeWarning is not null;
+    public bool IsWorkModeWarning => WorkModeWarning is not null || !SetupRules.WorkModeAllowed(Kind, WorkMode?.Mode ?? _saved.WorkMode);
 
     [ObservableProperty] public partial MachineOption? Machine { get; set; }
     [ObservableProperty] public partial ScannerOption? Scanner { get; set; }
@@ -743,6 +749,9 @@ public sealed partial class SetupStationViewModel : ObservableObject
     [ObservableProperty] public partial string? Note { get; internal set; }
 
     partial void OnNameChanged(string value) { _owner.Changed(); OnPropertyChanged(nameof(WorkModeNote)); }
+    // Pakning only at a packing station: a change of either can make or clear that problem.
+    partial void OnKindChanged(StationKind value) => _owner.Changed();
+    partial void OnWorkModeChanged(WorkModeOption? value) => _owner.Changed();
     partial void OnScannerChanged(ScannerOption? value) => _owner.ScannerChosen(this);
 
     // OptiPeople names the station: picking a machine, or reading the machines, gives it that name.

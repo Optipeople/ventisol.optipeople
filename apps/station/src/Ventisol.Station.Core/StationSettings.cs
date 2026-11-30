@@ -23,7 +23,8 @@ public sealed record StationSetup(int Number, string Name, StationKind Kind, Gui
 // ShiftEndOn is "Stop ved vagtslut": the elements still in progress are stopped at the shift's end when
 // nothing happens at the station for ShiftEndGraceMinutes ("Vent efter vagtslut", 15 to 90) after it.
 // StandardShift is "Standardvagt", Monday to Friday, used where the machine has no shifts in OptiPeople;
-// null is none (see docs/plan-shift-end.md §3.3).
+// null is none (see docs/plan-shift-end.md §3.3). PackingSound is "Lyd ved pakning": a Pakning station
+// plays a short sound when a piece is accepted (docs/plan-packing-checklist.md §6), on by default.
 public sealed record StationSettings(
     StationMode Mode,
     string ApiBaseUrl,
@@ -34,7 +35,8 @@ public sealed record StationSettings(
     int MarkAfterHours = StationSettings.DefaultMarkAfterHours,
     bool ShiftEndOn = true,
     int ShiftEndGraceMinutes = StationSettings.DefaultShiftEndGraceMinutes,
-    StandardShift? StandardShift = null)
+    StandardShift? StandardShift = null,
+    bool PackingSound = true)
 {
     public const string DefaultApiBaseUrl = "https://api.optipeople.dk";
 
