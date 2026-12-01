@@ -8,8 +8,14 @@ public sealed record OutcomeFlash(bool Warn, string Title, string Detail);
 // StationViewModel shows them. An Enkel station's words are exactly those it had before Arbejdsform.
 public static class OutcomeTexts
 {
+    // Session, START scanned with nothing ready: the elements scanned now start at once.
     public const string Ready = "Klar – scan elementer";
     public const string PauseBand = "PAUSE";
+    // Session, elements scanned ready before START (no clock yet): what to do next.
+    public const string ScanStart = "Scan Start for at starte tiden";
+
+    // "3 klar": the state over the rows of a Session station with elements ready.
+    public static string ReadyCount(int n) => $"{n} klar";
 
     // "Ordre 58556 · Pos. 5 · stk. 3"
     public static string Element(Barcode b) => $"Ordre {b.Order} · {b.PositionLabel} · stk. {b.Piece}";
@@ -45,7 +51,11 @@ public static class OutcomeTexts
             OutcomeKind.Out => new(false, "Scannet ud", $"{element} · {Format.Duration(o.Duration ?? TimeSpan.Zero)}"),
             OutcomeKind.Switched => new(false, $"Skiftet fra {o.Previous!.Order}",
                 $"{o.Previous.PositionLabel} stk. {o.Previous.Piece} stoppet · {Format.Duration(o.Duration ?? TimeSpan.Zero)}"),
+            OutcomeKind.Started when o.Count > 0 => new(false, $"Startet – {o.Count} i gang", o.Count == 1 ? element : $"Tiden kører for {Orders(o.Records.Select(r => r.Barcode))}"),
             OutcomeKind.Started => new(false, "Startet", "Scan elementerne, og Hold når du er færdig"),
+            OutcomeKind.Ready => new(false, $"Klar – {Elements(o.Count)}", ScanStart),
+            OutcomeKind.Unready => new(false, "Fjernet fra klar", o.Count > 0 ? $"{element} · {o.Count} klar" : element),
+            OutcomeKind.ReadyCleared => new(false, $"Hold – {Elements(o.Count)} fjernet", "Tiden blev ikke startet"),
             OutcomeKind.Paused => new(false, "Pause", $"{Elements(o.Count)} på pause · tiden er stoppet"),
             OutcomeKind.Resumed => new(false, "Fortsætter", $"{o.Count} i gang igen"),
             OutcomeKind.Held => new(false, $"Hold – {o.Count} afsluttet", Held(o.Done)),
@@ -59,7 +69,7 @@ public static class OutcomeTexts
                 OutcomeReason.Full => new(true, session ? $"Maks {max} i gang – scan en ud eller Hold" : $"Maks {max} i gang – scan en ud først",
                     $"{element} er ikke startet"),
                 OutcomeReason.PauseFirst => new(true, "Pause – scan Start først", $"{element} er ikke startet"),
-                OutcomeReason.NothingInProgress => new(true, "Intet i gang", "Scan Start og elementerne først"),
+                OutcomeReason.NothingInProgress => new(true, "Intet i gang", "Scan elementerne og Start først"),
                 OutcomeReason.NotUsedHere => new(true, "Kortet bruges ikke her", $"{station.Name} kører {ModeName(station.WorkMode)}"),
                 OutcomeReason.PalletsNotReady => new(true, Packing.PackingTexts.PalletsNotReady, o.Code?.Raw ?? ""),
                 OutcomeReason.UnknownCard => new(true, IsPallet(o.Code) ? "Ukendt pallelabel" : "Ukendt kort", o.Code?.Raw ?? ""),
@@ -78,8 +88,11 @@ public static class OutcomeTexts
     // many elements of each, and the time they were worked (pauses left out).
     public static string Held(IReadOnlyList<WorkRecord> done)
     {
-        var orders = done.GroupBy(r => r.Barcode.Order).Select(g => $"{g.Key} ({g.Count()})");
         var time = done.Aggregate(TimeSpan.Zero, (t, r) => t + r.Active);
-        return $"{string.Join(", ", orders)} · {Format.Long(time)}";
+        return $"{Orders(done.Select(r => r.Barcode))} · {Format.Long(time)}";
     }
+
+    // "58556 (2), 58557 (1)": the orders in the order given, how many elements of each.
+    static string Orders(IEnumerable<Barcode> elements) =>
+        string.Join(", ", elements.GroupBy(b => b.Order).Select(g => $"{g.Key} ({g.Count()})"));
 }

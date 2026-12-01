@@ -109,6 +109,10 @@ public sealed partial class StationViewModel : ObservableObject
     // A session started with nothing scanned in yet: "Klar – scan elementer".
     [ObservableProperty] public partial bool IsSessionReady { get; private set; }
     public string ReadyText => OutcomeTexts.Ready;
+    // Elements scanned ready before START, no clock yet (plan §2.2): "Klar", "Scan Start for at
+    // starte tiden", the element (or a waiting row each) greyed.
+    [ObservableProperty] public partial bool IsWaiting { get; private set; }
+    public string ScanStartText => OutcomeTexts.ScanStart;
 
     // The elements in progress, oldest first, at a station with several (empty at one with 1).
     public ObservableCollection<ActiveRowViewModel> Rows { get; } = [];
@@ -177,7 +181,7 @@ public sealed partial class StationViewModel : ObservableObject
             }
             ShowFlash(flash.Warn ? FlashKind.Rejected : outcome.Kind switch
             {
-                OutcomeKind.Out or OutcomeKind.Paused or OutcomeKind.Held => FlashKind.Out,
+                OutcomeKind.Out or OutcomeKind.Paused or OutcomeKind.Held or OutcomeKind.Unready or OutcomeKind.ReadyCleared => FlashKind.Out,
                 OutcomeKind.Switched => FlashKind.Switched,
                 _ => FlashKind.In,
             }, flash.Title, flash.Detail, now);
@@ -240,6 +244,14 @@ public sealed partial class StationViewModel : ObservableObject
         ShowFlash(FlashKind.ShiftEnd, ShiftEndTexts.Stopped(at), Elements(_autoStop.Elements), now);
         ShowShiftEnd(now);
         return (results, done);
+    }
+
+    // The elements ready here (Session, no clock yet) go with the shift: nothing stored. How many.
+    public int ClearReady(DateTimeOffset now)
+    {
+        var n = _state.ClearReady();
+        if (n > 0) Show(now);
+        return n;
     }
 
     // The countdown, from the window's check (scan station only); null when no stop is coming.
@@ -342,11 +354,12 @@ public sealed partial class StationViewModel : ObservableObject
     }
 
     // The tile after a change: the element scanned in last (or, on pause, the one paused last, its
-    // timer frozen), and at a station with several, a row per element in progress or on pause. A row
-    // that stays as it was keeps its view model.
+    // timer frozen; or the one scanned ready last, no timer), and at a station with several, a row per
+    // element in progress, on pause or ready. A row that stays as it was keeps its view model.
     void Show(DateTimeOffset now)
     {
         var paused = _state.Paused.Count > 0 ? _state.Paused[^1] : null;
+        var ready = _state.Ready.Count > 0 ? _state.Ready[^1] : null;
         if (_state.Current is { } current)
         {
             IsBusy = true;
@@ -363,6 +376,14 @@ public sealed partial class StationViewModel : ObservableObject
             DetailText = $"{paused.Barcode.PositionLabel} · stk. {paused.Barcode.Piece}";
             ElapsedText = Format.Duration(paused.Before);
         }
+        else if (ready is not null)
+        {
+            IsBusy = false;
+            Code = ready.Barcode.Raw;
+            OrderNumber = ready.Barcode.Order.ToString();
+            DetailText = $"{ready.Barcode.PositionLabel} · stk. {ready.Barcode.Piece}";
+            ElapsedText = "";
+        }
         else
         {
             IsBusy = false;
@@ -372,20 +393,28 @@ public sealed partial class StationViewModel : ObservableObject
         IsPaused = _state.Session == SessionState.Paused;
         PauseText = _state.PausedSince is { } since ? OutcomeTexts.PauseTime(now - since) : "";
         IsSessionReady = IsSession && _state.Session == SessionState.Running && !_state.IsBusy;
-        CountText = $"{_state.Active.Count} i gang";
+        IsWaiting = _state.Session == SessionState.Ready;
+        CountText = IsWaiting ? OutcomeTexts.ReadyCount(_state.Ready.Count) : $"{_state.Active.Count} i gang";
         if (!IsMulti) return;
 
-        var keep = Rows.ToDictionary(r => (r.Element, r.IsPaused));
+        var keep = Rows.ToDictionary(r => (r.Element, r.IsPaused, r.IsWaiting));
         Rows.Clear();
         foreach (var a in _state.Active)
         {
-            var row = keep.GetValueOrDefault((a, false)) ?? new ActiveRowViewModel(this, a);
+            var row = keep.GetValueOrDefault((a, false, false)) ?? new ActiveRowViewModel(this, a);
             row.Tick(now, MarkAfter);
             Rows.Add(row);
         }
         foreach (var p in _state.Paused)
         {
-            var row = keep.GetValueOrDefault((p.Element, true)) ?? new ActiveRowViewModel(this, p.Element, p);
+            var row = keep.GetValueOrDefault((p.Element, true, false)) ?? new ActiveRowViewModel(this, p.Element, p);
+            row.Tick(now, MarkAfter);
+            Rows.Add(row);
+        }
+        foreach (var r in _state.Ready)
+        {
+            var element = new ActiveElement(r.Barcode, r.At);
+            var row = keep.GetValueOrDefault((element, false, true)) ?? new ActiveRowViewModel(this, element, waiting: true);
             row.Tick(now, MarkAfter);
             Rows.Add(row);
         }
@@ -396,10 +425,12 @@ public sealed partial class StationViewModel : ObservableObject
 // One element in progress on the tile of a station with several: its order, position and piece,
 // its own timer and its own stop button. Marked once it has been worked longer than "Marker efter"
 // (its active time: a pause left out). On pause (Session, paused given): grey, its timer frozen at
-// the time it worked; its stop ends it with a Mark.
-public sealed partial class ActiveRowViewModel(StationViewModel station, ActiveElement element, PausedElement? paused = null) : ObservableObject
+// the time it worked; its stop ends it with a Mark. Waiting (Session, scanned ready before START):
+// grey, no timer ("klar"), no stop; Element.Since is when it was scanned ready.
+public sealed partial class ActiveRowViewModel(StationViewModel station, ActiveElement element, PausedElement? paused = null, bool waiting = false) : ObservableObject
 {
     public bool IsPaused => paused is not null;
+    public bool IsWaiting => waiting;
     public StationViewModel Station => station;
     public ActiveElement Element => element;
     public Barcode Barcode => element.Barcode;
@@ -412,6 +443,11 @@ public sealed partial class ActiveRowViewModel(StationViewModel station, ActiveE
 
     internal void Tick(DateTimeOffset now, TimeSpan markAfter)
     {
+        if (waiting)
+        {
+            ElapsedText = "klar";
+            return;
+        }
         var elapsed = paused?.Before ?? element.Elapsed(now);
         ElapsedText = Format.Duration(elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed);
         IsMarked = elapsed > markAfter;

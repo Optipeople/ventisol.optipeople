@@ -173,21 +173,194 @@ public class StationWorkflowTests
         Assert.False(s.HasWork);
     }
 
+    // ----- Session: elements first, START starts the clock (plan §2.2, as built 2026-12-01)
+
     [Fact]
-    public void Session_an_element_with_no_start_first_starts_the_session_at_once()
+    public void Session_an_element_with_no_session_is_ready_no_clock_and_nothing_stored()
     {
         var (s, flow) = Station(StationWorkMode.Session);
 
         var r = flow.Handle(Scan(A), T0);
 
-        Assert.Equal((OutcomeKind.In, 1), (r.Kind, r.Count));
+        Assert.Equal((OutcomeKind.Ready, 1, A), (r.Kind, r.Count, r.Element!.Raw));
+        Assert.Empty(r.Records);
+        Assert.Empty(r.Done);
+        Assert.Equal(SessionState.Ready, s.Session);
+        Assert.Empty(s.Active);
+        Assert.False(s.IsBusy);
+        Assert.False(s.HasWork);
+        Assert.Equal([(A, T0)], s.Ready.Select(x => (x.Barcode.Raw, x.At)));
+        Assert.Equal(2, flow.Handle(Scan(B), T0.AddMinutes(1)).Count);
+    }
+
+    [Fact]
+    public void Session_start_scans_every_ready_element_in_at_the_start_1_ms_apart_in_scan_order()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(B), T0);
+        flow.Handle(Scan(A), T0.AddMinutes(1));
+        flow.Handle(Scan(C), T0.AddMinutes(2));
+        var start = T0.AddMinutes(10);
+
+        var r = flow.Handle(Start, start);
+
+        Assert.Equal((OutcomeKind.Started, 3), (r.Kind, r.Count));
+        Assert.Equal([(B, start), (A, start.AddMilliseconds(1)), (C, start.AddMilliseconds(2))], r.Records.Select(x => (x.Barcode.Raw, x.At)));
+        Assert.All(r.Records, x => Assert.Equal((ScanKind.In, ScanEventKind.Scan, 3), (x.Kind, x.Event, x.ActiveCount)));
         Assert.Equal(SessionState.Running, s.Session);
+        Assert.Empty(s.Ready);
+        // The clock starts at START, not at the scan; the one scanned last stays the last.
+        Assert.Equal([start, start.AddMilliseconds(1), start.AddMilliseconds(2)], s.Active.Select(a => a.Since));
+        Assert.Equal(C, s.Current?.Raw);
+        Assert.Equal(TimeSpan.FromMinutes(5), s.Active[0].Elapsed(start.AddMinutes(5)));
+    }
+
+    [Fact]
+    public void Session_an_element_scanned_after_start_starts_at_once()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Start, T0.AddMinutes(1));
+
+        var r = flow.Handle(Scan(B), T0.AddMinutes(2));
+
+        Assert.Equal((OutcomeKind.In, 2), (r.Kind, r.Count));
+        Assert.Equal((ScanKind.In, T0.AddMinutes(2)), (Assert.Single(r.Records).Kind, r.Records[0].At));
+        Assert.Empty(s.Ready);
+    }
+
+    [Fact]
+    public void Session_a_ready_element_scanned_again_leaves_the_list_and_nothing_is_stored()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Scan(B), T0.AddMinutes(1));
+
+        var r = flow.Handle(Scan(A, Code(A), Code(B)), T0.AddMinutes(2));
+
+        Assert.Equal((OutcomeKind.Unready, 1, A), (r.Kind, r.Count, r.Element!.Raw));
+        Assert.Empty(r.Records);
+        Assert.Equal([B], s.Ready.Select(x => x.Barcode.Raw));
+        flow.Handle(Scan(B, Code(B)), T0.AddMinutes(3));
+        Assert.Equal(SessionState.Idle, s.Session);
+        // START now opens an empty session, as with nothing scanned.
+        var start = flow.Handle(Start, T0.AddMinutes(4));
+        Assert.Equal((OutcomeKind.Started, 0), (start.Kind, start.Count));
+        Assert.Empty(start.Records);
+    }
+
+    [Fact]
+    public void Session_max_counts_ready_elements_too()
+    {
+        var (s, flow) = Station(StationWorkMode.Session, max: 2);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Scan(B), T0);
+
+        var r = flow.Handle(Scan(C), T0.AddMinutes(1));
+
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.Full, 2), (r.Kind, r.Reason, r.Count));
+        Assert.Empty(r.Records);
+        Assert.Equal([A, B], s.Ready.Select(x => x.Barcode.Raw));
+        // With one: a second ready one is refused, as a second running one is.
+        var (one, oneFlow) = Station(StationWorkMode.Session, max: 1);
+        oneFlow.Handle(Scan(A), T0);
+        Assert.Equal(OutcomeReason.Full, oneFlow.Handle(Scan(B), T0).Reason);
+        Assert.Equal([A], one.Ready.Select(x => x.Barcode.Raw));
+    }
+
+    [Fact]
+    public void Session_hold_with_only_ready_elements_clears_them_and_stores_nothing()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Scan(B), T0);
+
+        var r = flow.Handle(Hold, T0.AddMinutes(5));
+
+        Assert.Equal((OutcomeKind.ReadyCleared, 2), (r.Kind, r.Count));
+        Assert.Empty(r.Records);
+        Assert.Empty(r.Done);
+        Assert.Empty(s.Ready);
+        Assert.Equal(SessionState.Idle, s.Session);
+        Assert.Equal(OutcomeReason.NothingInProgress, flow.Handle(Hold, T0.AddMinutes(6)).Reason);
+    }
+
+    [Fact]
+    public void Session_pause_with_only_ready_elements_is_refused_and_keeps_them()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+
+        var r = flow.Handle(Pause, T0.AddMinutes(1));
+
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.NothingInProgress), (r.Kind, r.Reason));
+        Assert.Equal([A], s.Ready.Select(x => x.Barcode.Raw));
+    }
+
+    [Fact]
+    public void Session_an_element_while_paused_is_not_made_ready()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+        flow.Handle(Start, T0);
+        flow.Handle(Pause, T0.AddMinutes(5));
+
+        var r = flow.Handle(Scan(B), T0.AddMinutes(6));
+
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.PauseFirst), (r.Kind, r.Reason));
+        Assert.Empty(s.Ready);
+        // START resumes only the paused one.
+        Assert.Equal([A], flow.Handle(Start, T0.AddMinutes(10)).Records.Select(x => x.Barcode.Raw));
+    }
+
+    [Fact]
+    public void Session_the_ready_list_goes_with_the_shift()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        var zone = TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromHours(2), "test", "test");
+        var shift = ShiftSchedule.Standard(new TimeOnly(6, 0), new TimeOnly(14, 0));
+        // Wednesday 08:00.
+        flow.Handle(Scan(A), T0);
+
+        Assert.False(s.ReadyOutlivedShift(shift, T0.AddHours(5).AddMinutes(59), zone));
+        Assert.False(s.ReadyOutlivedShift(null, T0.AddHours(7), zone));
+        Assert.True(s.ReadyOutlivedShift(shift, T0.AddHours(6), zone));
+        Assert.Equal(1, s.ClearReady());
+        Assert.Equal(SessionState.Idle, s.Session);
+        Assert.False(s.ReadyOutlivedShift(shift, T0.AddHours(7), zone));
+    }
+
+    [Fact]
+    public void Session_restore_keeps_the_ready_list_unless_work_is_restored()
+    {
+        var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Scan(A), T0);
+
+        s.Restore([]);
+        s.Reset();
+        Assert.Equal([A], s.Ready.Select(x => x.Barcode.Raw));
+
+        s.Restore([new ActiveElement(Code(B), T0)]);
+        Assert.Empty(s.Ready);
+        Assert.Equal(SessionState.Running, s.Session);
+    }
+
+    [Fact]
+    public void Enkel_has_no_ready_list_an_element_starts_at_its_scan()
+    {
+        var (s, flow) = Station(StationWorkMode.Enkel);
+
+        var r = flow.Handle(Scan(A), T0);
+
+        Assert.Equal((OutcomeKind.In, T0), (r.Kind, Assert.Single(r.Records).At));
+        Assert.Empty(s.Ready);
     }
 
     [Fact]
     public void Session_never_switches_one_beyond_the_max_is_refused_also_with_one()
     {
         var (s, flow) = Station(StationWorkMode.Session, max: 1);
+        flow.Handle(Start, T0);
         flow.Handle(Scan(A), T0);
 
         var r = flow.Handle(Scan(B), T0.AddMinutes(1));
@@ -203,6 +376,7 @@ public class StationWorkflowTests
     public void Session_pause_scans_everything_out_with_pause_and_keeps_it_with_its_time()
     {
         var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Start, T0);
         flow.Handle(Scan(A), T0);
         flow.Handle(Scan(B), T0.AddMinutes(10));
 
@@ -223,6 +397,7 @@ public class StationWorkflowTests
     public void Session_start_after_a_pause_resumes_in_order_1_ms_apart_and_the_timers_go_on()
     {
         var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Start, T0);
         flow.Handle(Scan(A), T0);
         flow.Handle(Scan(B), T0.AddMinutes(10));
         flow.Handle(Scan(C), T0.AddMinutes(12));
@@ -247,6 +422,7 @@ public class StationWorkflowTests
     public void Session_an_element_out_after_a_resume_is_one_record_of_two_passes_without_the_pause()
     {
         var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Start, T0);
         flow.Handle(Scan(A), T0);
         flow.Handle(Pause, T0.AddMinutes(30));
         flow.Handle(Start, T0.AddMinutes(45));
@@ -266,6 +442,7 @@ public class StationWorkflowTests
     public void Session_an_element_while_paused_is_refused_and_nothing_stored()
     {
         var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Start, T0);
         flow.Handle(Scan(A), T0);
         flow.Handle(Pause, T0.AddMinutes(5));
 
@@ -290,6 +467,7 @@ public class StationWorkflowTests
         var (s, flow) = Station(StationWorkMode.Session);
         var other = new StationState(StationConfig.Defaults[3]);
         var rows = new List<ScanResult>();
+        flow.Handle(Start, T0);
         rows.AddRange(flow.Handle(Scan(A), T0).Records);
         rows.AddRange(flow.Handle(Scan(B), T0.AddMinutes(1)).Records);
         rows.AddRange(flow.Handle(Pause, T0.AddMinutes(5)).Records);
@@ -316,6 +494,7 @@ public class StationWorkflowTests
     public void Session_hold_while_paused_closes_each_paused_element_with_a_mark()
     {
         var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Start, T0);
         flow.Handle(Scan(A), T0);
         flow.Handle(Scan(B), T0.AddMinutes(10));
         flow.Handle(Pause, T0.AddMinutes(30));
@@ -353,6 +532,7 @@ public class StationWorkflowTests
     public void Session_pause_twice_does_nothing_the_second_time()
     {
         var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Start, T0);
         flow.Handle(Scan(A), T0);
         flow.Handle(Pause, T0.AddMinutes(1));
 
@@ -384,6 +564,7 @@ public class StationWorkflowTests
     public void Session_the_last_element_out_leaves_the_session_open()
     {
         var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Start, T0);
         flow.Handle(Scan(A), T0);
 
         flow.Handle(Scan(A, Code(A)), T0.AddMinutes(5));
@@ -412,6 +593,7 @@ public class StationWorkflowTests
     public void Ending_one_paused_element_marks_only_that_one()
     {
         var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Start, T0);
         flow.Handle(Scan(A), T0);
         flow.Handle(Scan(B), T0.AddMinutes(1));
         flow.Handle(Pause, T0.AddMinutes(11));
@@ -432,6 +614,7 @@ public class StationWorkflowTests
     public void Ending_the_last_paused_element_leaves_the_station_idle()
     {
         var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Start, T0);
         flow.Handle(Scan(A), T0);
         flow.Handle(Pause, T0.AddMinutes(5));
 
@@ -462,6 +645,7 @@ public class StationWorkflowTests
     public void Shift_end_stops_the_running_and_marks_the_paused_with_derived_ids()
     {
         var (s, flow) = Station(StationWorkMode.Session);
+        flow.Handle(Start, T0);
         flow.Handle(Scan(A), T0);
         flow.Handle(Pause, T0.AddMinutes(30));
         // A paused set and, from the rows, one in progress too.

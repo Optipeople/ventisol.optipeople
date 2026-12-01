@@ -58,10 +58,15 @@ public sealed record PausedElement(ActiveElement Element, DateTimeOffset At)
     public IReadOnlyList<Pass> Passes => Element.PassesTo(At);
 }
 
+// One element scanned ready (klar) at a Session station before START, and when: no clock runs and
+// nothing is stored for it (docs/plan-scan-commands.md §5.2). START scans it in.
+public sealed record ReadyElement(Barcode Barcode, DateTimeOffset At);
+
 // A Session station's state (docs/plan-scan-commands.md §5.1). Idle: nothing in progress, nothing
-// paused. Running: the session is open, 0 or more elements in progress. Paused: the clocks are
-// stopped, the elements that were in progress are kept as the paused set.
-public enum SessionState { Idle, Running, Paused }
+// paused, nothing ready. Ready: no session, 1 or more elements scanned ready, waiting for START.
+// Running: the session is open, 0 or more elements in progress. Paused: the clocks are stopped, the
+// elements that were in progress are kept as the paused set.
+public enum SessionState { Idle, Ready, Running, Paused }
 
 // What a station is working on: the elements in progress there, oldest first. The first scan of an
 // element starts it, a second scan of the same element ends it. What a different element does while
@@ -76,8 +81,11 @@ public sealed class StationState(StationConfig station)
 
     readonly List<ActiveElement> _active = [];
     readonly List<PausedElement> _paused = [];
-    // A session was started (START, or an element at Idle) and not paused or held since: Running even
-    // with nothing in progress. Only in memory: a restart brings it back as Idle (plan §5.1).
+    // Session: the elements scanned ready before START, in the order scanned. Only in memory: a
+    // restart or the shift end clears it, and nothing was stored for them (plan §5.2).
+    readonly List<ReadyElement> _ready = [];
+    // A session was started (START) and not paused or held since: Running even with nothing in
+    // progress. Only in memory: a restart brings it back as Idle (plan §5.1).
     bool _open;
 
     public StationConfig Station { get; private set; } = station;
@@ -97,8 +105,17 @@ public sealed class StationState(StationConfig station)
     // When the station was paused: the latest pause of its paused set; null with none.
     public DateTimeOffset? PausedSince => _paused.Count > 0 ? _paused.Max(p => p.At) : null;
 
+    // The elements scanned ready here (Session), waiting for START, in the order scanned. No clock
+    // runs for them, nothing is stored. Empty at every other station.
+    public IReadOnlyList<ReadyElement> Ready => _ready;
+
+    public ReadyElement? FindReady(string raw) => _ready.FirstOrDefault(r => r.Barcode.Raw == raw);
+
     public SessionState Session =>
-        _active.Count > 0 || _open ? SessionState.Running : _paused.Count > 0 ? SessionState.Paused : SessionState.Idle;
+        _active.Count > 0 || _open ? SessionState.Running
+        : _paused.Count > 0 ? SessionState.Paused
+        : _ready.Count > 0 ? SessionState.Ready
+        : SessionState.Idle;
 
     // The element scanned in last, and since when: at a station with 1, the one in progress.
     public Barcode? Current => _active.Count > 0 ? _active[^1].Barcode : null;
@@ -146,9 +163,11 @@ public sealed class StationState(StationConfig station)
 
     // ----- Session (docs/plan-scan-commands.md §5.2)
 
-    // An element at a Session station. In progress: it ends (Out), the session goes on. On pause, or
-    // the station paused: refused (scan Start first). Beyond "Max i gang": refused; Session never
-    // switches, also with 1. Else it starts beside the others, and at Idle it opens the session.
+    // An element at a Session station. In progress: it ends (Out), the session goes on. Ready: it
+    // leaves the ready list, nothing stored. On pause, or the station paused: refused (scan Start
+    // first). Beyond "Max i gang" (in progress and ready together): refused; Session never switches,
+    // also with 1. Running: it starts beside the others. Idle or Ready: it is scanned ready, no clock,
+    // nothing stored, until START (plan §2.2).
     public StationOutcome SessionScan(Barcode barcode, DateTimeOffset now)
     {
         if (Find(barcode.Raw) is { } running)
@@ -162,13 +181,22 @@ public sealed class StationState(StationConfig station)
                 Done = [WorkRecord.Chain(Station, barcode, running.PassesTo(now), ScanEventKind.Scan)],
             };
         }
+        if (FindReady(barcode.Raw) is { } ready)
+        {
+            _ready.Remove(ready);
+            return new StationOutcome(OutcomeKind.Unready, []) { Element = barcode, Count = _ready.Count };
+        }
         if (FindPaused(barcode.Raw) is not null || Session == SessionState.Paused)
             return StationOutcome.Refused(OutcomeReason.PauseFirst, barcode);
-        if (IsFull)
+        if (_active.Count + _ready.Count >= MaxActive)
             return StationOutcome.Refused(OutcomeReason.Full, barcode) with { Count = MaxActive };
+        if (Session != SessionState.Running)
+        {
+            _ready.Add(new ReadyElement(barcode, now));
+            return new StationOutcome(OutcomeKind.Ready, []) { Element = barcode, Count = _ready.Count };
+        }
 
         Add(new ActiveElement(barcode, now));
-        _open = true;
         return new StationOutcome(OutcomeKind.In, [new ScanResult(ScanKind.In, Station, barcode, now) { ActiveCount = _active.Count }])
         {
             Element = barcode,
@@ -178,7 +206,9 @@ public sealed class StationState(StationConfig station)
 
     // START. Something on pause: every paused element is scanned in again (an In with Resume each),
     // stamped 1 ms apart in the order they were in progress, so the one scanned in last stays the last
-    // (plan §5.2). Running: nothing (commands set a state). Idle: the session opens, nothing stored.
+    // (plan §5.2). Running: nothing (commands set a state). Elements ready: each is scanned in (an
+    // ordinary In) at the START, stamped 1 ms apart in the order they were scanned ready, for the same
+    // reason; their clock starts here (plan §2.2). Idle: the session opens, nothing stored.
     public StationOutcome Start(DateTimeOffset now)
     {
         if (_paused.Count > 0)
@@ -200,7 +230,21 @@ public sealed class StationState(StationConfig station)
         }
         if (Session == SessionState.Running) return StationOutcome.Unchanged(OutcomeReason.AlreadyRunning) with { Count = _active.Count };
         _open = true;
-        return new StationOutcome(OutcomeKind.Started, []);
+        if (_ready.Count == 0) return new StationOutcome(OutcomeKind.Started, []);
+        var ready = _ready.ToList();
+        _ready.Clear();
+        var rows = new List<ScanResult>();
+        foreach (var (r, i) in ready.Select((r, i) => (r, i)))
+        {
+            var at = now.AddMilliseconds(i);
+            Add(new ActiveElement(r.Barcode, at));
+            rows.Add(new ScanResult(ScanKind.In, Station, r.Barcode, at));
+        }
+        return new StationOutcome(OutcomeKind.Started, [.. rows.Select(r => r with { ActiveCount = _active.Count })])
+        {
+            Count = rows.Count,
+            Element = rows.Count == 1 ? rows[0].Barcode : null,
+        };
     }
 
     // PAUSE. Every element in progress is scanned out (an Out with Pause, its segment since its last
@@ -219,12 +263,17 @@ public sealed class StationState(StationConfig station)
     }
 
     // HOLD: the session ends. Every element in progress is scanned out (an Out with Hold), every
-    // paused one is closed (a Mark with Hold, no time). Nothing in progress or paused: refused (and a
+    // paused one is closed (a Mark with Hold, no time). The ready list is cleared, nothing stored for
+    // it (ReadyCleared when that was all). Nothing in progress, paused or ready: refused (and a
     // session open with nothing in it ends too: nothing was stored for it).
     public StationOutcome Hold(DateTimeOffset now)
     {
         _open = false;
-        if (!HasWork) return StationOutcome.Refused(OutcomeReason.NothingInProgress);
+        var cleared = ClearReady();
+        if (!HasWork)
+            return cleared > 0
+                ? new StationOutcome(OutcomeKind.ReadyCleared, []) { Count = cleared }
+                : StationOutcome.Refused(OutcomeReason.NothingInProgress);
         var (records, done) = EndAll(now, ScanEventKind.Hold, _ => true, _ => true);
         return new StationOutcome(OutcomeKind.Held, records) { Count = records.Count, Done = done };
     }
@@ -253,6 +302,23 @@ public sealed class StationState(StationConfig station)
     public (IReadOnlyList<ScanResult> Records, IReadOnlyList<WorkRecord> Done) EndAllPaused(DateTimeOffset now) =>
         EndAll(now, ScanEventKind.Hold, _ => false, _ => true);
 
+    // The ready list is cleared, nothing stored (HOLD, the shift end). How many were ready.
+    public int ClearReady()
+    {
+        var n = _ready.Count;
+        _ready.Clear();
+        return n;
+    }
+
+    // A shift of schedule ended after the first element was scanned ready, at or before now: the
+    // ready list goes with the shift (plan §5.3). False with nothing ready or no schedule.
+    public bool ReadyOutlivedShift(ShiftSchedule? schedule, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        if (schedule is null || _ready.Count == 0) return false;
+        var first = _ready.Min(r => r.At);
+        return schedule.Spans(first, now, zone).Any(s => s.End > first && s.End <= now);
+    }
+
     // ----- Restore
 
     // Back to what OptiCloud holds, after a restart or on a viewer: this element in progress since then,
@@ -261,7 +327,8 @@ public sealed class StationState(StationConfig station)
 
     // The same for every element in progress here. More than MaxActive: the latest ones. The paused
     // set too, as the rows have it (none given: none on pause). A session with nothing stored
-    // (Running with no element) is not in the rows: the station is Idle after it.
+    // (Running with no element) is not in the rows: the station is Idle after it. The ready list (not
+    // in the rows either) stays while nothing is in progress or on pause, else it is cleared.
     public void Restore(IEnumerable<ActiveElement> active, IEnumerable<PausedElement>? paused = null)
     {
         _active.Clear();
@@ -269,8 +336,10 @@ public sealed class StationState(StationConfig station)
         _paused.Clear();
         if (paused is not null) _paused.AddRange(paused.OrderBy(p => p.Element.Since).ThenBy(p => p.Barcode.Raw, StringComparer.Ordinal));
         _open = false;
+        if (HasWork) _ready.Clear();
     }
 
+    // Nothing in progress or on pause, as OptiCloud has it. The ready list stays: it is not stored.
     public void Reset()
     {
         _active.Clear();

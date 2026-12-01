@@ -41,17 +41,23 @@ different element switches. A command card here is refused and nothing is stored
 
 ### 2.2 Session station: the normal day
 
-1. The operator scans **START**. Tile: `Startet` / `Scan elementerne, og Hold når du er færdig`.
-   The tile shows `Klar – scan elementer`. Nothing is stored yet.
-2. He scans the elements he will work on, one by one. Each is scanned in at its own scan time.
-   Tile per scan: `Startet – 3 i gang` / `Ordre 58556 · Pos. 5 · stk. 3`. One row per element with
-   its own timer, as on a "Max i gang" station today.
-3. He finishes one early: scanning it again scans that one out (`Scannet ud`), the rest go on.
-4. He scans **HOLD** when he is done with all. Every element in progress is scanned out.
+1. The operator scans the elements he will work on, one by one. Each goes on the station's ready
+   list (klar): no clock runs, nothing is stored. Tile per scan: `Klar – 3 elementer` /
+   `Scan Start for at starte tiden`. The tile shows `Klar` and the elements greyed, no timer.
+   Scanning a ready element again takes it off the list (`Fjernet fra klar` /
+   `Ordre 58556 · Pos. 5 · stk. 3 · 2 klar`), nothing stored.
+2. He scans **START**. Every ready element is scanned in at the START time, 1 ms apart in the order
+   they were scanned ready (§5.2). Tile: `Startet – 3 i gang` / `Tiden kører for 58556 (2), 58557 (1)`
+   (one element: its line). One row per element with its own timer, as on a "Max i gang" station.
+3. An element scanned while the session runs starts at once (`Startet – 4 i gang` / the element).
+   START with nothing ready opens the session (`Startet` / `Scan elementerne, og Hold når du er
+   færdig`, the tile `Klar – scan elementer`), and each element then starts at its own scan.
+4. He finishes one early: scanning it again scans that one out (`Scannet ud`), the rest go on.
+5. He scans **HOLD** when he is done with all. Every element in progress is scanned out.
    Tile: `Hold – 3 afsluttet` / `58556 (2), 58557 (1) · 1 t 12 min`. The station is idle.
 
-**Decision:** each element starts at its own scan, not at the START scan. Why: START may be scanned
-long before the first element is picked up, and the scans are seconds apart anyway.
+**Decision (Ventisol, 2026-12-01):** the clock starts at START, not at the element scan. Why:
+operators scan the elements they will produce first, then START when they begin (§12).
 
 ### 2.3 Session station: a break
 
@@ -79,12 +85,16 @@ reserved for reason cards later (§3.1) and reads as Unknown until then.
 
 ### 2.5 Session station: shortcuts and mistakes
 
-- An element scanned with no START first starts the session at once (`Startet – 1 i gang`). Why: a
-  forgotten START card must not lose a scan.
+- An element scanned with no session is ready, not started (2.2). A forgotten START loses no scan:
+  the tile keeps saying `Klar` / `Scan Start for at starte tiden`, and START starts them.
 - START while running: `Allerede i gang` / `3 i gang`. Nothing happens.
 - PAUSE while paused: `Allerede på pause` / `Scan Start for at fortsætte`.
-- PAUSE or HOLD with nothing in progress: `Intet i gang` / `Scan Start og elementerne først`.
-- One element more than "Max i gang": `Maks 4 i gang – scan en ud eller Hold`, not started.
+- PAUSE with nothing in progress (ready ones are not in progress), or HOLD with nothing in
+  progress, paused or ready: `Intet i gang` / `Scan elementerne og Start først`.
+- HOLD with only ready elements clears the list, nothing stored: `Hold – 3 elementer fjernet` /
+  `Tiden blev ikke startet`.
+- One element more than "Max i gang" (in progress and ready together): `Maks 4 i gang – scan en ud
+  eller Hold`, not started.
 - A `VS-` card the app does not know: `Ukendt kort` / `VS-XYZ`.
 
 ## 3. Barcodes
@@ -201,27 +211,34 @@ public enum StationWorkMode { Enkel, Session, Pakning }
 ### 5.1 The station (Session mode)
 
 ```
-          START / element            PAUSE
-  Idle ───────────────────▶ Running ───────▶ Paused
-   ▲                        │  ▲              │  │
-   │          HOLD          │  └──── START ───┘  │
-   └────────────────────────┘                    │
-   └──────────────────────── HOLD ───────────────┘
+         element           START              PAUSE
+  Idle ─────────▶ Ready ──────────▶ Running ───────▶ Paused
+   ▲ ▲              │                ▲  │  ▲           │  │
+   │ └── HOLD, ─────┘                │  │  └── START ──┘  │
+   │     last one off                │  │                 │
+   └──────────── START ──────────────┘  │                 │
+   └──────────────────── HOLD ──────────┘                 │
+   └──────────────────── HOLD ────────────────────────────┘
 ```
 
-- **Idle**: nothing in progress, nothing paused.
+(START from Idle opens an empty session: Running with 0 elements.)
+
+- **Idle**: nothing in progress, nothing paused, nothing ready.
+- **Ready**: no session; 1 to "Max i gang" elements scanned ready, no clock running.
 - **Running**: the session is open, 0 to "Max i gang" elements in progress, clocks running.
 - **Paused**: the clocks are stopped. The elements that were in progress are kept as the paused set,
   with the time each had worked so far in this session.
 
-Running with 0 elements and Paused with 0 elements exist only in memory: nothing is stored for them,
-and a restart brings the station back as Idle. That loses nothing (no time runs).
+Running with 0 elements, Paused with 0 elements and Ready exist only in memory: nothing is stored
+for them, and a restart brings the station back as Idle. That loses nothing (no time runs). The
+shift end clears the ready list too (§5.3).
 
 ### 5.2 One element at a Session station
 
 | Element state | Element scanned | START | PAUSE | HOLD |
 |---|---|---|---|---|
-| not here | In (Running; refused beyond max; refused while Paused) | | | |
+| not here | Running: In. Idle or Ready: ready, nothing stored. Refused beyond max (in progress + ready); refused while Paused | | | |
+| ready | off the ready list, nothing stored | In at the START (event `Scan`) | nothing | off the list, nothing stored |
 | in progress | Out (finished, the session goes on) | nothing | Out, event `Pause` | Out, event `Hold` |
 | paused | refused, `Pause – scan Start først` | In, event `Resume` | nothing | `Mark`, event `Hold` |
 
@@ -229,7 +246,8 @@ and a restart brings the station back as Idle. That loses nothing (no time runs)
   every Out does. So every reader that pairs In and Out already counts the right active time.
 - Resume rows of one START are stamped 1 ms apart, in the order the elements were first scanned in.
   Why: the element scanned in last must stay the last after a restart, or OptiPeople gets a new run
-  (`MachineOrders`, "the one scanned In last").
+  (`MachineOrders`, "the one scanned In last"). The Ins of the ready elements at a START are
+  stamped the same way, in the order they were scanned ready.
 - A paused element scanned at another station is an ordinary In there and leaves the paused set
   here. A later START here resumes the rest.
 - The stop button on a tile row works as today on an element in progress (Out). On a paused row it
@@ -243,7 +261,8 @@ and a restart brings the station back as Idle. That loses nothing (no time runs)
 | PAUSE twice | second does nothing, `Allerede på pause` | same |
 | PAUSE or HOLD at Idle | refused, `Intet i gang`, not stored | nothing to stop |
 | Element while Paused | refused, not stored | resuming half a session silently would surprise; the message says what to do |
-| Element at Idle | starts the session and the element | a forgotten START must not lose a scan |
+| Element at Idle | ready: no clock, nothing stored, until START | the clock starts at START (§2.2) |
+| Ready elements at shift end, or a restart | the ready list is cleared, nothing stored | nothing was started, nothing to replay |
 | Same card read twice within 2 s | ignored (`RepeatScans`) | the cradle reads twice; harmless anyway |
 | Element beyond "Max i gang" | refused, `Maks 4 i gang – scan en ud eller Hold` | as today |
 | Shift end while Running (a forgotten HOLD) | as [`plan-shift-end.md`](plan-shift-end.md): the elements keep running while there is activity; with none within the grace period each gets an Out back-dated to the shift end, `Event = ShiftEnd`; the station is Idle | the same rule for every Arbejdsform |
@@ -401,7 +420,7 @@ All in `apps/station/src`. Core first, UI on top.
   also keys commands by their payload.
 - `MainViewModel.Stop` on a paused row calls `EndPaused` (a `Mark` row).
 - `StationViewModel`: flashes and texts of §2. New `IsPaused`, `PauseText` (`Pause 0:12:40`),
-  `IsSessionReady` (`Klar – scan elementer`). `Unreadable` gains the `Ukendt kort` text for a
+  `IsSessionReady` (`Klar – scan elementer`), `IsWaiting` (elements ready, §12). `Unreadable` gains the `Ukendt kort` text for a
   `VS-` payload.
 - `ActiveRowViewModel`: the timer shows `Elapsed` (with `Before`), frozen and grey while paused. The
   "Marker efter" amber goes by active time.
@@ -604,6 +623,15 @@ Station app:
 - An element scanned during a pause is refused (§9, question 1: the plan's default).
 - Demo in a dev build: Alt and a station number scans that station's next card, START, PAUSE, HOLD
   in turn.
+- 2026-12-01: START starts the clock (§2.2, §2.5, §5). An element scanned with no session goes on
+  an in-memory ready list (`StationState.Ready`, `SessionState.Ready`): no row, no journal line.
+  START scans them in (ordinary Ins, 1 ms apart in scan order); scanning one again takes it off;
+  "Max i gang" counts ready + in progress; HOLD clears the list (`ReadyCleared`); the shift end
+  (`StationState.ReadyOutlivedShift`, on the shift-end tick) and a restart clear it too. Why
+  (Ventisol/Morten): operators scan the elements they will produce, then START when they begin; the
+  old rule started each clock at its own scan. The tile shows ready elements greyed, `klar` for a
+  timer, no stop button; with "Max i gang" 1 the one ready element shows big under `Klar`. Enkel
+  and Pakning unchanged. The rows are the same kinds as before, so the portal needs nothing.
 - Releases: `station-release.yml` publishes every station push to main to the floor PCs. It was
   disabled on 2026-11-30 while #13 and #14 were built, after the release of 5d8169f (Session
   included). Turning it back on is Morten's call.

@@ -292,6 +292,9 @@ public partial class MainWindow : Window
             // A viewer, or a scan PC without this station's scanner, cannot see its taps and refused
             // scans: no countdown, the stop comes with its rows (from the PC that has the scanner).
             if (_settings.Mode != StationMode.Scan || _demoShift is null && !ShiftSchedules.ScansHere(_settings, s.Number)) continue;
+            // Elements scanned ready (Session) and never started go with the shift; nothing was stored.
+            if (s.State.ReadyOutlivedShift(schedule, now, zone) && s.ClearReady(now) is var cleared and > 0)
+                Log.Write($"{s.Name}: {cleared} klar-elementer fjernet ved vagtskifte, tiden blev ikke startet");
 
             var check = _shiftEnd.Check(s.State, schedule, _recorded, ShiftEndGrace, now, zone);
             switch (check.Verdict)

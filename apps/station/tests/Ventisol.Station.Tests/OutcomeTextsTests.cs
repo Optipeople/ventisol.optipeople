@@ -20,7 +20,8 @@ public class OutcomeTextsTests
 
         public OutcomeFlash Scan(string raw, DateTimeOffset at)
         {
-            var code = ScanCodes.Classify(raw, null, State.Active.Select(a => a.Barcode).Concat(State.Paused.Select(p => p.Barcode)));
+            var code = ScanCodes.Classify(raw, null, State.Active.Select(a => a.Barcode).Concat(State.Paused.Select(p => p.Barcode))
+                .Concat(State.Ready.Select(r => r.Barcode)));
             var outcome = Flow.Handle(code, at);
             Recorded.AddRange(outcome.Records);
             return OutcomeTexts.Flash(outcome, State.Station, State.MaxActive > 1);
@@ -83,10 +84,51 @@ public class OutcomeTextsTests
         Assert.Equal([ScanKind.In, ScanKind.In, ScanKind.In, ScanKind.Out, ScanKind.Out, ScanKind.Out], t.Recorded.Select(r => r.Kind));
     }
 
+    // Ventisol's own order (2026-12-01): the elements first, then START starts the clock.
+    [Fact]
+    public void Session_elements_scanned_before_start_are_ready_and_start_starts_them()
+    {
+        var t = Session();
+        Assert.Equal(new OutcomeFlash(false, "Klar – 1 element", "Scan Start for at starte tiden"), t.Scan(A, T0));
+        Assert.Equal(new OutcomeFlash(false, "Klar – 2 elementer", "Scan Start for at starte tiden"), t.Scan(B, T0.AddMinutes(1)));
+        Assert.Equal(new OutcomeFlash(false, "Klar – 3 elementer", "Scan Start for at starte tiden"), t.Scan(C, T0.AddMinutes(2)));
+        Assert.Equal(new OutcomeFlash(false, "Fjernet fra klar", "Ordre 58557 · Pos. 1 · stk. 1 · 2 klar"), t.Scan(B, T0.AddMinutes(3)));
+        Assert.Empty(t.Recorded);
+        Assert.Equal(new OutcomeFlash(false, "Startet – 2 i gang", "Tiden kører for 58556 (2)"), t.Scan("VS-START", T0.AddMinutes(5)));
+        Assert.Equal(new OutcomeFlash(false, "Startet – 3 i gang", "Ordre 58557 · Pos. 1 · stk. 1"), t.Scan(B, T0.AddMinutes(6)));
+        Assert.Equal([ScanKind.In, ScanKind.In, ScanKind.In], t.Recorded.Select(r => r.Kind));
+    }
+
+    [Fact]
+    public void Session_start_with_one_ready_names_it_and_with_orders_counts_them()
+    {
+        var one = Session();
+        one.Scan(A, T0);
+        Assert.Equal(new OutcomeFlash(false, "Startet – 1 i gang", "Ordre 58556 · Pos. 5 · stk. 3"), one.Scan("VS-START", T0.AddMinutes(1)));
+        var two = Session();
+        two.Scan(A, T0);
+        two.Scan(B, T0);
+        two.Scan(C, T0);
+        Assert.Equal("Tiden kører for 58556 (2), 58557 (1)", two.Scan("VS-START", T0.AddMinutes(1)).Detail);
+    }
+
+    [Fact]
+    public void Session_the_last_ready_one_scanned_off_and_hold_with_only_ready_ones()
+    {
+        var t = Session();
+        t.Scan(A, T0);
+        Assert.Equal(new OutcomeFlash(false, "Fjernet fra klar", "Ordre 58556 · Pos. 5 · stk. 3"), t.Scan(A, T0.AddMinutes(1)));
+        t.Scan(A, T0.AddMinutes(2));
+        t.Scan(B, T0.AddMinutes(2));
+        Assert.Equal(new OutcomeFlash(false, "Hold – 2 elementer fjernet", "Tiden blev ikke startet"), t.Scan("VS-HOLD", T0.AddMinutes(3)));
+        Assert.Empty(t.Recorded);
+    }
+
     [Fact]
     public void Session_a_break()
     {
         var t = Session();
+        t.Scan("VS-START", T0);
         t.Scan(A, T0);
         t.Scan(B, T0.AddMinutes(1));
         t.Scan(C, T0.AddMinutes(2));
@@ -104,6 +146,7 @@ public class OutcomeTextsTests
     {
         var t = Session();
         t.Scan(A, T0);
+        t.Scan("VS-START", T0);
         Assert.Equal("1 element på pause · tiden er stoppet", t.Scan("VS+PAUSE", T0.AddMinutes(5)).Detail);
         Assert.Equal("Hold – 1 afsluttet", t.Scan("VS-HOLD", T0.AddMinutes(9)).Title);
         Assert.Equal("58556 (1) · 5 min", OutcomeTexts.Held([WorkRecord.Chain(t.State.Station, Code(A), [new Pass(T0, T0.AddMinutes(5))], ScanEventKind.Hold)]));
@@ -113,11 +156,15 @@ public class OutcomeTextsTests
     public void Session_shortcuts_and_mistakes()
     {
         var t = Session(max: 2);
-        Assert.Equal(new OutcomeFlash(true, "Intet i gang", "Scan Start og elementerne først"), t.Scan("VS-PAUSE", T0));
-        Assert.Equal(new OutcomeFlash(true, "Intet i gang", "Scan Start og elementerne først"), t.Scan("VS-HOLD", T0));
-        Assert.Equal("Startet – 1 i gang", t.Scan(A, T0.AddMinutes(1)).Title);
+        Assert.Equal(new OutcomeFlash(true, "Intet i gang", "Scan elementerne og Start først"), t.Scan("VS-PAUSE", T0));
+        Assert.Equal(new OutcomeFlash(true, "Intet i gang", "Scan elementerne og Start først"), t.Scan("VS-HOLD", T0));
+        Assert.Equal("Klar – 1 element", t.Scan(A, T0.AddMinutes(1)).Title);
         t.Scan(B, T0.AddMinutes(2));
+        // "Max i gang" counts the ready ones.
         Assert.Equal(new OutcomeFlash(true, "Maks 2 i gang – scan en ud eller Hold", "Ordre 58556 · Pos. 5 · stk. 1 er ikke startet"), t.Scan(C, T0.AddMinutes(3)));
+        Assert.Equal(new OutcomeFlash(true, "Intet i gang", "Scan elementerne og Start først"), t.Scan("VS-PAUSE", T0.AddMinutes(3)));
+        t.Scan("VS-START", T0.AddMinutes(4));
+        Assert.Equal(new OutcomeFlash(true, "Maks 2 i gang – scan en ud eller Hold", "Ordre 58556 · Pos. 5 · stk. 1 er ikke startet"), t.Scan(C, T0.AddMinutes(5)));
         Assert.Equal(new OutcomeFlash(true, "Kortet bruges ikke her", "Station 30 kører Session"), t.Scan("VS-UNDO", T0.AddMinutes(4)));
     }
 
@@ -125,8 +172,10 @@ public class OutcomeTextsTests
     public void Session_with_one_says_started_not_scanned_in_and_never_switches()
     {
         var t = Session(max: 1);
-        Assert.Equal("Startet – 1 i gang", t.Scan(A, T0).Title);
+        Assert.Equal("Klar – 1 element", t.Scan(A, T0).Title);
         Assert.Equal("Maks 1 i gang – scan en ud eller Hold", t.Scan(B, T0.AddMinutes(1)).Title);
+        Assert.Equal("Startet – 1 i gang", t.Scan("VS-START", T0.AddMinutes(2)).Title);
+        Assert.Equal("Maks 1 i gang – scan en ud eller Hold", t.Scan(B, T0.AddMinutes(3)).Title);
     }
 
     [Fact]

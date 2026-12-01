@@ -241,6 +241,7 @@ public class DayReportTests
         var s30 = new StationState(StationConfig.Defaults[2] with { MaxActive = 4, WorkMode = StationWorkMode.Session });
         var flow = StationWorkflow.For(s30);
         flow.Handle(ScanCodes.Classify("058557020102", null), T0);
+        flow.Handle(ScanCodes.Classify("VS-START", null), T0);
         flow.Handle(ScanCodes.Classify("VS-PAUSE", null), T0.AddMinutes(20));
 
         var line = Assert.Single(DayReport.Orders([], [s30], T0.AddMinutes(50)));

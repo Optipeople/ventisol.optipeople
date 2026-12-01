@@ -98,10 +98,11 @@ public sealed partial class MainViewModel : ObservableObject
         Activity?.Invoke(this, (station.Number, now));
 
         // A new scan: the strict reading, so a retail code on a box is not taken for an element.
-        // An element in progress or on pause at this station is read whatever its order, so it can
-        // always be scanned out; its order is not noted as the last one (the strict rules never passed it).
+        // An element in progress, on pause or ready at this station is read whatever its order, so it
+        // can always be scanned out; its order is not noted as the last one (the strict rules never passed it).
         var code = ScanCodes.Classify(raw, Hints,
-            station.State.Active.Select(a => a.Barcode).Concat(station.State.Paused.Select(p => p.Barcode)));
+            station.State.Active.Select(a => a.Barcode).Concat(station.State.Paused.Select(p => p.Barcode))
+                .Concat(station.State.Ready.Select(r => r.Barcode)));
         if (code is ElementCode { Strict: true, Barcode: var read } && _lastOrder != read.Order)
         {
             _lastOrder = read.Order;

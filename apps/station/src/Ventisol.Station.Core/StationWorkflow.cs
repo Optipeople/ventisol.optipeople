@@ -2,11 +2,14 @@ namespace Ventisol.Station.Core;
 
 // What one scan did at a station (docs/plan-scan-commands.md §7.3).
 // In, Out, Switched: an element scanned in, out, or in while it stopped the one before (Enkel, "Max i
-// gang" 1). Started: START opened a session, nothing stored. Paused, Resumed, Held: PAUSE, START
-// after a pause, HOLD (or the stop of one paused element). NoChange: a command that set the state
-// the station was already in. Rejected: refused, nothing stored; Reason says why.
+// gang" 1). Started: START opened a session, nothing stored, or started the elements ready (an In
+// each). Paused, Resumed, Held: PAUSE, START after a pause, HOLD (or the stop of one paused element).
+// Ready, Unready: an element scanned ready before START, or taken off the ready list again; nothing
+// stored. ReadyCleared: HOLD with only elements ready, the list cleared, nothing stored. NoChange: a
+// command that set the state the station was already in. Rejected: refused, nothing stored; Reason
+// says why.
 // CheckedOut: a piece checked out at a Pakning station (docs/plan-packing-checklist.md §2); Packing says more.
-public enum OutcomeKind { In, Out, Switched, Started, Paused, Resumed, Held, NoChange, Rejected, CheckedOut }
+public enum OutcomeKind { In, Out, Switched, Started, Paused, Resumed, Held, NoChange, Rejected, CheckedOut, Ready, Unready, ReadyCleared }
 
 // Why an outcome is NoChange or Rejected; the tile turns it into Danish (OutcomeTexts).
 // Full: "Max i gang" reached. NotUsedHere: a card or pallet label this Arbejdsform does not use.
@@ -21,7 +24,9 @@ public enum OutcomeReason { None, Full, NotUsedHere, PauseFirst, NothingInProgre
 // The answer to one scan: what the tile flashes, and the rows to record, in order (Records).
 // Element: the element scanned, if one was. Previous: the element a switch stopped. Duration: an
 // Out's (or a switch's stopped element's) time worked, a pause left out. Count: In and Out, the
-// elements in progress after it; Paused, Resumed, Held, the elements it paused, resumed or ended;
+// elements in progress after it; Started, the elements it started (0: none ready); Ready, Unready,
+// the elements ready after it; ReadyCleared, how many were cleared; Paused, Resumed, Held, the
+// elements it paused, resumed or ended;
 // AlreadyRunning, AlreadyPaused, how many are in progress or on pause; Full, the max reached.
 // Done: the records it finished, for the day's history. Code: what was scanned.
 public sealed record StationOutcome(OutcomeKind Kind, IReadOnlyList<ScanResult> Records)
@@ -115,8 +120,8 @@ public sealed class EnkelWorkflow(StationState state) : IStationWorkflow
     }
 }
 
-// Session: START, the elements one by one, PAUSE and START for a break, HOLD when done
-// (docs/plan-scan-commands.md §2, §5). The rules are StationState's Session methods.
+// Session: the elements one by one (ready, no clock), START starts them, PAUSE and START for a
+// break, HOLD when done (docs/plan-scan-commands.md §2, §5). The rules are StationState's Session methods.
 public sealed class SessionWorkflow(StationState state) : IStationWorkflow
 {
     public StationWorkMode Mode => StationWorkMode.Session;

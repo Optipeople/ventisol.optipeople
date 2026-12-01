@@ -245,7 +245,7 @@
                                                             <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
                                                         <!-- Stops this element only, after the same confirm as the tile's -->
-                                                        <Button Width="44" Height="44" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                        <Button x:Name="RowStop" Width="44" Height="44" Margin="0,0,6,0" VerticalAlignment="Center"
                                                                 Cursor="Hand" Focusable="False" ToolTip="Stop dette element" Click="OnTileStop"
                                                                 Visibility="{Binding Station.StopOn, Converter={x:Static vm:Present.Instance}}">
                                                             <Button.Template>
@@ -291,6 +291,12 @@
                                                     <Setter TargetName="RowOrder" Property="Foreground" Value="{StaticResource Ink3}" />
                                                     <Setter TargetName="RowTime" Property="Foreground" Value="{StaticResource Quiet}" />
                                                     <Setter TargetName="Clock" Property="Foreground" Value="{StaticResource Quiet}" />
+                                                </DataTrigger>
+                                                <!-- Scanned ready before START (Session): grey, "klar" for a timer, nothing to stop -->
+                                                <DataTrigger Binding="{Binding IsWaiting}" Value="True">
+                                                    <Setter TargetName="RowOrder" Property="Foreground" Value="{StaticResource Ink3}" />
+                                                    <Setter TargetName="RowTime" Property="Foreground" Value="{StaticResource Quiet}" />
+                                                    <Setter TargetName="RowStop" Property="Visibility" Value="Hidden" />
                                                 </DataTrigger>
                                             </DataTemplate.Triggers>
                                         </DataTemplate>
@@ -432,6 +438,18 @@
                     <Setter TargetName="Hint" Property="Text" Value="{Binding ReadyText}" />
                     <Setter TargetName="MultiState" Property="Text" Value="Startet" />
                     <Setter TargetName="MultiHintText" Property="Text" Value="{Binding ReadyText}" />
+                </DataTrigger>
+
+                <!-- Session, elements scanned ready before START: "Klar", no timer, the element greyed -->
+                <DataTrigger Binding="{Binding IsWaiting}" Value="True">
+                    <Setter TargetName="State" Property="Text" Value="Klar" />
+                    <Setter TargetName="Time" Property="Text" Value="{Binding ScanStartText}" />
+                    <Setter TargetName="Time" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Work" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Hint" Property="Visibility" Value="Hidden" />
+                    <Setter TargetName="Order" Property="Foreground" Value="{StaticResource Ink3}" />
+                    <Setter TargetName="MultiState" Property="Text" Value="{Binding CountText}" />
+                    <Setter TargetName="MultiHint" Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
 
                 <!-- Session on pause: the tile turns grey with PAUSE and how long; the elements stay, frozen -->
