@@ -80,4 +80,5 @@ runs the tests below and always stops the fake PLC at the end.
 | `probe` | UaProbe reads server time, a counter, and a node that does not exist |
 | `full` | All 7338 CSV nodes in one `Read` call (74 requests of 100), every value and .NET type compared with `value_1`; also one 1000-node request (multi-chunk both ways) |
 | `soak` | ~300 nodes (47×5 buffer `Scan_ID`s, every station slot's `Scan_ID`/`Element_ID`, Eckenputzer record, counters, fill, `DB_Status`) every second for 150 s with a requested channel lifetime of 60 s: values verified, ≥1 channel renewal, 40 s idle in the middle (longer than the 30 s session timeout) survived through keep-alive reads |
+| `timeout` | A request times out (1 ms) while the socket stays in step: `Read` throws, the session is closed politely (`SessionClosed`) within ~2 s, `Dispose` of the broken client is instant; a healthy `Dispose` closes its session |
 | `drop` | The fake PLC is killed while the client reads: `Read` throws `UaException` with a clear message, later calls throw at once, reconnecting with a new `UaClient` works once the server is back |

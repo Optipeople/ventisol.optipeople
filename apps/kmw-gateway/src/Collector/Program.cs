@@ -61,7 +61,25 @@ namespace OptipeopleKmw
 
         protected override void OnStart(string[] args)
         {
-            _worker = new Thread(delegate() { CollectorHost.Run(_stop, false, "service", UaReaderFactory.Connect); });
+            _worker = new Thread(delegate()
+            {
+                int rc;
+                try { rc = CollectorHost.Run(_stop, false, "service", UaReaderFactory.Connect); }
+                catch (Exception ex) { rc = 1; CollectorHost.StartError = "Fatal: " + ex.Message; Log.Write("Fatal: " + ex); }
+                // If the work ended by itself (bad config, another collector running, first write failed, fatal
+                // error), the service must not stay "Running" while doing nothing: log why and stop with an error.
+                if (!_stop.WaitOne(0))
+                {
+                    string why = "Collector ended by itself (exit code " + rc + ")" +
+                                 (CollectorHost.StartError != null ? ": " + CollectorHost.StartError : "; see collector.log") +
+                                 " - stopping the service.";
+                    Log.Write(why);
+                    // The log file may not be known (config failed): the Windows Application log as well.
+                    try { EventLog.WriteEntry(why, System.Diagnostics.EventLogEntryType.Error); } catch (Exception) { }
+                    ExitCode = rc == 0 ? 1 : rc;
+                    try { Stop(); } catch (Exception) { }
+                }
+            });
             _worker.IsBackground = true;
             _worker.Name = "collector";
             _worker.Start();
@@ -70,7 +88,7 @@ namespace OptipeopleKmw
         protected override void OnStop()
         {
             _stop.Set();
-            if (_worker != null) _worker.Join(8000);
+            if (_worker != null && _worker != Thread.CurrentThread) _worker.Join(8000);
         }
 
         protected override void OnShutdown()

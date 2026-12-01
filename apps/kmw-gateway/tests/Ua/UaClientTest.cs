@@ -14,6 +14,7 @@ using OptipeopleKmw.Ua;
 //   UaClientTest.exe full  <endpoint> <csv>                       read all CSV nodes once, compare with value_1
 //   UaClientTest.exe soak  <endpoint> <csv> <seconds> [lifetimeMs] read ~300 nodes every second, verify, idle 40 s
 //                                                                 in the middle (keep-alive), count renewals
+//   UaClientTest.exe timeout <endpoint> <csv>                     a request times out: read fails, session closed politely
 //   UaClientTest.exe drop  <endpoint> <csv> <seconds>             read until the server goes away, then reconnect
 //                                                                 within <seconds>
 // Exit code 0 = pass.
@@ -33,6 +34,7 @@ static class UaClientTest
                 case "full": Full(args[1], LoadCsv(args[2])); break;
                 case "soak": Soak(args[1], LoadCsv(args[2]), int.Parse(args[3]), args.Length > 4 ? uint.Parse(args[4]) : 3600000u); break;
                 case "drop": Drop(args[1], LoadCsv(args[2]), int.Parse(args[3])); break;
+                case "timeout": Timeout(args[1], LoadCsv(args[2])); break;
                 default: Console.Error.WriteLine("unknown mode " + args[0]); return 2;
             }
         }
@@ -259,6 +261,36 @@ static class UaClientTest
             if (lifetimeMs < (uint)seconds * 1000) Check(c.ChannelRenewals > 0, "no secure channel renewal although lifetime < test time");
             Check(c.IsConnected, "client not connected at the end");
         }
+    }
+
+    // A request that times out (socket still in step): the read fails, the session is closed politely within
+    // ~2 s instead of being left on the server until its session timeout; a healthy Dispose closes it too.
+    static void Timeout(string endpoint, List<CsvNode> all)
+    {
+        List<string> ids = Ids(all);
+        UaClient c = Open(endpoint, 3600000);
+        c.Read(Ids(all.GetRange(0, 10)));
+        c.RequestTimeoutMs = 1;
+        Stopwatch sw = Stopwatch.StartNew();
+        UaException lost = null;
+        try { c.Read(ids); }
+        catch (UaException e) { lost = e; }
+        long ms = sw.ElapsedMilliseconds;
+        Check(lost != null, "a 1 ms request timeout did not fail the read");
+        Console.WriteLine("  timed-out read failed after " + ms + " ms: " + (lost == null ? "-" : lost.Message) + "; session closed: " + c.SessionClosed);
+        Check(ms < 3000, "failed read + polite close took " + ms + " ms (close is limited to ~2 s)");
+        Check(c.SessionClosed, "session not closed after a request timeout");
+        sw = Stopwatch.StartNew();
+        c.Dispose();
+        Check(sw.ElapsedMilliseconds < 500, "Dispose of a broken client took " + sw.ElapsedMilliseconds + " ms");
+
+        UaClient d = Open(endpoint, 3600000);
+        object[] v = d.Read(Ids(all.GetRange(0, 10)));
+        Check(v.Length == 10, "read after the timeout test");
+        sw = Stopwatch.StartNew();
+        d.Dispose();
+        Check(d.SessionClosed, "Dispose did not close the session");
+        Check(sw.ElapsedMilliseconds < 2500, "Dispose took " + sw.ElapsedMilliseconds + " ms");
     }
 
     static void Drop(string endpoint, List<CsvNode> all, int seconds)

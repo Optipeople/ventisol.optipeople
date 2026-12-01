@@ -20,6 +20,8 @@ namespace OptipeopleKmw
         readonly string _eventsDir, _partsFile, _stateFile;
         long _seq;
         string _lastParts, _lastState;
+        // The day file already checked for a torn last line (in this run).
+        string _checkedPath;
 
         public Store(string eventsDir, string partsFile, string stateFile)
         {
@@ -93,13 +95,30 @@ namespace OptipeopleKmw
                 sb.Append(e.ToJson()).Append('\n');
             }
             string path = Path.Combine(_eventsDir, Json.Date(now) + ".jsonl");
+            // A crash in the middle of an append can leave a partial last line: end it first, so the first new
+            // line is not glued to it (the partial line stays a single unparsable line).
+            bool newline = path != _checkedPath && !EndsWithNewline(path);
             using (var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read))
             {
+                if (newline) sb.Insert(0, '\n');
                 byte[] bytes = Io.Utf8.GetBytes(sb.ToString());
                 fs.Write(bytes, 0, bytes.Length);
                 fs.Flush(true);
             }
             _seq = seq;
+            _checkedPath = path;
+        }
+
+        /// <summary>True when the file is missing, empty, or ends with a newline.</summary>
+        static bool EndsWithNewline(string path)
+        {
+            if (!File.Exists(path)) return true;
+            using (var fs = Io.OpenShared(path))
+            {
+                if (fs.Length == 0) return true;
+                fs.Seek(-1, SeekOrigin.End);
+                return fs.ReadByte() == '\n';
+            }
         }
 
         /// <summary>Writes parts.json and state.json (only the ones whose text changed).</summary>

@@ -13,7 +13,9 @@ namespace OptipeopleKmw.Ua
     // Thread-safe: calls are serialised. A background timer renews the secure channel token before 75 % of its
     // lifetime and, when the client has been idle, reads the server time (i=2258) so the session never times out.
     // Any connection failure marks the client broken: Read throws UaException; the caller disposes it and makes
-    // a new UaClient.
+    // a new UaClient. When the socket is still in step (e.g. a request timed out, or the server answered with a bad
+    // status), the session is closed politely first (at most CloseTimeoutMs), so sessions do not pile up on the
+    // S7 until its 30 s session timeout.
     public sealed class UaClient : INodeReader
     {
         private const uint CreateSessionRequestId = 461;
@@ -43,6 +45,8 @@ namespace OptipeopleKmw.Ua
         public uint RequestedChannelLifetimeMs = 3600000;
         // Keep-alive read after this much idle time; 0 = a third of the revised session timeout (max 10 s).
         public int KeepAliveIntervalMs = 0;
+        // Longest wait for the polite CloseSession when dropping the connection (Dispose or a failed request).
+        public int CloseTimeoutMs = 2000;
         public string SessionName = "OptipeopleKmwCollector";
         public string ApplicationUri = "urn:optipeople:kmw-gateway";
         public string ApplicationName = "Optipeople KMW gateway (read only)";
@@ -60,6 +64,7 @@ namespace OptipeopleKmw.Ua
         private Timer _timer;
         private readonly Stopwatch _idle = new Stopwatch();
         private int _keepAlives;
+        private bool _sessionClosed;
 
         public string EndpointUrl
         {
@@ -89,6 +94,12 @@ namespace OptipeopleKmw.Ua
         public int KeepAliveReads
         {
             get { return _keepAlives; }
+        }
+
+        // True once the server confirmed CloseSession (Dispose, or a failure that left the socket in step).
+        public bool SessionClosed
+        {
+            get { return _sessionClosed; }
         }
 
         public string AnonymousPolicyId
@@ -132,8 +143,8 @@ namespace OptipeopleKmw.Ua
                 }
                 catch (Exception e)
                 {
-                    _channel.Abort();
                     _fault = e;
+                    Drop();   // closes a session already created (ActivateSession failed or timed out)
                     throw new UaException("Cannot connect to " + endpointUrl + ": " + e.Message, e);
                 }
                 _idle.Restart();
@@ -162,6 +173,7 @@ namespace OptipeopleKmw.Ua
             lock (_sync)
             {
                 EnsureUsable();
+                _channel.RequestTimeoutMs = RequestTimeoutMs;   // may be changed after Connect
                 try
                 {
                     MaintainChannel();
@@ -187,11 +199,11 @@ namespace OptipeopleKmw.Ua
             if (_fault != null) throw new UaException("connection to " + _endpointUrl + " is broken: " + _fault.Message, _fault);
         }
 
-        // Marks the client broken, drops the socket, and returns the exception to throw.
+        // Marks the client broken, drops the connection, and returns the exception to throw.
         private UaException Broken(Exception e)
         {
             if (_fault == null) _fault = e;
-            if (_channel != null) _channel.Abort();
+            Drop();
             UaException u = e as UaException;
             if (u != null && u.Message.StartsWith("connection to ", StringComparison.Ordinal)) return u;
             return new UaException("connection to " + _endpointUrl + " failed: " + e.Message, e);
@@ -418,6 +430,36 @@ namespace OptipeopleKmw.Ua
             }
         }
 
+        // Drops the connection. Called under _sync. When the socket is still in step: CloseSession (short timeout),
+        // CloseSecureChannel, socket; otherwise just the socket. Never throws, never waits much longer than
+        // CloseTimeoutMs.
+        private void Drop()
+        {
+            if (_channel == null) return;
+            if (_channel.Usable && _authToken != null)
+            {
+                try
+                {
+                    int ms = Math.Max(100, CloseTimeoutMs);
+                    _channel.SetTimeouts(ms);
+                    uint handle = _channel.NextRequestId();
+                    UaWriter w = new UaWriter();
+                    w.NodeId(new UaNodeId(0, CloseSessionRequestId));
+                    UaChannel.WriteRequestHeader(w, _authToken, handle, (uint)ms);
+                    w.Boolean(true); // delete subscriptions (we have none)
+                    uint status;
+                    Call(w, handle, CloseSessionResponseId, out status);
+                    if (!UaStatus.IsBad(status)) _sessionClosed = true;
+                }
+                catch (Exception)
+                {
+                    // closing anyway
+                }
+            }
+            if (_channel.Usable) _channel.Close();
+            else _channel.Abort();
+        }
+
         // Polite close: CloseSession, CloseSecureChannel, socket. Never throws.
         public void Dispose()
         {
@@ -428,27 +470,7 @@ namespace OptipeopleKmw.Ua
                 _disposed = true;
                 t = _timer;
                 _timer = null;
-                if (_channel != null)
-                {
-                    if (_fault == null && _channel.IsOpen && _authToken != null)
-                    {
-                        try
-                        {
-                            _channel.RequestTimeoutMs = Math.Min(RequestTimeoutMs, 3000);
-                            uint handle = _channel.NextRequestId();
-                            UaWriter w = BeginRequest(CloseSessionRequestId, handle);
-                            w.Boolean(true); // delete subscriptions (we have none)
-                            uint status;
-                            Call(w, handle, CloseSessionResponseId, out status);
-                        }
-                        catch (Exception)
-                        {
-                            // closing anyway
-                        }
-                    }
-                    if (_fault == null) _channel.Close();
-                    else _channel.Abort();
-                }
+                Drop();
             }
             if (t != null) t.Dispose();
         }

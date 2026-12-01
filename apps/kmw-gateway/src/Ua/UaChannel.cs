@@ -67,6 +67,34 @@ namespace OptipeopleKmw.Ua
 
         public int RequestTimeoutMs = 10000;
 
+        // Set when a failure may have left the byte stream out of step (partial chunk read or written, protocol error).
+        // A request that timed out at a chunk boundary does not set it: late answers are skipped by request id.
+        private bool _desynced;
+        private bool _cleanTimeout;
+
+        // True while the socket is open and in step, so one more request (CloseSession) can be tried on it.
+        public bool Usable
+        {
+            get { return _stream != null && !_desynced; }
+        }
+
+        // Sets the request timeout and the socket timeouts (used for a short polite close).
+        public void SetTimeouts(int ms)
+        {
+            RequestTimeoutMs = ms;
+            TcpClient t = _tcp;
+            if (t == null) return;
+            try
+            {
+                t.ReceiveTimeout = ms;
+                t.SendTimeout = ms;
+            }
+            catch (Exception)
+            {
+                // socket going away
+            }
+        }
+
         public uint RevisedLifetimeMs
         {
             get { return _revisedLifetimeMs; }
@@ -352,15 +380,36 @@ namespace OptipeopleKmw.Ua
         }
 
         // Receives all chunks of the response to requestId. Chunks for other request ids (late answers) are dropped.
+        // Any failure except a timeout at a chunk boundary marks the channel out of step (Usable = false).
         private byte[] ReceiveMessage(uint requestId, out string msgType)
+        {
+            _cleanTimeout = false;
+            try
+            {
+                return ReceiveMessageCore(requestId, out msgType);
+            }
+            catch (Exception)
+            {
+                if (!_cleanTimeout) _desynced = true;
+                throw;
+            }
+        }
+
+        private byte[] ReceiveMessageCore(uint requestId, out string msgType)
         {
             Stopwatch sw = Stopwatch.StartNew();
             List<byte[]> parts = new List<byte[]>();
             long total = 0;
             while (true)
             {
-                if (sw.ElapsedMilliseconds > RequestTimeoutMs)
+                long left = RequestTimeoutMs - sw.ElapsedMilliseconds;
+                if (left <= 0)
+                {
+                    _cleanTimeout = true;
                     throw new UaException("request timed out after " + RequestTimeoutMs + " ms", 0x800A0000);
+                }
+                // The socket waits at most the time left, so RequestTimeoutMs bounds the whole request.
+                if (_tcp != null) _tcp.ReceiveTimeout = (int)Math.Max(1, left);
                 string type;
                 char chunkType;
                 byte[] chunk = ReadChunk(out type, out chunkType);
@@ -425,7 +474,7 @@ namespace OptipeopleKmw.Ua
         // Reads one chunk; returns the bytes after the 8-byte message header.
         private byte[] ReadChunk(out string type, out char chunkType)
         {
-            byte[] head = ReadExact(8);
+            byte[] head = ReadExact(8, true);
             type = new string(new char[] { (char)head[0], (char)head[1], (char)head[2] });
             chunkType = (char)head[3];
             uint size = (uint)(head[4] | (head[5] << 8) | (head[6] << 16) | (head[7] << 24));
@@ -435,6 +484,12 @@ namespace OptipeopleKmw.Ua
         }
 
         private byte[] ReadExact(int n)
+        {
+            return ReadExact(n, false);
+        }
+
+        // boundary: the start of a chunk; a timeout before any byte of it arrived leaves the stream in step.
+        private byte[] ReadExact(int n, bool boundary)
         {
             byte[] b = new byte[n];
             int got = 0;
@@ -449,7 +504,10 @@ namespace OptipeopleKmw.Ua
                 {
                     SocketException se = e.InnerException as SocketException;
                     if (se != null && se.SocketErrorCode == SocketError.TimedOut)
-                        throw new UaException("no answer from the server within " + _tcp.ReceiveTimeout + " ms", 0x800A0000);
+                    {
+                        if (boundary && got == 0) _cleanTimeout = true;
+                        throw new UaException("no answer from the server within " + RequestTimeoutMs + " ms", 0x800A0000);
+                    }
                     throw new UaException("connection lost: " + e.Message, e);
                 }
                 catch (ObjectDisposedException)
@@ -470,10 +528,12 @@ namespace OptipeopleKmw.Ua
             }
             catch (IOException e)
             {
+                _desynced = true;
                 throw new UaException("connection lost while sending: " + e.Message, e);
             }
             catch (ObjectDisposedException)
             {
+                _desynced = true;
                 throw new UaException("connection closed");
             }
         }

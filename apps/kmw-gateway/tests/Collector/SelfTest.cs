@@ -48,6 +48,8 @@ namespace OptipeopleKmw.Tests
             Run("scripted: live 2026-12-01 output sequence", TestLiveOutput);
             Run("scripted: stations are never cleared", TestStationOverwrite);
             Run("scripted: lingering buffer copy", TestStaleBuffer);
+            Run("scripted: buffer read every 5th poll (store, glitch, gone)", TestBufferPollGaps);
+            Run("scripted: record retried on later reads", TestRecordRetry);
             Run("scripted: id formats (never parsed)", TestFormats);
             Run("scripted: PLC clock offset", TestClock);
             Run("scripted: restart mid-way", TestRestart);
@@ -55,6 +57,8 @@ namespace OptipeopleKmw.Tests
             Run("scripted: state / counter / alarm", TestStateCounterAlarm);
             Run("scripted: fill throttle", TestFill);
             Run("store: seq, files, retention", TestStore);
+            Run("store: torn last line", TestStoreTornLine);
+            Run("loop: back-off resets only after a good poll", TestBackoff);
             Run("values: DTL, empties", TestValues);
 
             Console.WriteLine();
@@ -140,6 +144,8 @@ namespace OptipeopleKmw.Tests
             public DateTime T = T0;
             /// <summary>False = a transport-only poll (buffer slots not read, as between BufferPollMs reads).</summary>
             public bool ReadBuffer = true;
+            /// <summary>Scan_ID -> how many more record reads of it fail (as if the record changed while reading).</summary>
+            public readonly Dictionary<string, int> FailRecord = new Dictionary<string, int>(StringComparer.Ordinal);
 
             public void Add(PartRecord r) { Db[r.Scan] = r; }
 
@@ -165,7 +171,10 @@ namespace OptipeopleKmw.Tests
                 foreach (string loc in tr.LocsNeedingRecords(s))
                 {
                     PartRecord r;
-                    if (Db.TryGetValue(s.Scans[loc].Trim(), out r))
+                    int fails;
+                    string sc = s.Scans[loc].Trim();
+                    if (FailRecord.TryGetValue(sc, out fails) && fails > 0) { FailRecord[sc] = fails - 1; continue; }
+                    if (Db.TryGetValue(sc, out r))
                         s.Records[loc] = new PartRecord { Scan = r.Scan, Order = r.Order, Pos = r.Pos, Element = r.Element, Func = r.Func, H = r.H, W = r.W, Side = r.Side, Sashes = r.Sashes };
                 }
                 return s;
@@ -751,6 +760,84 @@ namespace OptipeopleKmw.Tests
             Events(line.Poll(tr, "buffer:5.1=" + S1, "buffer:6.1=" + S2, "carriage:1=" + S1), "hand-over to the carriage", Moved(S1, "bcarriage:2", "carriage:1"));
         }
 
+        /// <summary>
+        /// Buffer slots are read only every 5th poll. A part stored from the carriage into a buffer slot with no overlap
+        /// is in no slot read for up to 4 polls: no gone + seen, exactly one move. One empty buffer read is no gone.
+        /// </summary>
+        static void TestBufferPollGaps()
+        {
+            Line line = StdLine();
+            var lp = new LivePoller { L = line, Tr = NewTracker() };
+            Tracker tr = lp.Tr;
+            Events(lp.Next(), "poll 0 (full): empty line");
+            var all = new List<Ev>();
+            all.AddRange(lp.Next("carriage:1=" + S1));                        // 1: on the carriage
+            for (int i = 2; i <= 4; i++) all.AddRange(lp.Next());             // 2-4: stored, buffer not read yet
+            all.AddRange(lp.Next("buffer:12.3=" + S1));                       // 5: buffer read shows it
+            for (int i = 6; i <= 20; i++) all.AddRange(lp.Next("buffer:12.3=" + S1));
+            Events(all, "carriage -> buffer without overlap", Seen(S1, "carriage:1", false), Moved(S1, "carriage:1", "buffer:12.3"));
+            Eq(0, tr.State.Parts[S1].Missing, "no miss left");
+
+            // Storing slower than one buffer period: one miss at a buffer read, then the move.
+            all.Clear();
+            all.AddRange(lp.Next("carriage:2=" + S2, "buffer:12.3=" + S1));   // 21: seen
+            for (int i = 22; i <= 29; i++) all.AddRange(lp.Next("buffer:12.3=" + S1));   // 25 = buffer read: a miss
+            all.AddRange(lp.Next("buffer:30.1=" + S2, "buffer:12.3=" + S1));  // 30: buffer read shows it
+            Events(OfKind(all, Ev.PartGone), "slow store: no gone");
+            Events(OfKind(all, Ev.PartMoved), "slow store: one move", Moved(S2, "carriage:2", "buffer:30.1"));
+
+            // One empty buffer read (glitch): no gone, no move, nothing.
+            all.Clear();
+            for (int i = 31; i <= 34; i++) all.AddRange(lp.Next("buffer:12.3=" + S1, "buffer:30.1=" + S2));
+            all.AddRange(lp.Next("buffer:30.1=" + S2));                       // 35: buffer:12.3 read empty
+            for (int i = 36; i <= 39; i++) all.AddRange(lp.Next("buffer:30.1=" + S2));
+            for (int i = 40; i <= 50; i++) all.AddRange(lp.Next("buffer:12.3=" + S1, "buffer:30.1=" + S2));
+            Events(all, "one empty buffer read");
+            Eq(0, tr.State.Parts[S1].Missing, "miss cleared at the next buffer read");
+
+            // Really gone from the buffer: part_gone at the 3rd empty buffer read, t = the first one.
+            all.Clear();
+            DateTime firstMiss = DateTime.MinValue;
+            List<Ev> gone = null;
+            for (int i = 51; i <= 70; i++)
+            {
+                if (i == 55) firstMiss = line.T;
+                List<Ev> ev = lp.Next("buffer:30.1=" + S2);
+                if (i == 65) gone = ev;
+                all.AddRange(ev);
+            }
+            Events(all, "gone after 3 buffer reads", Gone(S1, "buffer:12.3"));
+            Check(gone != null && gone.Count == 1, "gone at the 3rd empty buffer read (poll 65)");
+            if (gone != null && gone.Count == 1) Eq(firstMiss, gone[0].T, "gone time = first buffer read without it");
+        }
+
+        static void TestRecordRetry()
+        {
+            // The record read at the first buffer read fails: retried at the next buffer read, not reported without.
+            Line line = StdLine();
+            line.FailRecord[S2] = 1;
+            var lp = new LivePoller { L = line, Tr = NewTracker() };
+            var all = new List<Ev>();
+            for (int i = 0; i <= 4; i++) all.AddRange(lp.Next("buffer:3.1=" + S2));
+            Events(all, "record failed at poll 0, transport polls 1-4 do not count");
+            Events(lp.Next("buffer:3.1=" + S2), "poll 5 (buffer read): record read, part_seen with it (first poll of the run: initial)", Seen(S2, "buffer:3.1", true));
+
+            // A record that never reads: reported without it after 3 buffer reads (polls 5, 10, 15), not 3 polls.
+            Line l2 = StdLine();
+            l2.FailRecord[S3] = 1000;
+            var lp2 = new LivePoller { L = l2, Tr = NewTracker() };
+            lp2.Next();
+            all.Clear();
+            List<Ev> at15 = null;
+            for (int i = 1; i <= 15; i++)
+            {
+                List<Ev> ev = lp2.Next("buffer:4.1=" + S3);
+                if (i == 15) at15 = ev; else all.AddRange(ev);
+            }
+            Events(all, "polls 1-14: still waiting for the record");
+            Events(at15, "poll 15: third failed read -> seen without record", "{\"kind\":\"part_seen\",\"scan\":\"" + S3 + "\",\"element\":null,\"order\":null,\"pos\":null,\"func\":null,\"h\":null,\"w\":null,\"side\":null,\"where\":\"buffer:4.1\"}");
+        }
+
         static void TestFormats()
         {
             var line = new Line();
@@ -980,6 +1067,77 @@ namespace OptipeopleKmw.Tests
                 threw = false;
                 try { CollectorConfig.GuardDataDir(@"D:\"); } catch (InvalidOperationException) { threw = true; }
                 Check(threw, "DataDir guard refuses a drive root");
+            }
+            finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+        }
+
+        static void TestStoreTornLine()
+        {
+            string dir = TempDir("torn");
+            try
+            {
+                string events = Path.Combine(dir, "events");
+                Directory.CreateDirectory(events);
+                var day = new DateTime(2026, 12, 1, 12, 0, 0);
+                string file = Path.Combine(events, "2026-12-01.jsonl");
+                File.WriteAllText(file, "{\"seq\":1,\"t\":\"x\",\"kind\":\"collector\",\"msg\":\"a\"}\n{\"seq\":2,\"t\":\"2026-12-", new UTF8Encoding(false));
+                var store = new Store(events, Path.Combine(dir, "parts.json"), Path.Combine(dir, "state.json"));
+                store.Load();
+                Eq(2, store.Seq, "seq of the torn line still counted");
+                store.Append(new List<Ev> { new Ev(day, Ev.Collector).Set("msg", "b") }, day);
+                store.Append(new List<Ev> { new Ev(day, Ev.Collector).Set("msg", "c") }, day);
+                string[] lines = File.ReadAllText(file, Encoding.UTF8).Split('\n');
+                Eq(5, lines.Length, "torn line ended, 2 new lines, final newline (" + string.Join(" | ", lines) + ")");
+                if (lines.Length == 5)
+                {
+                    Eq("{\"seq\":2,\"t\":\"2026-12-", lines[1], "torn line kept as its own line");
+                    Check(lines[2].StartsWith("{\"seq\":3,", StringComparison.Ordinal) && lines[2].EndsWith("\"msg\":\"b\"}", StringComparison.Ordinal), "first new line whole: " + lines[2]);
+                    Check(lines[3].StartsWith("{\"seq\":4,", StringComparison.Ordinal), "second new line: " + lines[3]);
+                    Eq("", lines[4], "ends with a newline");
+                }
+                // A clean file gets no extra blank line.
+                var store2 = new Store(events, Path.Combine(dir, "parts.json"), Path.Combine(dir, "state.json"));
+                store2.Load();
+                store2.Append(new List<Ev> { new Ev(day, Ev.Collector).Set("msg", "d") }, day);
+                Eq(6, File.ReadAllText(file, Encoding.UTF8).Split('\n').Length, "no blank line after a clean end");
+            }
+            finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+        }
+
+        static void TestBackoff()
+        {
+            string dir = TempDir("backoff");
+            try
+            {
+                int connects = 0;
+                bool failReads = true;
+                ReaderFactory factory = delegate(string url, int timeout)
+                {
+                    connects++;
+                    var f = new FakeReader(new Dictionary<string, object>(StringComparer.Ordinal));
+                    if (failReads) f.FailOnCall = 1;
+                    return f;
+                };
+                var loop = new CollectorLoop(TestConfig(dir), factory);
+                loop.Open();
+                DateTime t = DateTime.Now;
+                Check(!loop.Step(t), "connect ok, read fails");
+                Eq(1, connects, "connected once");
+                Eq(t.AddSeconds(5), loop.NextConnect, "first retry after 5 s");
+                Check(!loop.Step(t.AddSeconds(5)), "again: connect ok, read fails");
+                Eq(t.AddSeconds(15), loop.NextConnect, "second retry after 10 s (not reset to 5 by the connect)");
+                Check(!loop.Step(t.AddSeconds(10)), "not due yet");
+                Eq(2, connects, "no connect before it is due");
+                loop.Step(t.AddSeconds(15));
+                Eq(t.AddSeconds(35), loop.NextConnect, "third retry after 20 s");
+                failReads = false;
+                Check(loop.Step(t.AddSeconds(35)), "connect + good poll");
+                Eq(5, loop.Backoff, "back-off reset after a good poll");
+                var msgs = new List<string>();
+                foreach (string line in EventLines(dir))
+                    if (line.Contains("\"kind\":\"collector\"")) msgs.Add(line.Substring(line.IndexOf("\"msg\":", StringComparison.Ordinal)));
+                Eq("\"msg\":\"connection lost: read failed: fake: connection reset\"} | \"msg\":\"connection back\"}", string.Join(" | ", msgs.ToArray()),
+                   "one lost event over the failing connects, back after the good poll");
             }
             finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
         }

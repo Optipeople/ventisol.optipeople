@@ -103,7 +103,7 @@ PC clock at the poll that saw it), `kind`.
 |---|---|---|
 | `part_seen` | `scan`, `element`, `order`, `pos`, `func`, `h`, `w`, `side`, `where` | First time a Scan_ID is seen anywhere |
 | `part_moved` | `scan`, `from`, `to` | Its location changed between two polls |
-| `part_gone` | `scan`, `from` | It is no longer in any slot for `GoneAfterPolls` consecutive polls (default 3) |
+| `part_gone` | `scan`, `from` | It is no longer in any slot for `GoneAfterPolls` consecutive polls that read every slot (buffer polls, every `BufferPollMs`; default 3, so about 15 s) |
 | `element_complete` | `element`, `func`, `fachs` (int[]), `plcTime` | A new entry appears in the complete-elements list |
 | `state` | `name`, `value` | A state/mode/fault bit changed (`name` = node path under the DB) |
 | `counter` | `name`, `total` | A total counter changed |

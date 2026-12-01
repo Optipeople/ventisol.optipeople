@@ -6,11 +6,17 @@ namespace OptipeopleKmw
 {
     sealed class TrackerOptions
     {
-        /// <summary>A part is gone after this many consecutive polls in which it is in no slot.</summary>
+        /// <summary>
+        /// A part is gone after this many consecutive FULL polls (every slot read, i.e. buffer polls every BufferPollMs)
+        /// in which it is in no slot. Transport-only polls never count a miss: the part may be in a buffer slot not read.
+        /// </summary>
         public int GoneAfterPolls = 3;
         /// <summary>Fill events at most this often.</summary>
         public int FillMinSeconds = 60;
-        /// <summary>A new Scan_ID whose record could not be read is reported without it after this many polls.</summary>
+        /// <summary>
+        /// A new Scan_ID whose record could not be read is reported without it after this many polls that tried to read
+        /// it (polls that read a slot holding it; a buffer slot is read only every BufferPollMs).
+        /// </summary>
         public int RecordWaitPolls = 3;
         /// <summary>
         /// A part that has left its buffer slot and is then seen ONLY in that old slot (its copy there lingers ~10 s)
@@ -58,13 +64,16 @@ namespace OptipeopleKmw
     ///  - Once a part has left a buffer slot, its lingering copy in that slot is ignored: no move back, no miss.
     ///    Only if it is seen nowhere else for StaleBufferSeconds is it taken as back in the buffer.
     ///  - Known part at a different location than last poll: part_moved. Same location: nothing.
-    ///  - Known part in no slot: counted as missing; part_gone only after GoneAfterPolls consecutive misses, with
-    ///    t = the first poll that missed it. If it shows up again before that (brief vanish during a move), it is
-    ///    a part_moved (or nothing if back in the same slot), never gone + seen.
+    ///  - Known part in no slot: counted as missing, but only in a poll that read every slot (a buffer poll): between
+    ///    buffer reads a part just stored into a buffer slot is in no slot read so far. part_gone only after
+    ///    GoneAfterPolls consecutive misses (~15 s), with t = the first poll that missed it. If it shows up again
+    ///    before that (brief vanish during a move, one empty buffer read), it is a part_moved (or nothing if back in
+    ///    the same slot), never gone + seen.
     ///  - Output stations are never cleared by the PLC: a station part leaves only when another part overwrites its
     ///    slot. Then part_gone at once, with "overwritten": true.
     ///  - A slot never read in this run (or unreadable) does not count as a miss for the part last seen there.
-    ///  - Unknown Scan_ID: part_seen (with its record). On the first poll of a run (first ever or after a restart)
+    ///  - Unknown Scan_ID: part_seen (with its record), delayed until the record is read or RecordWaitPolls reads of
+    ///    it failed (then without the record). On the first poll of a run (first ever or after a restart)
     ///    new parts are marked initial: their entry time is unknown (station parts may have left long ago).
     ///  - Order and position come only from the record (Auftrag / Auftrag_Position), never parsed from ids.
     /// </summary>
@@ -82,7 +91,14 @@ namespace OptipeopleKmw
         readonly Dictionary<string, string> _slots = new Dictionary<string, string>(StringComparer.Ordinal);
         // Locations per scan at the previous poll (in memory only: after a restart every slot counts as new).
         Dictionary<string, List<string>> _prevLocs = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        readonly Dictionary<string, int> _pendingNoRecord = new Dictionary<string, int>(StringComparer.Ordinal);
+        // New Scan_IDs waiting for their record: failed record reads, and whether first seen in the first poll of the run.
+        readonly Dictionary<string, Pending> _pendingNoRecord = new Dictionary<string, Pending>(StringComparer.Ordinal);
+
+        sealed class Pending
+        {
+            public int Tries;
+            public bool Initial;
+        }
         readonly Dictionary<string, string> _dupLogged = new Dictionary<string, string>(StringComparer.Ordinal);
 
         public Tracker(TrackerOptions opt, TrackerState state)
@@ -113,6 +129,10 @@ namespace OptipeopleKmw
             var events = new List<Ev>();
             DateTime t = s.Time;
             bool initial = _firstOfRun;
+            // A miss can only be told when every slot was read in this poll (transport slots are read every poll,
+            // the buffer slots only every BufferPollMs).
+            bool fullRead = true;
+            foreach (SlotDef d in NodeMap.Slots) if (!s.Scans.ContainsKey(d.Loc)) { fullRead = false; break; }
 
             // 1. Effective slot values (read now, else last read), and where each Scan_ID is.
             var eff = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -172,37 +192,42 @@ namespace OptipeopleKmw
                     continue;
                 }
 
+                Pending pend;
+                if (!_pendingNoRecord.TryGetValue(scan, out pend)) pend = null;
                 PartRecord rec = FindRecord(s, scan, locs);
                 if (rec == null)
                 {
-                    int n;
-                    _pendingNoRecord.TryGetValue(scan, out n);
-                    _pendingNoRecord[scan] = ++n;
-                    if (n < _opt.RecordWaitPolls) continue;
-                    Messages.Add("Record of " + scan + " at " + where + " could not be read in " + n + " polls; reporting it without");
+                    if (pend == null) { pend = new Pending { Initial = initial }; _pendingNoRecord[scan] = pend; }
+                    // Only a poll that read a slot holding it asked for its record (LocsNeedingRecords).
+                    if (ReadNow(s, scan, locs)) pend.Tries++;
+                    if (pend.Tries < _opt.RecordWaitPolls) continue;
+                    Messages.Add("Record of " + scan + " at " + where + " could not be read in " + pend.Tries + " polls; reporting it without");
                     rec = new PartRecord { Scan = scan };
                 }
+                bool wasInitial = initial || (pend != null && pend.Initial);
                 _pendingNoRecord.Remove(scan);
 
-                p = new Part { Scan = scan, Rec = rec, FirstSeen = t, Initial = initial };
+                p = new Part { Scan = scan, Rec = rec, FirstSeen = t, Initial = wasInitial };
                 State.Parts[scan] = p;
                 present.Add(scan);
                 MoveTo(p, where, t);
                 var ev = new Ev(t, Ev.PartSeen).Set("scan", scan).Set("element", rec.Element).Set("order", rec.Order)
                     .Set("pos", rec.Pos).Set("func", Num(rec.Func)).Set("h", Num(rec.H)).Set("w", Num(rec.W))
                     .Set("side", Num(rec.Side)).Set("where", where);
-                if (initial) ev.Set("initial", true);
+                if (wasInitial) ev.Set("initial", true);
                 events.Add(ev);
             }
 
-            // 3. Absent parts: overwritten at a station -> gone now; otherwise gone after GoneAfterPolls misses.
+            // 3. Absent parts: overwritten at a station -> gone now; otherwise gone after GoneAfterPolls misses,
+            //    counted only in full polls.
             var goneList = new List<Part>();
             var overwritten = new HashSet<string>(StringComparer.Ordinal);
             foreach (Part p in State.Parts.Values)
             {
                 if (present.Contains(p.Scan)) continue;
                 string now;
-                if (p.Where == null || !eff.TryGetValue(p.Where, out now)) continue;   // cannot tell this poll
+                // Its own slot not read (or unreadable) this poll: cannot tell.
+                if (p.Where == null || !s.Scans.TryGetValue(p.Where, out now) || now == null) continue;
                 if (Loc.IsStation(p.Where) && !Snapshot.IsEmptyScan(now))
                 {
                     if (p.Missing == 0) p.MissingSince = t;
@@ -210,6 +235,7 @@ namespace OptipeopleKmw
                     goneList.Add(p);
                     continue;
                 }
+                if (!fullRead) continue;   // it may be in a buffer slot not read this poll
                 if (p.Missing == 0) p.MissingSince = t;
                 p.Missing++;
                 Dirty = true;
@@ -317,6 +343,17 @@ namespace OptipeopleKmw
             string best = locs[0];
             foreach (string l in locs) if (Loc.Rank(l) > Loc.Rank(best)) best = l;
             return best;
+        }
+
+        /// <summary>True when one of the scan's slots was read in this poll (so its record was asked for).</summary>
+        static bool ReadNow(Snapshot s, string scan, List<string> locs)
+        {
+            foreach (string l in locs)
+            {
+                string v;
+                if (s.Scans.TryGetValue(l, out v) && v != null && v.Trim() == scan) return true;
+            }
+            return false;
         }
 
         static PartRecord FindRecord(Snapshot s, string scan, List<string> locs)

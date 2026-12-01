@@ -19,6 +19,7 @@ namespace OptipeopleKmw
         public int ListSeconds = 60;
         public int ConnectTimeoutMs = 10000;
         public int BatchSize = 100;
+        /// <summary>part_gone after this many consecutive buffer polls (polls that read every slot) without the part.</summary>
         public int GoneAfterPolls = 3;
         public int FillMinSeconds = 60;
         public int RetentionDays = 31;

@@ -50,6 +50,7 @@ try {
     # Windows PowerShell 5.1 drops unescaped " in native arguments, hence \" below
     Run 'probe' { & "$bin\UaProbe.exe" $endpoint 'i=2258' 'ns=3;s=\"DB_HMI\".\"Produktionsdaten\".\"Stueckzahl_Einzelelement_Gesamt\"' 'ns=3;s=\"DB_Ausgabe_Anzeige_Monitor\"' }
     Run 'full (all CSV nodes)' { & "$bin\UaClientTest.exe" full $endpoint $csv }
+    Run 'timeout (polite close)' { & "$bin\UaClientTest.exe" timeout $endpoint $csv }
     if (-not $Quick) {
         Run "soak $SoakSeconds s, channel lifetime 60 s" { & "$bin\UaClientTest.exe" soak $endpoint $csv $SoakSeconds 60000 }
     }

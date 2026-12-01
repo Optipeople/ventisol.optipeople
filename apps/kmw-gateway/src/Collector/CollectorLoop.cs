@@ -13,7 +13,9 @@ namespace OptipeopleKmw
     /// <summary>
     /// The collector's poll loop: connect, poll every PollMs, turn snapshots into events, store them. Reconnects with
     /// a back-off of 5, 10, 20, 40, 60, 60 ... s and writes a `collector` event when the connection is lost / back,
-    /// so gaps in the data are explainable. READ ONLY toward the PLC: the only call on the reader is Read.
+    /// so gaps in the data are explainable. The connection counts as back (event, back-off reset to 5 s) only after
+    /// the first successful poll: a connect that succeeds but whose reads fail keeps backing off.
+    /// READ ONLY toward the PLC: the only call on the reader is Read.
     /// </summary>
     sealed class CollectorLoop
     {
@@ -24,10 +26,14 @@ namespace OptipeopleKmw
         INodeReader _reader;
         int _backoff = 5;
         DateTime _nextConnect = DateTime.MinValue;
-        bool _everConnected, _lostReported;
+        bool _everConnected, _lostReported, _connectPending;
         DateTime _lastLists = DateTime.MinValue, _lastBuffer = DateTime.MinValue, _lastPrune = DateTime.MinValue;
         int _pollErrors;
         public long Polls;
+
+        /// <summary>Seconds the next failed connection waits before the attempt after it (tests read it).</summary>
+        internal int Backoff { get { return _backoff; } }
+        internal DateTime NextConnect { get { return _nextConnect; } }
 
         public CollectorLoop(CollectorConfig cfg, ReaderFactory factory)
         {
@@ -38,11 +44,7 @@ namespace OptipeopleKmw
         /// <summary>Runs until 'stop' is set (or one poll with once). Returns 0 = ok, 3 = once without a connection.</summary>
         public int Run(WaitHandle stop, bool once, string mode)
         {
-            Directory.CreateDirectory(_cfg.EventsDir);
-            _store = new Store(_cfg.EventsDir, _cfg.PartsFile, _cfg.StateFile);
-            TrackerState st = _store.Load();
-            var opt = new TrackerOptions { GoneAfterPolls = _cfg.GoneAfterPolls, FillMinSeconds = _cfg.FillMinSeconds };
-            _tracker = new Tracker(opt, st);
+            TrackerState st = Open();
             Log.Write("Collector started (" + mode + "), endpoint " + _cfg.EndpointUrl + ", data folder " + _cfg.DataDir +
                       ", poll " + _cfg.PollMs + " ms (buffer " + _cfg.BufferPollMs + " ms), " + st.Parts.Count + " known part(s), last seq " + _store.Seq);
             Emit(Collector(DateTime.Now, "start (" + mode + ")"));
@@ -88,8 +90,19 @@ namespace OptipeopleKmw
             return rc;
         }
 
+        /// <summary>Store and tracker from the data folder (Run does this first; tests call it before Step).</summary>
+        internal TrackerState Open()
+        {
+            Directory.CreateDirectory(_cfg.EventsDir);
+            _store = new Store(_cfg.EventsDir, _cfg.PartsFile, _cfg.StateFile);
+            TrackerState st = _store.Load();
+            var opt = new TrackerOptions { GoneAfterPolls = _cfg.GoneAfterPolls, FillMinSeconds = _cfg.FillMinSeconds };
+            _tracker = new Tracker(opt, st);
+            return st;
+        }
+
         /// <summary>One round: connect when due, then poll. True when a poll was processed.</summary>
-        bool Step(DateTime now)
+        internal bool Step(DateTime now)
         {
             if (_reader == null)
             {
@@ -100,11 +113,7 @@ namespace OptipeopleKmw
                     _lastBuffer = DateTime.MinValue;   // after (re)connecting, read everything at once
                     _lastLists = DateTime.MinValue;
                     Log.Write("Connected to " + _cfg.EndpointUrl);
-                    if (_lostReported) Emit(Collector(now, "connection back"));
-                    else if (!_everConnected) Emit(Collector(now, "connected"));
-                    _everConnected = true;
-                    _lostReported = false;
-                    _backoff = 5;
+                    _connectPending = true;   // "connected" / "connection back" after the first good poll
                 }
                 catch (Exception ex)
                 {
@@ -125,6 +134,15 @@ namespace OptipeopleKmw
                 foreach (string m in reader.Messages) Log.Write(m);
                 List<Ev> events = _tracker.Process(s);
                 foreach (string m in _tracker.Messages) Log.Write(m);
+                if (_connectPending)
+                {
+                    if (_lostReported) Emit(Collector(now, "connection back"));
+                    else if (!_everConnected) Emit(Collector(now, "connected"));
+                    _everConnected = true;
+                    _lostReported = false;
+                    _connectPending = false;
+                    _backoff = 5;
+                }
                 Emit(events);
                 if (_tracker.Dirty)
                 {
@@ -137,6 +155,7 @@ namespace OptipeopleKmw
             }
             catch (ReadFailedException ex)
             {
+                _connectPending = false;
                 CloseReader();
                 ConnectionFailed(now, "read failed: " + ex.Message);
                 return false;
@@ -186,6 +205,9 @@ namespace OptipeopleKmw
     /// <summary>Process-level wrapper shared by console and service: config, log, single instance, priority.</summary>
     static class CollectorHost
     {
+        /// <summary>Why the last Run could not start (config, data folder), or null. Log.Write may not work then.</summary>
+        public static string StartError;
+
         public static int Run(WaitHandle stop, bool once, string mode, ReaderFactory factory)
         {
             CollectorConfig cfg;
@@ -198,7 +220,8 @@ namespace OptipeopleKmw
             }
             catch (Exception ex)
             {
-                try { Console.Error.WriteLine("Cannot start: " + ex.Message); } catch (Exception) { }
+                StartError = "Cannot start: " + ex.Message;
+                try { Console.Error.WriteLine(StartError); } catch (Exception) { }
                 return 1;
             }
 
