@@ -20,29 +20,31 @@ The old OptiCloud machine "KMW" (`bdd5de36-15c9-4495-1e9e-08d85ecb8d6a`, device 
 
 ## 2. raw.*: what the sync stores (`lib/sync/machines.ts`)
 
-Lists (by name via `findTableId`, `GetRowsPaged` newest first with `Orderby=<time column>&IsAscending=false`, upsert on the key, stop when a page holds only rows older than the last run minus a margin, like `scans.ts`):
+Lists, every sync run (by name via `findTableId`, `GetRowsPaged` newest first with `Orderby=<time column>&IsAscending=false`, upsert on the key, stop at the first page that brought nothing new and holds only rows older than the newest stored row minus 10 minutes, like `scans.ts`; every 5 minutes a deep run reads at least 6 hours back). A list that does not exist yet is `no_table`, not an error. A first read goes down to 2026-11-25 and, when cut short by the page limit (20 pages a run), keeps a cursor the next runs continue:
 
 | List | Table | Key | Order by | Notes |
 |---|---|---|---|---|
 | `VentisolSchirmerParts` | `raw.schirmer_parts` | `PartId` | `LabelTime` | |
 | `VentisolKmwFrames` | `raw.kmw_frames` | `FrameKey` | `WeldStart` | `FrameKey` holds a time: treat it as an id only |
-| `VentisolKmwParts` | `raw.kmw_parts` | `PartKey` | `FirstSeen` | rows are updated while a part moves: re-read a part that is not `Gone` |
-| `VentisolKmwBuffer` | `raw.kmw_buffer` | `Time` | `Time` | `Time` is a String like `12/1/2026 1:00:00 PM`, UTC |
+| `VentisolKmwParts` | `raw.kmw_parts` | `PartKey` | `FirstSeen` | rows are updated while a part moves: a deep run reads back to the oldest stored part that is not `Gone` (at most 7 days) |
+| `VentisolKmwBuffer` | `raw.kmw_buffer` | `Time` | none: stored order | `Time` is a String like `12/1/2026 1:00:00 PM`, UTC. OptiCloud sorts a String column as text, so the list is read in stored order (newest last) from the last page backwards, until two pages bring nothing new |
 
 List keys come back camelCase. DateTime columns come back without offset and are **UTC** (the gateways write UTC).
 
-Machine API (per machine from config.stations, bearer token as in `opticloud-service.ts`). **These times are factory local without offset (Europe/Copenhagen), and the windows sent are read as local clock time.** Ask for whole local days with a margin and trim on our side.
+Machine API (`lib/sync/machine-api.ts`, per active config.stations row of kind machine/buffer with an id, bearer token through `getApi` of `opticloud-service.ts`; a machine at most every 5 minutes). **These times are factory local without offset (Europe/Copenhagen), and the windows sent are read as local clock time.** Ask for whole local days and trim on our side (a row is kept when it starts inside the days asked). A time that comes with `Z`/`+00:00` is the same local time mislabelled; another offset is honoured. In the spring hour that does not exist a time moves an hour on; the autumn hour that happens twice is read as the second (winter time). Counter names come from `GET /api/Machine/GetPartCounters/{machineId}` (`internalName`, refreshed hourly), else the table in §1.
 
 | Data | Call | Table |
 |---|---|---|
-| Running/stopped periods | `GET /api/DataExport/GetEventExport?machineId=&from=&to=` → `[{machineId, events:[{eventStart, eventEnd, eventCategory: RunTime/DownTime, eventId, shiftName, durationInSeconds}]}]`. When it returns nothing for a machine (seen for KMW Svejser/Buffer), use `GET /api/RealtimeDashboard/GetShiftTimeline?machineId=` for today (`items:[{timeLineType, start, end}]`, unix seconds that treat local time as UTC) with `source='timeline'`. | `raw.machine_states` |
-| Stops with reasons | `GET /api/Report/GetRegisterStops?MachineId=&DateStart=&DateEnd=&page=&pageSize=` → `{eventIndividualLogs:[{wasteTimeEventId, wasteStart, wasteEnd, wasteConfigurationName, reason, categoryName, isPlanned, shiftName, durationInSecond, tags}], totalPage}` | `raw.machine_stops` |
-| Counters per hour | `GET /api/Report/ExternalExportUnitCounterPerHour?machineId=&unitCounterName=&from=&to=` → `[{startTime, value, added, rejected}]`. Per whole local day; `to` = 23:00 of the same day (a `to` at next midnight returned zeros). Counter names from `GET /api/Machine/...` or the table in §1. | `raw.machine_counter_hours` |
+| Running/stopped periods | `GET /api/DataExport/GetEventExport?machineId=&from=<first day>T00:00:00&to=<day after the last>` (`to` acts as a whole date) → `[{machineId, events:[{eventStart, eventEnd, eventCategory: RunTime/DownTime, eventId, shiftName, durationInSeconds}]}]`. When it returns nothing for a machine (seen for KMW Svejser/Buffer), use `GET /api/RealtimeDashboard/GetShiftTimeline?machineId=` for today (`items:[{timeLineType, start, end}]`, unix seconds that treat local time as UTC) with `source='timeline'`. Once the export has rows for those days, the timeline rows are deleted. | `raw.machine_states` |
+| Stops with reasons | `GET /api/Report/GetRegisterStops?MachineId=&DateStart=<first>T00:00:00&DateEnd=<last>T23:59:59&page=&pageSize=200` (start from `wasteStartDate`, else `wasteStart`) → `{eventIndividualLogs:[{wasteTimeEventId, wasteStart, wasteEnd, wasteConfigurationName, reason, categoryName, isPlanned, shiftName, durationInSecond, tags}], totalPage}` | `raw.machine_stops` |
+| Counters per hour | `GET /api/Report/ExternalExportUnitCounterPerHour?machineId=&unitCounterName=&from=&to=` → `[{startTime, value, added, rejected}]`. Per whole local day; `to` = 23:00 of the same day (a `to` at next midnight returned zeros). `produced` = `value`. Hours not begun yet are not stored. | `raw.machine_counter_hours` |
 | Order runs | `GET /api/Report/ExternalExportUnitInformation?machineId=&from=&to=` → `[{partInformationId, shiftId, timeStart, timeEnd, isDefaultPartInfo, identifierNumber, partCounter:[{friendlyName, produced, rejected}]}]`. Skip `isDefaultPartInfo`. | `raw.machine_runs` |
 
-Window: on each run, today and yesterday (local). The nightly reconcile re-reads the last 7 days. First run backfills from 2026-11-25.
+Window: today and yesterday (local), per machine at most every 5 minutes. The nightly reconcile (`runReconcile`) re-reads the lists 7 days deep and the machine API for the last 7 days. The backfill reads the machine API from 2026-11-25 up to the day before yesterday, 3 days per machine per run, oldest first (`detail.machines[id].backfillThrough`). The machine part of a sync run keeps to 20 seconds of the 45.
 
-After a run the sync calls `applyMachineChanges({ orderNos, localDays }, now)` from `lib/readmodel/machines.ts` with the order numbers and local days whose raw rows were inserted or changed.
+After a run the sync calls `applyMachineChanges({ orderNos, localDays }, now)` from `lib/readmodel/machines.ts` with the order numbers (lists only, also the order a row moved away from) and Copenhagen days (any time column of a list row; start and end of a machine API row) whose raw rows were inserted or changed. They are queued in `app.sync_private` "pending:machines" in the same transaction as the write and dropped only when the call returned; a throw is filed in the job's status (`machines`, `detail.applyError`) and never fails the sync.
+
+Fixture mode: `fixtures/machine-lists.json` and `fixtures/machine-api.json` (orders 58588 to 58590 of `fixtures/scans.json`, 2026-10-20/21, and a test part of order 2), laid on the synthetic history's last days and orders by `lib/sync/fixture-machines.ts`.
 
 ## 3. core.machine_events: what derive writes (`lib/derive/machine.ts`)
 

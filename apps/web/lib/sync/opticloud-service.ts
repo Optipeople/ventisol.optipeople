@@ -72,6 +72,12 @@ export interface OptiCloudSource {
   /** The bytes of a file in a Blob column. Throws BlobTooLargeError over `maxBytes`. */
   getBlob(reference: string, maxBytes: number): Promise<Uint8Array>;
   /**
+   * One authenticated GET of an API path ("/api/..."), the parsed JSON body
+   * as it came (envelope and all: some machine calls answer bare). Used by
+   * machine-api.ts. Optional: a source without it has no machine data.
+   */
+  getApi?(path: string): Promise<unknown>;
+  /**
    * True when the document list of this source is not the whole truth, so a
    * stored document it does not hold must stay. Fixture mode sets it: the
    * fixture database also holds made-up documents that come from no list.
@@ -427,6 +433,15 @@ function createClient(config: ServiceConfig, firstToken: string, now: number): O
         totalPage: typeof value?.totalPage === "number" && value.totalPage > 0 ? value.totalPage : null,
         count: typeof value?.count === "number" ? value.count : null,
       };
+    },
+
+    async getApi(path) {
+      const res = await send(path, "application/json", JSON_TIMEOUT_MS);
+      try {
+        return JSON.parse(await res.text()) as unknown;
+      } catch {
+        throw new Error(`OptiCloud ${path.split("?")[0]} returned something that is not JSON.`);
+      }
     },
 
     async getBlob(reference, maxBytes) {

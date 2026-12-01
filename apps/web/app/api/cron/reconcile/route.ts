@@ -1,5 +1,6 @@
 // Vercel Cron, nightly at 02:30 UTC (vercel.json): the wide read that catches
-// edits, late uploads and rows deleted in OptiCloud (lib/sync/reconcile.ts).
+// edits, late uploads and rows deleted in OptiCloud (lib/sync/reconcile.ts),
+// and the last 7 days of machine data again (lib/sync/machines.ts).
 //
 // Query, for a run by hand with the same secret:
 //   ?days=90     how far back (default 45)

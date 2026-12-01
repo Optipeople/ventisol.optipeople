@@ -22,6 +22,7 @@ const JOB_LABELS: Readonly<Record<string, string>> = {
   sync: "Synkronisering i alt",
   scans: "Scanninger",
   documents: "Produktionslister",
+  machines: "Maskindata",
   reconcile: "Afstemning",
   rebuild: "Genopbygning",
   readmodel: "Beregnede tal",

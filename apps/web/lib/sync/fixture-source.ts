@@ -1,5 +1,7 @@
 // The "OptiCloud" of fixture mode (VENTISOL_FIXTURES=1 under `next dev`):
-// the sample scans in fixtures/scans.json, and, when the untracked folder
+// the sample scans in fixtures/scans.json, the machine data of
+// fixtures/machine-*.json (fixture-machines.ts: the gateway lists and the
+// machine API, laid on the same days and orders), and, when the untracked folder
 // orderdocs/ exists at the repo root, its PDFs served as if they were rows of
 // VentisolOrderDocuments. The PDFs are customer data: they are only read into
 // the in-process database, never written anywhere.
@@ -11,11 +13,14 @@ import { fixturePageLoader } from "@/lib/fixtures";
 import { kindLabel, parseOrderFileName } from "@/lib/orderdoc/file-name";
 import { PAGE_SIZE } from "@/lib/paging";
 import { SCAN_TABLE_NAME, type MasterDataRow } from "@/lib/scans";
+import { dayKey } from "@/lib/time";
+import { answerMachineApi, MACHINE_LIST_NAMES, machineFixtureFor } from "./fixture-machines";
 import { BlobTooLargeError, DOCUMENT_TABLE_NAME, type OptiCloudSource } from "./opticloud-service";
 
 const SCANS_ID = "fixture-scans";
 const DOCUMENTS_ID = "fixture-documents";
 const REFERENCE_PREFIX = "fixture-orderdocs/";
+const MACHINE_LIST_PREFIX = "fixture-machine-list:";
 
 /** The untracked folder with sample PDFs. The dev server runs in apps/web. */
 function orderDocsDir(): string {
@@ -70,6 +75,8 @@ export function fixtureSource(now: number): OptiCloudSource {
 
     async findTableId(name) {
       if (name.toLowerCase() === SCAN_TABLE_NAME.toLowerCase()) return SCANS_ID;
+      const list = MACHINE_LIST_NAMES.find((n) => n.toLowerCase() === name.toLowerCase());
+      if (list) return `${MACHINE_LIST_PREFIX}${list}`;
       if (name.toLowerCase() === DOCUMENT_TABLE_NAME.toLowerCase()) {
         return (await listPdfs()).length > 0 ? DOCUMENTS_ID : null;
       }
@@ -81,6 +88,15 @@ export function fixtureSource(now: number): OptiCloudSource {
         const { rows, totalPage } = await scanPages(page);
         return { rows, totalPage: totalPage ?? null, count: null };
       }
+      if (tableId.startsWith(MACHINE_LIST_PREFIX)) {
+        // Newest first, as the sync asks.
+        const all = (await machineFixtureFor(now)).lists[tableId.slice(MACHINE_LIST_PREFIX.length) as (typeof MACHINE_LIST_NAMES)[number]];
+        return {
+          rows: all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+          totalPage: Math.max(1, Math.ceil(all.length / PAGE_SIZE)),
+          count: all.length,
+        };
+      }
       const names = await listPdfs();
       const slice = names.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
       return {
@@ -88,6 +104,10 @@ export function fixtureSource(now: number): OptiCloudSource {
         totalPage: Math.max(1, Math.ceil(names.length / PAGE_SIZE)),
         count: names.length,
       };
+    },
+
+    async getApi(path) {
+      return answerMachineApi((await machineFixtureFor(now)).api, path, dayKey(now));
     },
 
     async getBlob(reference, maxBytes) {

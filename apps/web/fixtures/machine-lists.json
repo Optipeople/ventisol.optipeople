@@ -1,0 +1,4917 @@
+{
+ "referenceDay": "2026-10-21",
+ "VentisolSchirmerParts": [
+  {
+   "id": "fx-sp-05859004010204",
+   "createdDate": "2026-10-20T09:59:50.988Z",
+   "values": {
+    "partId": "05859004010204-20261020115948",
+    "barcode": "05859004010204",
+    "elementBarcode": "058590040102",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 430,
+    "partNo": 4,
+    "lengthMm": 1588,
+    "labelTime": "2026-10-20T09:59:48",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859004010203",
+   "createdDate": "2026-10-20T09:59:12.077Z",
+   "values": {
+    "partId": "05859004010203-20261020115910",
+    "barcode": "05859004010203",
+    "elementBarcode": "058590040102",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 430,
+    "partNo": 3,
+    "lengthMm": 1588,
+    "labelTime": "2026-10-20T09:59:10",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859004010202",
+   "createdDate": "2026-10-20T09:58:31.426Z",
+   "values": {
+    "partId": "05859004010202-20261020115829",
+    "barcode": "05859004010202",
+    "elementBarcode": "058590040102",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 429,
+    "partNo": 2,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T09:58:29",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859004010201",
+   "createdDate": "2026-10-20T09:57:34.251Z",
+   "values": {
+    "partId": "05859004010201-20261020115732",
+    "barcode": "05859004010201",
+    "elementBarcode": "058590040102",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 429,
+    "partNo": 1,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T09:57:32",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859004010104",
+   "createdDate": "2026-10-20T09:56:41.640Z",
+   "values": {
+    "partId": "05859004010104-20261020115639",
+    "barcode": "05859004010104",
+    "elementBarcode": "058590040101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 428,
+    "partNo": 4,
+    "lengthMm": 1488,
+    "labelTime": "2026-10-20T09:56:39",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859004010103",
+   "createdDate": "2026-10-20T09:55:46.163Z",
+   "values": {
+    "partId": "05859004010103-20261020115544",
+    "barcode": "05859004010103",
+    "elementBarcode": "058590040101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 428,
+    "partNo": 3,
+    "lengthMm": 1488,
+    "labelTime": "2026-10-20T09:55:44",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859004010102",
+   "createdDate": "2026-10-20T09:54:39.643Z",
+   "values": {
+    "partId": "05859004010102-20261020115437",
+    "barcode": "05859004010102",
+    "elementBarcode": "058590040101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 427,
+    "partNo": 2,
+    "lengthMm": 1288,
+    "labelTime": "2026-10-20T09:54:37",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859004010101",
+   "createdDate": "2026-10-20T09:54:09.524Z",
+   "values": {
+    "partId": "05859004010101-20261020115407",
+    "barcode": "05859004010101",
+    "elementBarcode": "058590040101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 427,
+    "partNo": 1,
+    "lengthMm": 1288,
+    "labelTime": "2026-10-20T09:54:07",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859003010104",
+   "createdDate": "2026-10-20T09:53:19.954Z",
+   "values": {
+    "partId": "05859003010104-20261020115317",
+    "barcode": "05859003010104",
+    "elementBarcode": "058590030101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 426,
+    "partNo": 4,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T09:53:17",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859003010103",
+   "createdDate": "2026-10-20T09:52:40.432Z",
+   "values": {
+    "partId": "05859003010103-20261020115238",
+    "barcode": "05859003010103",
+    "elementBarcode": "058590030101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 426,
+    "partNo": 3,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T09:52:38",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859003010102",
+   "createdDate": "2026-10-20T09:51:42.931Z",
+   "values": {
+    "partId": "05859003010102-20261020115140",
+    "barcode": "05859003010102",
+    "elementBarcode": "058590030101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 425,
+    "partNo": 2,
+    "lengthMm": 1188,
+    "labelTime": "2026-10-20T09:51:40",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859003010101",
+   "createdDate": "2026-10-20T09:50:53.357Z",
+   "values": {
+    "partId": "05859003010101-20261020115051",
+    "barcode": "05859003010101",
+    "elementBarcode": "058590030101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 425,
+    "partNo": 1,
+    "lengthMm": 1188,
+    "labelTime": "2026-10-20T09:50:51",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859002010104",
+   "createdDate": "2026-10-20T09:49:53.711Z",
+   "values": {
+    "partId": "05859002010104-20261020114951",
+    "barcode": "05859002010104",
+    "elementBarcode": "058590020101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 424,
+    "partNo": 4,
+    "lengthMm": 1588,
+    "labelTime": "2026-10-20T09:49:51",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859002010103",
+   "createdDate": "2026-10-20T09:49:23.292Z",
+   "values": {
+    "partId": "05859002010103-20261020114921",
+    "barcode": "05859002010103",
+    "elementBarcode": "058590020101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 424,
+    "partNo": 3,
+    "lengthMm": 1588,
+    "labelTime": "2026-10-20T09:49:21",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859002010102",
+   "createdDate": "2026-10-20T09:48:42.275Z",
+   "values": {
+    "partId": "05859002010102-20261020114840",
+    "barcode": "05859002010102",
+    "elementBarcode": "058590020101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 423,
+    "partNo": 2,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T09:48:40",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859002010101",
+   "createdDate": "2026-10-20T09:47:41.830Z",
+   "values": {
+    "partId": "05859002010101-20261020114739",
+    "barcode": "05859002010101",
+    "elementBarcode": "058590020101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 423,
+    "partNo": 1,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T09:47:39",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859001010104",
+   "createdDate": "2026-10-20T09:46:35.520Z",
+   "values": {
+    "partId": "05859001010104-20261020114633",
+    "barcode": "05859001010104",
+    "elementBarcode": "058590010101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 422,
+    "partNo": 4,
+    "lengthMm": 1488,
+    "labelTime": "2026-10-20T09:46:33",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859001010103",
+   "createdDate": "2026-10-20T09:45:41.803Z",
+   "values": {
+    "partId": "05859001010103-20261020114539",
+    "barcode": "05859001010103",
+    "elementBarcode": "058590010101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 422,
+    "partNo": 3,
+    "lengthMm": 1488,
+    "labelTime": "2026-10-20T09:45:39",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859001010102",
+   "createdDate": "2026-10-20T09:44:53.519Z",
+   "values": {
+    "partId": "05859001010102-20261020114451",
+    "barcode": "05859001010102",
+    "elementBarcode": "058590010101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 421,
+    "partNo": 2,
+    "lengthMm": 1288,
+    "labelTime": "2026-10-20T09:44:51",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05859001010101",
+   "createdDate": "2026-10-20T09:44:17.749Z",
+   "values": {
+    "partId": "05859001010101-20261020114415",
+    "barcode": "05859001010101",
+    "elementBarcode": "058590010101",
+    "orderNo": 58590,
+    "commission": "58590",
+    "lot": "L2610-032",
+    "batch": "B17",
+    "barNo": 421,
+    "partNo": 1,
+    "lengthMm": 1288,
+    "labelTime": "2026-10-20T09:44:15",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902020104",
+   "createdDate": "2026-10-20T09:43:22.454Z",
+   "values": {
+    "partId": "05858902020104-20261020114320",
+    "barcode": "05858902020104",
+    "elementBarcode": "058589020201",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 420,
+    "partNo": 4,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T09:43:20",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902020103",
+   "createdDate": "2026-10-20T09:42:49.345Z",
+   "values": {
+    "partId": "05858902020103-20261020114247",
+    "barcode": "05858902020103",
+    "elementBarcode": "058589020201",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 420,
+    "partNo": 3,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T09:42:47",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902020102",
+   "createdDate": "2026-10-20T09:41:46.578Z",
+   "values": {
+    "partId": "05858902020102-20261020114144",
+    "barcode": "05858902020102",
+    "elementBarcode": "058589020201",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 419,
+    "partNo": 2,
+    "lengthMm": 1188,
+    "labelTime": "2026-10-20T09:41:44",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902020101",
+   "createdDate": "2026-10-20T09:41:12.135Z",
+   "values": {
+    "partId": "05858902020101-20261020114110",
+    "barcode": "05858902020101",
+    "elementBarcode": "058589020201",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 419,
+    "partNo": 1,
+    "lengthMm": 1188,
+    "labelTime": "2026-10-20T09:41:10",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902010304",
+   "createdDate": "2026-10-20T09:40:07.033Z",
+   "values": {
+    "partId": "05858902010304-20261020114005",
+    "barcode": "05858902010304",
+    "elementBarcode": "058589020103",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 418,
+    "partNo": 4,
+    "lengthMm": 1588,
+    "labelTime": "2026-10-20T09:40:05",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902010303",
+   "createdDate": "2026-10-20T09:39:26.988Z",
+   "values": {
+    "partId": "05858902010303-20261020113924",
+    "barcode": "05858902010303",
+    "elementBarcode": "058589020103",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 418,
+    "partNo": 3,
+    "lengthMm": 1588,
+    "labelTime": "2026-10-20T09:39:24",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902010302",
+   "createdDate": "2026-10-20T09:38:28.659Z",
+   "values": {
+    "partId": "05858902010302-20261020113826",
+    "barcode": "05858902010302",
+    "elementBarcode": "058589020103",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 417,
+    "partNo": 2,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T09:38:26",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902010301",
+   "createdDate": "2026-10-20T09:37:42.790Z",
+   "values": {
+    "partId": "05858902010301-20261020113740",
+    "barcode": "05858902010301",
+    "elementBarcode": "058589020103",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 417,
+    "partNo": 1,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T09:37:40",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902010204",
+   "createdDate": "2026-10-20T09:36:35.207Z",
+   "values": {
+    "partId": "05858902010204-20261020113633",
+    "barcode": "05858902010204",
+    "elementBarcode": "058589020102",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 416,
+    "partNo": 4,
+    "lengthMm": 1488,
+    "labelTime": "2026-10-20T09:36:33",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902010203",
+   "createdDate": "2026-10-20T09:35:30.687Z",
+   "values": {
+    "partId": "05858902010203-20261020113528",
+    "barcode": "05858902010203",
+    "elementBarcode": "058589020102",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 416,
+    "partNo": 3,
+    "lengthMm": 1488,
+    "labelTime": "2026-10-20T09:35:28",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902010202",
+   "createdDate": "2026-10-20T09:34:42.374Z",
+   "values": {
+    "partId": "05858902010202-20261020113440",
+    "barcode": "05858902010202",
+    "elementBarcode": "058589020102",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 415,
+    "partNo": 2,
+    "lengthMm": 1288,
+    "labelTime": "2026-10-20T09:34:40",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902010201",
+   "createdDate": "2026-10-20T09:33:36.114Z",
+   "values": {
+    "partId": "05858902010201-20261020113334",
+    "barcode": "05858902010201",
+    "elementBarcode": "058589020102",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 415,
+    "partNo": 1,
+    "lengthMm": 1288,
+    "labelTime": "2026-10-20T09:33:34",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902010104",
+   "createdDate": "2026-10-20T09:32:56.785Z",
+   "values": {
+    "partId": "05858902010104-20261020113254",
+    "barcode": "05858902010104",
+    "elementBarcode": "058589020101",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 414,
+    "partNo": 4,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T09:32:54",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902010103",
+   "createdDate": "2026-10-20T09:32:15.441Z",
+   "values": {
+    "partId": "05858902010103-20261020113213",
+    "barcode": "05858902010103",
+    "elementBarcode": "058589020101",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 414,
+    "partNo": 3,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T09:32:13",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902010102",
+   "createdDate": "2026-10-20T09:31:29.216Z",
+   "values": {
+    "partId": "05858902010102-20261020113127",
+    "barcode": "05858902010102",
+    "elementBarcode": "058589020101",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 413,
+    "partNo": 2,
+    "lengthMm": 1188,
+    "labelTime": "2026-10-20T09:31:27",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858902010101",
+   "createdDate": "2026-10-20T09:30:52.594Z",
+   "values": {
+    "partId": "05858902010101-20261020113050",
+    "barcode": "05858902010101",
+    "elementBarcode": "058589020101",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 413,
+    "partNo": 1,
+    "lengthMm": 1188,
+    "labelTime": "2026-10-20T09:30:50",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901030104",
+   "createdDate": "2026-10-20T05:23:22.096Z",
+   "values": {
+    "partId": "05858901030104-20261020072320",
+    "barcode": "05858901030104",
+    "elementBarcode": "058589010301",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 412,
+    "partNo": 4,
+    "lengthMm": 1588,
+    "labelTime": "2026-10-20T05:23:20",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901030103",
+   "createdDate": "2026-10-20T05:22:15.737Z",
+   "values": {
+    "partId": "05858901030103-20261020072213",
+    "barcode": "05858901030103",
+    "elementBarcode": "058589010301",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 412,
+    "partNo": 3,
+    "lengthMm": 1588,
+    "labelTime": "2026-10-20T05:22:13",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901030102",
+   "createdDate": "2026-10-20T05:21:38.019Z",
+   "values": {
+    "partId": "05858901030102-20261020072136",
+    "barcode": "05858901030102",
+    "elementBarcode": "058589010301",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 411,
+    "partNo": 2,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T05:21:36",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901030101",
+   "createdDate": "2026-10-20T05:20:51.161Z",
+   "values": {
+    "partId": "05858901030101-20261020072049",
+    "barcode": "05858901030101",
+    "elementBarcode": "058589010301",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 411,
+    "partNo": 1,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T05:20:49",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901020304",
+   "createdDate": "2026-10-20T05:20:00.809Z",
+   "values": {
+    "partId": "05858901020304-20261020071958",
+    "barcode": "05858901020304",
+    "elementBarcode": "058589010203",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 410,
+    "partNo": 4,
+    "lengthMm": 1488,
+    "labelTime": "2026-10-20T05:19:58",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901020303",
+   "createdDate": "2026-10-20T05:19:08.514Z",
+   "values": {
+    "partId": "05858901020303-20261020071906",
+    "barcode": "05858901020303",
+    "elementBarcode": "058589010203",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 410,
+    "partNo": 3,
+    "lengthMm": 1488,
+    "labelTime": "2026-10-20T05:19:06",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901020302",
+   "createdDate": "2026-10-20T05:18:01.024Z",
+   "values": {
+    "partId": "05858901020302-20261020071759",
+    "barcode": "05858901020302",
+    "elementBarcode": "058589010203",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 409,
+    "partNo": 2,
+    "lengthMm": 1288,
+    "labelTime": "2026-10-20T05:17:59",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901020301",
+   "createdDate": "2026-10-20T05:17:19.229Z",
+   "values": {
+    "partId": "05858901020301-20261020071717",
+    "barcode": "05858901020301",
+    "elementBarcode": "058589010203",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 409,
+    "partNo": 1,
+    "lengthMm": 1288,
+    "labelTime": "2026-10-20T05:17:17",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901020204",
+   "createdDate": "2026-10-20T05:16:32.090Z",
+   "values": {
+    "partId": "05858901020204-20261020071630",
+    "barcode": "05858901020204",
+    "elementBarcode": "058589010202",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 408,
+    "partNo": 4,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T05:16:30",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901020203",
+   "createdDate": "2026-10-20T05:15:47.200Z",
+   "values": {
+    "partId": "05858901020203-20261020071545",
+    "barcode": "05858901020203",
+    "elementBarcode": "058589010202",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 408,
+    "partNo": 3,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T05:15:45",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901020202",
+   "createdDate": "2026-10-20T05:14:40.867Z",
+   "values": {
+    "partId": "05858901020202-20261020071438",
+    "barcode": "05858901020202",
+    "elementBarcode": "058589010202",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 407,
+    "partNo": 2,
+    "lengthMm": 1188,
+    "labelTime": "2026-10-20T05:14:38",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901020201",
+   "createdDate": "2026-10-20T05:13:34.387Z",
+   "values": {
+    "partId": "05858901020201-20261020071332",
+    "barcode": "05858901020201",
+    "elementBarcode": "058589010202",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 407,
+    "partNo": 1,
+    "lengthMm": 1188,
+    "labelTime": "2026-10-20T05:13:32",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901020104",
+   "createdDate": "2026-10-20T05:12:41.290Z",
+   "values": {
+    "partId": "05858901020104-20261020071239",
+    "barcode": "05858901020104",
+    "elementBarcode": "058589010201",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 406,
+    "partNo": 4,
+    "lengthMm": 1588,
+    "labelTime": "2026-10-20T05:12:39",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901020103",
+   "createdDate": "2026-10-20T05:11:38.994Z",
+   "values": {
+    "partId": "05858901020103-20261020071136",
+    "barcode": "05858901020103",
+    "elementBarcode": "058589010201",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 406,
+    "partNo": 3,
+    "lengthMm": 1588,
+    "labelTime": "2026-10-20T05:11:36",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901020102",
+   "createdDate": "2026-10-20T05:10:32.098Z",
+   "values": {
+    "partId": "05858901020102-20261020071030",
+    "barcode": "05858901020102",
+    "elementBarcode": "058589010201",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 405,
+    "partNo": 2,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T05:10:30",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901020101",
+   "createdDate": "2026-10-20T05:09:43.382Z",
+   "values": {
+    "partId": "05858901020101-20261020070941",
+    "barcode": "05858901020101",
+    "elementBarcode": "058589010201",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 405,
+    "partNo": 1,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T05:09:41",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901010104",
+   "createdDate": "2026-10-20T05:08:46.026Z",
+   "values": {
+    "partId": "05858901010104-20261020070844",
+    "barcode": "05858901010104",
+    "elementBarcode": "058589010101",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 404,
+    "partNo": 4,
+    "lengthMm": 1488,
+    "labelTime": "2026-10-20T05:08:44",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901010103",
+   "createdDate": "2026-10-20T05:07:43.356Z",
+   "values": {
+    "partId": "05858901010103-20261020070741",
+    "barcode": "05858901010103",
+    "elementBarcode": "058589010101",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 404,
+    "partNo": 3,
+    "lengthMm": 1488,
+    "labelTime": "2026-10-20T05:07:41",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901010102",
+   "createdDate": "2026-10-20T05:06:47.919Z",
+   "values": {
+    "partId": "05858901010102-20261020070645",
+    "barcode": "05858901010102",
+    "elementBarcode": "058589010101",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 403,
+    "partNo": 2,
+    "lengthMm": 1288,
+    "labelTime": "2026-10-20T05:06:45",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858901010101",
+   "createdDate": "2026-10-20T05:05:50.538Z",
+   "values": {
+    "partId": "05858901010101-20261020070548",
+    "barcode": "05858901010101",
+    "elementBarcode": "058589010101",
+    "orderNo": 58589,
+    "commission": "58589",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 403,
+    "partNo": 1,
+    "lengthMm": 1288,
+    "labelTime": "2026-10-20T05:05:48",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858801010104",
+   "createdDate": "2026-10-20T05:04:58.824Z",
+   "values": {
+    "partId": "05858801010104-20261020070456",
+    "barcode": "05858801010104",
+    "elementBarcode": "058588010101",
+    "orderNo": 58588,
+    "commission": "58588",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 402,
+    "partNo": 4,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T05:04:56",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858801010103",
+   "createdDate": "2026-10-20T05:04:20.402Z",
+   "values": {
+    "partId": "05858801010103-20261020070418",
+    "barcode": "05858801010103",
+    "elementBarcode": "058588010101",
+    "orderNo": 58588,
+    "commission": "58588",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 402,
+    "partNo": 3,
+    "lengthMm": 1388,
+    "labelTime": "2026-10-20T05:04:18",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858801010102",
+   "createdDate": "2026-10-20T05:03:38.833Z",
+   "values": {
+    "partId": "05858801010102-20261020070336",
+    "barcode": "05858801010102",
+    "elementBarcode": "058588010101",
+    "orderNo": 58588,
+    "commission": "58588",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 401,
+    "partNo": 2,
+    "lengthMm": 1188,
+    "labelTime": "2026-10-20T05:03:36",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  },
+  {
+   "id": "fx-sp-05858801010101",
+   "createdDate": "2026-10-20T05:02:32.002Z",
+   "values": {
+    "partId": "05858801010101-20261020070230",
+    "barcode": "05858801010101",
+    "elementBarcode": "058588010101",
+    "orderNo": 58588,
+    "commission": "58588",
+    "lot": "L2610-031",
+    "batch": "B17",
+    "barNo": 401,
+    "partNo": 1,
+    "lengthMm": 1188,
+    "labelTime": "2026-10-20T05:02:30",
+    "machineId": "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c"
+   }
+  }
+ ],
+ "VentisolKmwFrames": [
+  {
+   "id": "fx-kf-058590040102",
+   "createdDate": "2026-10-20T12:02:51.524Z",
+   "values": {
+    "frameKey": "058590040102@20261020140001",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058590040102F",
+    "elementBarcode": "058590040102",
+    "elementId": "0585900401",
+    "orderNo": 58590,
+    "orderPos": 4,
+    "function": "Ramme",
+    "heightMm": 1588,
+    "widthMm": 1388,
+    "weldStart": "2026-10-20T12:00:01",
+    "weldEnd": "2026-10-20T12:00:54",
+    "heatSec": 31,
+    "pressSec": 22,
+    "leftWelder": "2026-10-20T12:01:14",
+    "waitSec": 25,
+    "bufferInfeed": "2026-10-20T12:02:48",
+    "cleanerSec": 69,
+    "totalSec": 147,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 24,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T12:03:48",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058590040101",
+   "createdDate": "2026-10-20T12:00:19.967Z",
+   "values": {
+    "frameKey": "058590040101@20261020135734",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058590040101F",
+    "elementBarcode": "058590040101",
+    "elementId": "0585900401",
+    "orderNo": 58590,
+    "orderPos": 4,
+    "function": "Ramme",
+    "heightMm": 1488,
+    "widthMm": 1288,
+    "weldStart": "2026-10-20T11:57:34",
+    "weldEnd": "2026-10-20T11:58:28",
+    "heatSec": 28,
+    "pressSec": 26,
+    "leftWelder": "2026-10-20T11:58:48",
+    "waitSec": 14,
+    "bufferInfeed": "2026-10-20T12:00:16",
+    "cleanerSec": 74,
+    "totalSec": 142,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 23,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T12:01:16",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058590030101",
+   "createdDate": "2026-10-20T11:56:50.879Z",
+   "values": {
+    "frameKey": "058590030101@20261020135410",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058590030101F",
+    "elementBarcode": "058590030101",
+    "elementId": "0585900301",
+    "orderNo": 58590,
+    "orderPos": 3,
+    "function": "Ramme",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "weldStart": "2026-10-20T11:54:10",
+    "weldEnd": "2026-10-20T11:55:02",
+    "heatSec": 29,
+    "pressSec": 23,
+    "leftWelder": "2026-10-20T11:55:22",
+    "waitSec": 28,
+    "bufferInfeed": "2026-10-20T11:56:47",
+    "cleanerSec": 57,
+    "totalSec": 137,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 22,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T11:57:47",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058590020101",
+   "createdDate": "2026-10-20T11:52:41.609Z",
+   "values": {
+    "frameKey": "058590020101@20261020135006",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058590020101F",
+    "elementBarcode": "058590020101",
+    "elementId": "0585900201",
+    "orderNo": 58590,
+    "orderPos": 2,
+    "function": "Ramme",
+    "heightMm": 1588,
+    "widthMm": 1388,
+    "weldStart": "2026-10-20T11:50:06",
+    "weldEnd": "2026-10-20T11:50:56",
+    "heatSec": 28,
+    "pressSec": 22,
+    "leftWelder": "2026-10-20T11:51:16",
+    "waitSec": 22,
+    "bufferInfeed": "2026-10-20T11:52:38",
+    "cleanerSec": 60,
+    "totalSec": 132,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 21,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T11:53:38",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058590010101",
+   "createdDate": "2026-10-20T11:49:45.788Z",
+   "values": {
+    "frameKey": "058590010101@20261020134641",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058590010101F",
+    "elementBarcode": "058590010101",
+    "elementId": "0585900101",
+    "orderNo": 58590,
+    "orderPos": 1,
+    "function": "Ramme",
+    "heightMm": 1488,
+    "widthMm": 1288,
+    "weldStart": "2026-10-20T11:46:41",
+    "weldEnd": "2026-10-20T11:47:41",
+    "heatSec": 34,
+    "pressSec": 26,
+    "leftWelder": "2026-10-20T11:48:01",
+    "waitSec": 28,
+    "bufferInfeed": "2026-10-20T11:49:42",
+    "cleanerSec": 73,
+    "totalSec": 161,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 20,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T11:50:42",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058589020201",
+   "createdDate": "2026-10-20T11:46:27.862Z",
+   "values": {
+    "frameKey": "058589020201@20261020134344",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058589020201F",
+    "elementBarcode": "058589020201",
+    "elementId": "0585890202",
+    "orderNo": 58589,
+    "orderPos": 2,
+    "function": "Ramme",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "weldStart": "2026-10-20T11:43:44",
+    "weldEnd": "2026-10-20T11:44:35",
+    "heatSec": 29,
+    "pressSec": 22,
+    "leftWelder": "2026-10-20T11:44:55",
+    "waitSec": 30,
+    "bufferInfeed": "2026-10-20T11:46:24",
+    "cleanerSec": 59,
+    "totalSec": 140,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 19,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T11:47:24",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058589020103",
+   "createdDate": "2026-10-20T11:43:25.245Z",
+   "values": {
+    "frameKey": "058589020103@20261020134040",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058589020103F",
+    "elementBarcode": "058589020103",
+    "elementId": "0585890201",
+    "orderNo": 58589,
+    "orderPos": 2,
+    "function": "Ramme",
+    "heightMm": 1588,
+    "widthMm": 1388,
+    "weldStart": "2026-10-20T11:40:40",
+    "weldEnd": "2026-10-20T11:41:33",
+    "heatSec": 30,
+    "pressSec": 23,
+    "leftWelder": "2026-10-20T11:41:53",
+    "waitSec": 18,
+    "bufferInfeed": "2026-10-20T11:43:22",
+    "cleanerSec": 71,
+    "totalSec": 142,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 18,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T11:44:22",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058589020102",
+   "createdDate": "2026-10-20T11:39:59.315Z",
+   "values": {
+    "frameKey": "058589020102@20261020133711",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058589020102F",
+    "elementBarcode": "058589020102",
+    "elementId": "0585890201",
+    "orderNo": 58589,
+    "orderPos": 2,
+    "function": "Ramme",
+    "heightMm": 1488,
+    "widthMm": 1288,
+    "weldStart": "2026-10-20T11:37:11",
+    "weldEnd": "2026-10-20T11:38:07",
+    "heatSec": 32,
+    "pressSec": 24,
+    "leftWelder": "2026-10-20T11:38:27",
+    "waitSec": 20,
+    "bufferInfeed": "2026-10-20T11:39:56",
+    "cleanerSec": 69,
+    "totalSec": 145,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 17,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T11:40:56",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058589020101",
+   "createdDate": "2026-10-20T11:36:01.652Z",
+   "values": {
+    "frameKey": "058589020101@20261020133316",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058589020101F",
+    "elementBarcode": "058589020101",
+    "elementId": "0585890201",
+    "orderNo": 58589,
+    "orderPos": 2,
+    "function": "Ramme",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "weldStart": "2026-10-20T11:33:16",
+    "weldEnd": "2026-10-20T11:34:10",
+    "heatSec": 31,
+    "pressSec": 23,
+    "leftWelder": "2026-10-20T11:34:30",
+    "waitSec": 21,
+    "bufferInfeed": "2026-10-20T11:35:58",
+    "cleanerSec": 67,
+    "totalSec": 142,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 16,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T11:36:58",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058589010301",
+   "createdDate": "2026-10-20T07:26:15.389Z",
+   "values": {
+    "frameKey": "058589010301@20261020092323",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058589010301F",
+    "elementBarcode": "058589010301",
+    "elementId": "0585890103",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme",
+    "heightMm": 1588,
+    "widthMm": 1388,
+    "weldStart": "2026-10-20T07:23:23",
+    "weldEnd": "2026-10-20T07:24:16",
+    "heatSec": 30,
+    "pressSec": 23,
+    "leftWelder": "2026-10-20T07:24:36",
+    "waitSec": 23,
+    "bufferInfeed": "2026-10-20T07:26:12",
+    "cleanerSec": 73,
+    "totalSec": 149,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 15,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T07:27:12",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058589010203",
+   "createdDate": "2026-10-20T07:23:21.565Z",
+   "values": {
+    "frameKey": "058589010203@20261020092042",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058589010203F",
+    "elementBarcode": "058589010203",
+    "elementId": "0585890102",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme",
+    "heightMm": 1488,
+    "widthMm": 1288,
+    "weldStart": "2026-10-20T07:20:42",
+    "weldEnd": "2026-10-20T07:21:37",
+    "heatSec": 33,
+    "pressSec": 22,
+    "leftWelder": "2026-10-20T07:21:57",
+    "waitSec": 15,
+    "bufferInfeed": "2026-10-20T07:23:18",
+    "cleanerSec": 66,
+    "totalSec": 136,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 14,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T07:24:18",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058589010202",
+   "createdDate": "2026-10-20T07:19:23.213Z",
+   "values": {
+    "frameKey": "058589010202@20261020091650",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058589010202F",
+    "elementBarcode": "058589010202",
+    "elementId": "0585890102",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "weldStart": "2026-10-20T07:16:50",
+    "weldEnd": "2026-10-20T07:17:46",
+    "heatSec": 33,
+    "pressSec": 23,
+    "leftWelder": "2026-10-20T07:18:06",
+    "waitSec": 13,
+    "bufferInfeed": "2026-10-20T07:19:20",
+    "cleanerSec": 61,
+    "totalSec": 130,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 13,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T07:20:20",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058589010201",
+   "createdDate": "2026-10-20T07:15:38.660Z",
+   "values": {
+    "frameKey": "058589010201@20261020091246",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058589010201F",
+    "elementBarcode": "058589010201",
+    "elementId": "0585890102",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme",
+    "heightMm": 1588,
+    "widthMm": 1388,
+    "weldStart": "2026-10-20T07:12:46",
+    "weldEnd": "2026-10-20T07:13:43",
+    "heatSec": 31,
+    "pressSec": 26,
+    "leftWelder": "2026-10-20T07:14:03",
+    "waitSec": 24,
+    "bufferInfeed": "2026-10-20T07:15:35",
+    "cleanerSec": 68,
+    "totalSec": 149,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 12,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T07:16:35",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058589010101",
+   "createdDate": "2026-10-20T07:11:36.546Z",
+   "values": {
+    "frameKey": "058589010101@20261020090858",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058589010101F",
+    "elementBarcode": "058589010101",
+    "elementId": "0585890101",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme",
+    "heightMm": 1488,
+    "widthMm": 1288,
+    "weldStart": "2026-10-20T07:08:58",
+    "weldEnd": "2026-10-20T07:09:53",
+    "heatSec": 30,
+    "pressSec": 25,
+    "leftWelder": "2026-10-20T07:10:13",
+    "waitSec": 24,
+    "bufferInfeed": "2026-10-20T07:11:33",
+    "cleanerSec": 56,
+    "totalSec": 135,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 11,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T07:12:33",
+    "station": 1
+   }
+  },
+  {
+   "id": "fx-kf-058588010101",
+   "createdDate": "2026-10-20T07:08:32.586Z",
+   "values": {
+    "frameKey": "058588010101@20261020090540",
+    "result": "OK",
+    "welded": true,
+    "scanId": "058588010101F",
+    "elementBarcode": "058588010101",
+    "elementId": "0585880101",
+    "orderNo": 58588,
+    "orderPos": 1,
+    "function": "Ramme",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "weldStart": "2026-10-20T07:05:40",
+    "weldEnd": "2026-10-20T07:06:34",
+    "heatSec": 31,
+    "pressSec": 23,
+    "leftWelder": "2026-10-20T07:06:54",
+    "waitSec": 25,
+    "bufferInfeed": "2026-10-20T07:08:29",
+    "cleanerSec": 70,
+    "totalSec": 149,
+    "note": "",
+    "machineId": "29ae359e-43bc-4ede-357d-08df4f7b5cd8",
+    "status": "Gone",
+    "location": "gone",
+    "bufferCompartment": 10,
+    "bufferPosition": 1,
+    "enteredBuffer": "2026-10-20T07:09:29",
+    "station": 1
+   }
+  }
+ ],
+ "VentisolKmwParts": [
+  {
+   "id": "fx-kp-test",
+   "createdDate": "2026-10-21T05:00:02Z",
+   "values": {
+    "partKey": "000002010101F@20261021070000",
+    "scanId": "000002010101F",
+    "elementBarcode": "000002010101",
+    "elementId": "0000020101",
+    "orderNo": 2,
+    "orderPos": 1,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 800,
+    "widthMm": 600,
+    "status": "Buffer",
+    "location": "buffer:3.1",
+    "firstSeen": "2026-10-21T05:00:00",
+    "enteredBuffer": "2026-10-21T05:01:00",
+    "elementComplete": null,
+    "leftBuffer": null,
+    "arrivedStation": null,
+    "station": null,
+    "leftLine": null,
+    "bufferMinutes": 60,
+    "path": "infeed 07:00 > buffer:3.1 07:01",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058590040102S",
+   "createdDate": "2026-10-20T12:04:19.524Z",
+   "values": {
+    "partKey": "058590040102S@20261020140418",
+    "scanId": "058590040102S",
+    "elementBarcode": "058590040102",
+    "elementId": "0585900401",
+    "orderNo": 58590,
+    "orderPos": 4,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Station",
+    "location": "station:1.2",
+    "firstSeen": "2026-10-20T12:04:18",
+    "enteredBuffer": "2026-10-20T12:05:18",
+    "elementComplete": "2026-10-20T12:05:18",
+    "leftBuffer": "2026-10-21T04:36:29",
+    "arrivedStation": "2026-10-21T04:37:14",
+    "station": 1,
+    "leftLine": null,
+    "bufferMinutes": 991.2,
+    "path": "infeed 14:04 > buffer:24.2 14:05 > station:1.2 06:37",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058590040102F",
+   "createdDate": "2026-10-20T12:02:49.524Z",
+   "values": {
+    "partKey": "058590040102F@20261020140248",
+    "scanId": "058590040102F",
+    "elementBarcode": "058590040102",
+    "elementId": "0585900401",
+    "orderNo": 58590,
+    "orderPos": 4,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T12:02:48",
+    "enteredBuffer": "2026-10-20T12:03:48",
+    "elementComplete": "2026-10-20T12:05:18",
+    "leftBuffer": "2026-10-21T04:35:29",
+    "arrivedStation": "2026-10-21T04:36:14",
+    "station": 1,
+    "leftLine": "2026-10-21T04:51:14",
+    "bufferMinutes": 991.7,
+    "path": "infeed 14:02 > buffer:24.1 14:03 > station:1.1 06:36",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058590040101S",
+   "createdDate": "2026-10-20T12:01:47.967Z",
+   "values": {
+    "partKey": "058590040101S@20261020140146",
+    "scanId": "058590040101S",
+    "elementBarcode": "058590040101",
+    "elementId": "0585900401",
+    "orderNo": 58590,
+    "orderPos": 4,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T12:01:46",
+    "enteredBuffer": "2026-10-20T12:02:46",
+    "elementComplete": "2026-10-20T12:02:46",
+    "leftBuffer": "2026-10-21T04:32:40",
+    "arrivedStation": "2026-10-21T04:33:25",
+    "station": 1,
+    "leftLine": "2026-10-21T04:48:25",
+    "bufferMinutes": 989.9,
+    "path": "infeed 14:01 > buffer:23.2 14:02 > station:1.2 06:33",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058590040101F",
+   "createdDate": "2026-10-20T12:00:17.967Z",
+   "values": {
+    "partKey": "058590040101F@20261020140016",
+    "scanId": "058590040101F",
+    "elementBarcode": "058590040101",
+    "elementId": "0585900401",
+    "orderNo": 58590,
+    "orderPos": 4,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T12:00:16",
+    "enteredBuffer": "2026-10-20T12:01:16",
+    "elementComplete": "2026-10-20T12:02:46",
+    "leftBuffer": "2026-10-21T04:31:40",
+    "arrivedStation": "2026-10-21T04:32:25",
+    "station": 1,
+    "leftLine": "2026-10-21T04:47:25",
+    "bufferMinutes": 990.4,
+    "path": "infeed 14:00 > buffer:23.1 14:01 > station:1.1 06:32",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058590030101S",
+   "createdDate": "2026-10-20T11:58:18.879Z",
+   "values": {
+    "partKey": "058590030101S@20261020135817",
+    "scanId": "058590030101S",
+    "elementBarcode": "058590030101",
+    "elementId": "0585900301",
+    "orderNo": 58590,
+    "orderPos": 3,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:58:17",
+    "enteredBuffer": "2026-10-20T11:59:17",
+    "elementComplete": "2026-10-20T11:59:17",
+    "leftBuffer": "2026-10-21T04:27:48",
+    "arrivedStation": "2026-10-21T04:28:33",
+    "station": 1,
+    "leftLine": "2026-10-21T04:43:33",
+    "bufferMinutes": 988.5,
+    "path": "infeed 13:58 > buffer:22.2 13:59 > station:1.2 06:28",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058590030101F",
+   "createdDate": "2026-10-20T11:56:48.879Z",
+   "values": {
+    "partKey": "058590030101F@20261020135647",
+    "scanId": "058590030101F",
+    "elementBarcode": "058590030101",
+    "elementId": "0585900301",
+    "orderNo": 58590,
+    "orderPos": 3,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:56:47",
+    "enteredBuffer": "2026-10-20T11:57:47",
+    "elementComplete": "2026-10-20T11:59:17",
+    "leftBuffer": "2026-10-21T04:26:48",
+    "arrivedStation": "2026-10-21T04:27:33",
+    "station": 1,
+    "leftLine": "2026-10-21T04:42:33",
+    "bufferMinutes": 989,
+    "path": "infeed 13:56 > buffer:22.1 13:57 > station:1.1 06:27",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058590020101S",
+   "createdDate": "2026-10-20T11:54:09.609Z",
+   "values": {
+    "partKey": "058590020101S@20261020135408",
+    "scanId": "058590020101S",
+    "elementBarcode": "058590020101",
+    "elementId": "0585900201",
+    "orderNo": 58590,
+    "orderPos": 2,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:54:08",
+    "enteredBuffer": "2026-10-20T11:55:08",
+    "elementComplete": "2026-10-20T11:55:08",
+    "leftBuffer": "2026-10-21T04:23:02",
+    "arrivedStation": "2026-10-21T04:23:47",
+    "station": 1,
+    "leftLine": "2026-10-21T04:38:47",
+    "bufferMinutes": 987.9,
+    "path": "infeed 13:54 > buffer:21.2 13:55 > station:1.2 06:23",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058590020101F",
+   "createdDate": "2026-10-20T11:52:39.609Z",
+   "values": {
+    "partKey": "058590020101F@20261020135238",
+    "scanId": "058590020101F",
+    "elementBarcode": "058590020101",
+    "elementId": "0585900201",
+    "orderNo": 58590,
+    "orderPos": 2,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:52:38",
+    "enteredBuffer": "2026-10-20T11:53:38",
+    "elementComplete": "2026-10-20T11:55:08",
+    "leftBuffer": "2026-10-21T04:22:02",
+    "arrivedStation": "2026-10-21T04:22:47",
+    "station": 1,
+    "leftLine": "2026-10-21T04:37:47",
+    "bufferMinutes": 988.4,
+    "path": "infeed 13:52 > buffer:21.1 13:53 > station:1.1 06:22",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058590010101S",
+   "createdDate": "2026-10-20T11:51:13.788Z",
+   "values": {
+    "partKey": "058590010101S@20261020135112",
+    "scanId": "058590010101S",
+    "elementBarcode": "058590010101",
+    "elementId": "0585900101",
+    "orderNo": 58590,
+    "orderPos": 1,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:51:12",
+    "enteredBuffer": "2026-10-20T11:52:12",
+    "elementComplete": "2026-10-20T11:52:12",
+    "leftBuffer": "2026-10-21T04:17:13",
+    "arrivedStation": "2026-10-21T04:17:58",
+    "station": 1,
+    "leftLine": "2026-10-21T04:32:58",
+    "bufferMinutes": 985,
+    "path": "infeed 13:51 > buffer:20.2 13:52 > station:1.2 06:17",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058590010101F",
+   "createdDate": "2026-10-20T11:49:43.788Z",
+   "values": {
+    "partKey": "058590010101F@20261020134942",
+    "scanId": "058590010101F",
+    "elementBarcode": "058590010101",
+    "elementId": "0585900101",
+    "orderNo": 58590,
+    "orderPos": 1,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:49:42",
+    "enteredBuffer": "2026-10-20T11:50:42",
+    "elementComplete": "2026-10-20T11:52:12",
+    "leftBuffer": "2026-10-21T04:16:13",
+    "arrivedStation": "2026-10-21T04:16:58",
+    "station": 1,
+    "leftLine": "2026-10-21T04:31:58",
+    "bufferMinutes": 985.5,
+    "path": "infeed 13:49 > buffer:20.1 13:50 > station:1.1 06:16",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589020201S",
+   "createdDate": "2026-10-20T11:47:55.862Z",
+   "values": {
+    "partKey": "058589020201S@20261020134754",
+    "scanId": "058589020201S",
+    "elementBarcode": "058589020201",
+    "elementId": "0585890202",
+    "orderNo": 58589,
+    "orderPos": 2,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:47:54",
+    "enteredBuffer": "2026-10-20T11:48:54",
+    "elementComplete": "2026-10-20T11:48:54",
+    "leftBuffer": "2026-10-21T04:13:32",
+    "arrivedStation": "2026-10-21T04:14:17",
+    "station": 1,
+    "leftLine": "2026-10-21T04:29:17",
+    "bufferMinutes": 984.6,
+    "path": "infeed 13:47 > buffer:19.2 13:48 > station:1.2 06:14",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589020201F",
+   "createdDate": "2026-10-20T11:46:25.862Z",
+   "values": {
+    "partKey": "058589020201F@20261020134624",
+    "scanId": "058589020201F",
+    "elementBarcode": "058589020201",
+    "elementId": "0585890202",
+    "orderNo": 58589,
+    "orderPos": 2,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:46:24",
+    "enteredBuffer": "2026-10-20T11:47:24",
+    "elementComplete": "2026-10-20T11:48:54",
+    "leftBuffer": "2026-10-21T04:12:32",
+    "arrivedStation": "2026-10-21T04:13:17",
+    "station": 1,
+    "leftLine": "2026-10-21T04:28:17",
+    "bufferMinutes": 985.1,
+    "path": "infeed 13:46 > buffer:19.1 13:47 > station:1.1 06:13",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589020103S",
+   "createdDate": "2026-10-20T11:44:53.245Z",
+   "values": {
+    "partKey": "058589020103S@20261020134452",
+    "scanId": "058589020103S",
+    "elementBarcode": "058589020103",
+    "elementId": "0585890201",
+    "orderNo": 58589,
+    "orderPos": 2,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:44:52",
+    "enteredBuffer": "2026-10-20T11:45:52",
+    "elementComplete": "2026-10-20T11:45:52",
+    "leftBuffer": "2026-10-21T04:08:17",
+    "arrivedStation": "2026-10-21T04:09:02",
+    "station": 1,
+    "leftLine": "2026-10-21T04:24:02",
+    "bufferMinutes": 982.4,
+    "path": "infeed 13:44 > buffer:18.2 13:45 > station:1.2 06:09",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589020103F",
+   "createdDate": "2026-10-20T11:43:23.245Z",
+   "values": {
+    "partKey": "058589020103F@20261020134322",
+    "scanId": "058589020103F",
+    "elementBarcode": "058589020103",
+    "elementId": "0585890201",
+    "orderNo": 58589,
+    "orderPos": 2,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:43:22",
+    "enteredBuffer": "2026-10-20T11:44:22",
+    "elementComplete": "2026-10-20T11:45:52",
+    "leftBuffer": "2026-10-21T04:07:17",
+    "arrivedStation": "2026-10-21T04:08:02",
+    "station": 1,
+    "leftLine": "2026-10-21T04:23:02",
+    "bufferMinutes": 982.9,
+    "path": "infeed 13:43 > buffer:18.1 13:44 > station:1.1 06:08",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589020102S",
+   "createdDate": "2026-10-20T11:41:27.315Z",
+   "values": {
+    "partKey": "058589020102S@20261020134126",
+    "scanId": "058589020102S",
+    "elementBarcode": "058589020102",
+    "elementId": "0585890201",
+    "orderNo": 58589,
+    "orderPos": 2,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:41:26",
+    "enteredBuffer": "2026-10-20T11:42:26",
+    "elementComplete": "2026-10-20T11:42:26",
+    "leftBuffer": "2026-10-21T04:03:28",
+    "arrivedStation": "2026-10-21T04:04:13",
+    "station": 1,
+    "leftLine": "2026-10-21T04:19:13",
+    "bufferMinutes": 981,
+    "path": "infeed 13:41 > buffer:17.2 13:42 > station:1.2 06:04",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589020102F",
+   "createdDate": "2026-10-20T11:39:57.315Z",
+   "values": {
+    "partKey": "058589020102F@20261020133956",
+    "scanId": "058589020102F",
+    "elementBarcode": "058589020102",
+    "elementId": "0585890201",
+    "orderNo": 58589,
+    "orderPos": 2,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:39:56",
+    "enteredBuffer": "2026-10-20T11:40:56",
+    "elementComplete": "2026-10-20T11:42:26",
+    "leftBuffer": "2026-10-21T04:02:28",
+    "arrivedStation": "2026-10-21T04:03:13",
+    "station": 1,
+    "leftLine": "2026-10-21T04:18:13",
+    "bufferMinutes": 981.5,
+    "path": "infeed 13:39 > buffer:17.1 13:40 > station:1.1 06:03",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589020101S",
+   "createdDate": "2026-10-20T11:37:29.652Z",
+   "values": {
+    "partKey": "058589020101S@20261020133728",
+    "scanId": "058589020101S",
+    "elementBarcode": "058589020101",
+    "elementId": "0585890201",
+    "orderNo": 58589,
+    "orderPos": 2,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:37:28",
+    "enteredBuffer": "2026-10-20T11:38:28",
+    "elementComplete": "2026-10-20T11:38:28",
+    "leftBuffer": "2026-10-21T03:57:00",
+    "arrivedStation": "2026-10-21T03:57:45",
+    "station": 1,
+    "leftLine": "2026-10-21T04:12:45",
+    "bufferMinutes": 978.5,
+    "path": "infeed 13:37 > buffer:16.2 13:38 > station:1.2 05:57",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589020101F",
+   "createdDate": "2026-10-20T11:35:59.652Z",
+   "values": {
+    "partKey": "058589020101F@20261020133558",
+    "scanId": "058589020101F",
+    "elementBarcode": "058589020101",
+    "elementId": "0585890201",
+    "orderNo": 58589,
+    "orderPos": 2,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T11:35:58",
+    "enteredBuffer": "2026-10-20T11:36:58",
+    "elementComplete": "2026-10-20T11:38:28",
+    "leftBuffer": "2026-10-21T03:56:00",
+    "arrivedStation": "2026-10-21T03:56:45",
+    "station": 1,
+    "leftLine": "2026-10-21T04:11:45",
+    "bufferMinutes": 979,
+    "path": "infeed 13:35 > buffer:16.1 13:36 > station:1.1 05:56",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589010301S",
+   "createdDate": "2026-10-20T07:27:43.389Z",
+   "values": {
+    "partKey": "058589010301S@20261020092742",
+    "scanId": "058589010301S",
+    "elementBarcode": "058589010301",
+    "elementId": "0585890103",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T07:27:42",
+    "enteredBuffer": "2026-10-20T07:28:42",
+    "elementComplete": "2026-10-20T07:28:42",
+    "leftBuffer": "2026-10-20T12:23:11",
+    "arrivedStation": "2026-10-20T12:23:56",
+    "station": 1,
+    "leftLine": "2026-10-20T12:38:56",
+    "bufferMinutes": 294.5,
+    "path": "infeed 09:27 > buffer:15.2 09:28 > station:1.2 14:23",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589010301F",
+   "createdDate": "2026-10-20T07:26:13.389Z",
+   "values": {
+    "partKey": "058589010301F@20261020092612",
+    "scanId": "058589010301F",
+    "elementBarcode": "058589010301",
+    "elementId": "0585890103",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T07:26:12",
+    "enteredBuffer": "2026-10-20T07:27:12",
+    "elementComplete": "2026-10-20T07:28:42",
+    "leftBuffer": "2026-10-20T12:22:11",
+    "arrivedStation": "2026-10-20T12:22:56",
+    "station": 1,
+    "leftLine": "2026-10-20T12:37:56",
+    "bufferMinutes": 295,
+    "path": "infeed 09:26 > buffer:15.1 09:27 > station:1.1 14:22",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589010203S",
+   "createdDate": "2026-10-20T07:24:49.565Z",
+   "values": {
+    "partKey": "058589010203S@20261020092448",
+    "scanId": "058589010203S",
+    "elementBarcode": "058589010203",
+    "elementId": "0585890102",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T07:24:48",
+    "enteredBuffer": "2026-10-20T07:25:48",
+    "elementComplete": "2026-10-20T07:25:48",
+    "leftBuffer": "2026-10-20T12:16:24",
+    "arrivedStation": "2026-10-20T12:17:09",
+    "station": 1,
+    "leftLine": "2026-10-20T12:32:09",
+    "bufferMinutes": 290.6,
+    "path": "infeed 09:24 > buffer:14.2 09:25 > station:1.2 14:17",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589010203F",
+   "createdDate": "2026-10-20T07:23:19.565Z",
+   "values": {
+    "partKey": "058589010203F@20261020092318",
+    "scanId": "058589010203F",
+    "elementBarcode": "058589010203",
+    "elementId": "0585890102",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T07:23:18",
+    "enteredBuffer": "2026-10-20T07:24:18",
+    "elementComplete": "2026-10-20T07:25:48",
+    "leftBuffer": "2026-10-20T12:15:24",
+    "arrivedStation": "2026-10-20T12:16:09",
+    "station": 1,
+    "leftLine": "2026-10-20T12:31:09",
+    "bufferMinutes": 291.1,
+    "path": "infeed 09:23 > buffer:14.1 09:24 > station:1.1 14:16",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589010202S",
+   "createdDate": "2026-10-20T07:20:51.213Z",
+   "values": {
+    "partKey": "058589010202S@20261020092050",
+    "scanId": "058589010202S",
+    "elementBarcode": "058589010202",
+    "elementId": "0585890102",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T07:20:50",
+    "enteredBuffer": "2026-10-20T07:21:50",
+    "elementComplete": "2026-10-20T07:21:50",
+    "leftBuffer": "2026-10-20T12:09:28",
+    "arrivedStation": "2026-10-20T12:10:13",
+    "station": 1,
+    "leftLine": "2026-10-20T12:25:13",
+    "bufferMinutes": 287.6,
+    "path": "infeed 09:20 > buffer:13.2 09:21 > station:1.2 14:10",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589010202F",
+   "createdDate": "2026-10-20T07:19:21.213Z",
+   "values": {
+    "partKey": "058589010202F@20261020091920",
+    "scanId": "058589010202F",
+    "elementBarcode": "058589010202",
+    "elementId": "0585890102",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T07:19:20",
+    "enteredBuffer": "2026-10-20T07:20:20",
+    "elementComplete": "2026-10-20T07:21:50",
+    "leftBuffer": "2026-10-20T12:08:28",
+    "arrivedStation": "2026-10-20T12:09:13",
+    "station": 1,
+    "leftLine": "2026-10-20T12:24:13",
+    "bufferMinutes": 288.1,
+    "path": "infeed 09:19 > buffer:13.1 09:20 > station:1.1 14:09",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589010201S",
+   "createdDate": "2026-10-20T07:17:06.660Z",
+   "values": {
+    "partKey": "058589010201S@20261020091705",
+    "scanId": "058589010201S",
+    "elementBarcode": "058589010201",
+    "elementId": "0585890102",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T07:17:05",
+    "enteredBuffer": "2026-10-20T07:18:05",
+    "elementComplete": "2026-10-20T07:18:05",
+    "leftBuffer": "2026-10-20T12:03:18",
+    "arrivedStation": "2026-10-20T12:04:03",
+    "station": 1,
+    "leftLine": "2026-10-20T12:19:03",
+    "bufferMinutes": 285.2,
+    "path": "infeed 09:17 > buffer:12.2 09:18 > station:1.2 14:04",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589010201F",
+   "createdDate": "2026-10-20T07:15:36.660Z",
+   "values": {
+    "partKey": "058589010201F@20261020091535",
+    "scanId": "058589010201F",
+    "elementBarcode": "058589010201",
+    "elementId": "0585890102",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T07:15:35",
+    "enteredBuffer": "2026-10-20T07:16:35",
+    "elementComplete": "2026-10-20T07:18:05",
+    "leftBuffer": "2026-10-20T12:02:18",
+    "arrivedStation": "2026-10-20T12:03:03",
+    "station": 1,
+    "leftLine": "2026-10-20T12:18:03",
+    "bufferMinutes": 285.7,
+    "path": "infeed 09:15 > buffer:12.1 09:16 > station:1.1 14:03",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589010101S",
+   "createdDate": "2026-10-20T07:13:04.546Z",
+   "values": {
+    "partKey": "058589010101S@20261020091303",
+    "scanId": "058589010101S",
+    "elementBarcode": "058589010101",
+    "elementId": "0585890101",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T07:13:03",
+    "enteredBuffer": "2026-10-20T07:14:03",
+    "elementComplete": "2026-10-20T07:14:03",
+    "leftBuffer": "2026-10-20T11:59:05",
+    "arrivedStation": "2026-10-20T11:59:50",
+    "station": 1,
+    "leftLine": "2026-10-20T12:14:50",
+    "bufferMinutes": 285,
+    "path": "infeed 09:13 > buffer:11.2 09:14 > station:1.2 13:59",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058589010101F",
+   "createdDate": "2026-10-20T07:11:34.546Z",
+   "values": {
+    "partKey": "058589010101F@20261020091133",
+    "scanId": "058589010101F",
+    "elementBarcode": "058589010101",
+    "elementId": "0585890101",
+    "orderNo": 58589,
+    "orderPos": 1,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T07:11:33",
+    "enteredBuffer": "2026-10-20T07:12:33",
+    "elementComplete": "2026-10-20T07:14:03",
+    "leftBuffer": "2026-10-20T11:58:05",
+    "arrivedStation": "2026-10-20T11:58:50",
+    "station": 1,
+    "leftLine": "2026-10-20T12:13:50",
+    "bufferMinutes": 285.5,
+    "path": "infeed 09:11 > buffer:11.1 09:12 > station:1.1 13:58",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058588010101S",
+   "createdDate": "2026-10-20T07:10:00.586Z",
+   "values": {
+    "partKey": "058588010101S@20261020090959",
+    "scanId": "058588010101S",
+    "elementBarcode": "058588010101",
+    "elementId": "0585880101",
+    "orderNo": 58588,
+    "orderPos": 1,
+    "function": "Ramme+Ramme",
+    "partType": "Sash",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T07:09:59",
+    "enteredBuffer": "2026-10-20T07:10:59",
+    "elementComplete": "2026-10-20T07:10:59",
+    "leftBuffer": "2026-10-20T11:52:11",
+    "arrivedStation": "2026-10-20T11:52:56",
+    "station": 1,
+    "leftLine": "2026-10-20T12:07:56",
+    "bufferMinutes": 281.2,
+    "path": "infeed 09:09 > buffer:10.2 09:10 > station:1.2 13:52",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kp-058588010101F",
+   "createdDate": "2026-10-20T07:08:30.586Z",
+   "values": {
+    "partKey": "058588010101F@20261020090829",
+    "scanId": "058588010101F",
+    "elementBarcode": "058588010101",
+    "elementId": "0585880101",
+    "orderNo": 58588,
+    "orderPos": 1,
+    "function": "Ramme",
+    "partType": "Frame",
+    "heightMm": 1388,
+    "widthMm": 1188,
+    "status": "Gone",
+    "location": "gone",
+    "firstSeen": "2026-10-20T07:08:29",
+    "enteredBuffer": "2026-10-20T07:09:29",
+    "elementComplete": "2026-10-20T07:10:59",
+    "leftBuffer": "2026-10-20T11:51:11",
+    "arrivedStation": "2026-10-20T11:51:56",
+    "station": 1,
+    "leftLine": "2026-10-20T12:06:56",
+    "bufferMinutes": 281.7,
+    "path": "infeed 09:08 > buffer:10.1 09:09 > station:1.1 13:51",
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  }
+ ],
+ "VentisolKmwBuffer": [
+  {
+   "id": "fx-kb-1792569300000",
+   "createdDate": "2026-10-21T07:55:04Z",
+   "values": {
+    "time": "10/21/2026 7:55:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 174,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792569000000",
+   "createdDate": "2026-10-21T07:50:04Z",
+   "values": {
+    "time": "10/21/2026 7:50:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 169,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792568700000",
+   "createdDate": "2026-10-21T07:45:04Z",
+   "values": {
+    "time": "10/21/2026 7:45:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 164,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792568400000",
+   "createdDate": "2026-10-21T07:40:04Z",
+   "values": {
+    "time": "10/21/2026 7:40:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 159,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792568100000",
+   "createdDate": "2026-10-21T07:35:04Z",
+   "values": {
+    "time": "10/21/2026 7:35:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 154,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792567800000",
+   "createdDate": "2026-10-21T07:30:04Z",
+   "values": {
+    "time": "10/21/2026 7:30:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 149,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792567500000",
+   "createdDate": "2026-10-21T07:25:04Z",
+   "values": {
+    "time": "10/21/2026 7:25:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 144,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792567200000",
+   "createdDate": "2026-10-21T07:20:04Z",
+   "values": {
+    "time": "10/21/2026 7:20:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 139,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792566900000",
+   "createdDate": "2026-10-21T07:15:04Z",
+   "values": {
+    "time": "10/21/2026 7:15:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 134,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792566600000",
+   "createdDate": "2026-10-21T07:10:04Z",
+   "values": {
+    "time": "10/21/2026 7:10:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 129,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792566300000",
+   "createdDate": "2026-10-21T07:05:04Z",
+   "values": {
+    "time": "10/21/2026 7:05:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 124,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792566000000",
+   "createdDate": "2026-10-21T07:00:04Z",
+   "values": {
+    "time": "10/21/2026 7:00:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 119,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792565700000",
+   "createdDate": "2026-10-21T06:55:04Z",
+   "values": {
+    "time": "10/21/2026 6:55:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 114,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792565400000",
+   "createdDate": "2026-10-21T06:50:04Z",
+   "values": {
+    "time": "10/21/2026 6:50:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 109,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792565100000",
+   "createdDate": "2026-10-21T06:45:04Z",
+   "values": {
+    "time": "10/21/2026 6:45:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 104,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792564800000",
+   "createdDate": "2026-10-21T06:40:04Z",
+   "values": {
+    "time": "10/21/2026 6:40:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 99,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792564500000",
+   "createdDate": "2026-10-21T06:35:04Z",
+   "values": {
+    "time": "10/21/2026 6:35:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 94,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792564200000",
+   "createdDate": "2026-10-21T06:30:04Z",
+   "values": {
+    "time": "10/21/2026 6:30:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 89,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792563900000",
+   "createdDate": "2026-10-21T06:25:04Z",
+   "values": {
+    "time": "10/21/2026 6:25:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 84,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792563600000",
+   "createdDate": "2026-10-21T06:20:04Z",
+   "values": {
+    "time": "10/21/2026 6:20:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 79,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792563300000",
+   "createdDate": "2026-10-21T06:15:04Z",
+   "values": {
+    "time": "10/21/2026 6:15:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 74,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792563000000",
+   "createdDate": "2026-10-21T06:10:04Z",
+   "values": {
+    "time": "10/21/2026 6:10:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 69,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792562700000",
+   "createdDate": "2026-10-21T06:05:04Z",
+   "values": {
+    "time": "10/21/2026 6:05:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 64,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792562400000",
+   "createdDate": "2026-10-21T06:00:04Z",
+   "values": {
+    "time": "10/21/2026 6:00:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 59,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792562100000",
+   "createdDate": "2026-10-21T05:55:04Z",
+   "values": {
+    "time": "10/21/2026 5:55:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 54,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792561800000",
+   "createdDate": "2026-10-21T05:50:04Z",
+   "values": {
+    "time": "10/21/2026 5:50:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 49,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792561500000",
+   "createdDate": "2026-10-21T05:45:04Z",
+   "values": {
+    "time": "10/21/2026 5:45:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 44,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792561200000",
+   "createdDate": "2026-10-21T05:40:04Z",
+   "values": {
+    "time": "10/21/2026 5:40:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 39,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792560900000",
+   "createdDate": "2026-10-21T05:35:04Z",
+   "values": {
+    "time": "10/21/2026 5:35:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 34,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792560600000",
+   "createdDate": "2026-10-21T05:30:04Z",
+   "values": {
+    "time": "10/21/2026 5:30:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 29,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792560300000",
+   "createdDate": "2026-10-21T05:25:04Z",
+   "values": {
+    "time": "10/21/2026 5:25:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 24,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792560000000",
+   "createdDate": "2026-10-21T05:20:04Z",
+   "values": {
+    "time": "10/21/2026 5:20:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 19,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792559700000",
+   "createdDate": "2026-10-21T05:15:04Z",
+   "values": {
+    "time": "10/21/2026 5:15:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 14,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792559400000",
+   "createdDate": "2026-10-21T05:10:04Z",
+   "values": {
+    "time": "10/21/2026 5:10:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 9,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792559100000",
+   "createdDate": "2026-10-21T05:05:04Z",
+   "values": {
+    "time": "10/21/2026 5:05:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 4,
+    "oldestOrderNo": 2,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792558800000",
+   "createdDate": "2026-10-21T05:00:04Z",
+   "values": {
+    "time": "10/21/2026 5:00:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792558500000",
+   "createdDate": "2026-10-21T04:55:04Z",
+   "values": {
+    "time": "10/21/2026 4:55:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792558200000",
+   "createdDate": "2026-10-21T04:50:04Z",
+   "values": {
+    "time": "10/21/2026 4:50:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792557900000",
+   "createdDate": "2026-10-21T04:45:04Z",
+   "values": {
+    "time": "10/21/2026 4:45:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792557600000",
+   "createdDate": "2026-10-21T04:40:04Z",
+   "values": {
+    "time": "10/21/2026 4:40:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792557300000",
+   "createdDate": "2026-10-21T04:35:04Z",
+   "values": {
+    "time": "10/21/2026 4:35:00 AM",
+    "percentOccupied": 0.8,
+    "freeCompartments": 132,
+    "parts": 2,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 991.2,
+    "oldestOrderNo": 58590,
+    "partsOver4h": 2,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792557000000",
+   "createdDate": "2026-10-21T04:30:04Z",
+   "values": {
+    "time": "10/21/2026 4:30:00 AM",
+    "percentOccupied": 1.5,
+    "freeCompartments": 131,
+    "parts": 4,
+    "elements": 2,
+    "orders": 1,
+    "oldestPartMinutes": 988.7,
+    "oldestOrderNo": 58590,
+    "partsOver4h": 4,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792556700000",
+   "createdDate": "2026-10-21T04:25:04Z",
+   "values": {
+    "time": "10/21/2026 4:25:00 AM",
+    "percentOccupied": 2.3,
+    "freeCompartments": 130,
+    "parts": 6,
+    "elements": 3,
+    "orders": 1,
+    "oldestPartMinutes": 987.2,
+    "oldestOrderNo": 58590,
+    "partsOver4h": 6,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792556400000",
+   "createdDate": "2026-10-21T04:20:04Z",
+   "values": {
+    "time": "10/21/2026 4:20:00 AM",
+    "percentOccupied": 3,
+    "freeCompartments": 129,
+    "parts": 8,
+    "elements": 4,
+    "orders": 1,
+    "oldestPartMinutes": 986.4,
+    "oldestOrderNo": 58590,
+    "partsOver4h": 8,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792556100000",
+   "createdDate": "2026-10-21T04:15:04Z",
+   "values": {
+    "time": "10/21/2026 4:15:00 AM",
+    "percentOccupied": 3.8,
+    "freeCompartments": 128,
+    "parts": 10,
+    "elements": 5,
+    "orders": 1,
+    "oldestPartMinutes": 984.3,
+    "oldestOrderNo": 58590,
+    "partsOver4h": 10,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792555800000",
+   "createdDate": "2026-10-21T04:10:04Z",
+   "values": {
+    "time": "10/21/2026 4:10:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 982.6,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 12,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792555500000",
+   "createdDate": "2026-10-21T04:05:04Z",
+   "values": {
+    "time": "10/21/2026 4:05:00 AM",
+    "percentOccupied": 5.3,
+    "freeCompartments": 126,
+    "parts": 14,
+    "elements": 7,
+    "orders": 2,
+    "oldestPartMinutes": 980.6,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 14,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792555200000",
+   "createdDate": "2026-10-21T04:00:04Z",
+   "values": {
+    "time": "10/21/2026 4:00:00 AM",
+    "percentOccupied": 6,
+    "freeCompartments": 125,
+    "parts": 16,
+    "elements": 8,
+    "orders": 2,
+    "oldestPartMinutes": 979.1,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 16,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792500900000",
+   "createdDate": "2026-10-20T12:55:04Z",
+   "values": {
+    "time": "10/20/2026 12:55:00 PM",
+    "percentOccupied": 6.8,
+    "freeCompartments": 124,
+    "parts": 18,
+    "elements": 9,
+    "orders": 2,
+    "oldestPartMinutes": 78,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792500600000",
+   "createdDate": "2026-10-20T12:50:04Z",
+   "values": {
+    "time": "10/20/2026 12:50:00 PM",
+    "percentOccupied": 6.8,
+    "freeCompartments": 124,
+    "parts": 18,
+    "elements": 9,
+    "orders": 2,
+    "oldestPartMinutes": 73,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792500300000",
+   "createdDate": "2026-10-20T12:45:04Z",
+   "values": {
+    "time": "10/20/2026 12:45:00 PM",
+    "percentOccupied": 6.8,
+    "freeCompartments": 124,
+    "parts": 18,
+    "elements": 9,
+    "orders": 2,
+    "oldestPartMinutes": 68,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792500000000",
+   "createdDate": "2026-10-20T12:40:04Z",
+   "values": {
+    "time": "10/20/2026 12:40:00 PM",
+    "percentOccupied": 6.8,
+    "freeCompartments": 124,
+    "parts": 18,
+    "elements": 9,
+    "orders": 2,
+    "oldestPartMinutes": 63,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792499700000",
+   "createdDate": "2026-10-20T12:35:04Z",
+   "values": {
+    "time": "10/20/2026 12:35:00 PM",
+    "percentOccupied": 6.8,
+    "freeCompartments": 124,
+    "parts": 18,
+    "elements": 9,
+    "orders": 2,
+    "oldestPartMinutes": 58,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792499400000",
+   "createdDate": "2026-10-20T12:30:04Z",
+   "values": {
+    "time": "10/20/2026 12:30:00 PM",
+    "percentOccupied": 6.8,
+    "freeCompartments": 124,
+    "parts": 18,
+    "elements": 9,
+    "orders": 2,
+    "oldestPartMinutes": 53,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792499100000",
+   "createdDate": "2026-10-20T12:25:04Z",
+   "values": {
+    "time": "10/20/2026 12:25:00 PM",
+    "percentOccupied": 6.8,
+    "freeCompartments": 124,
+    "parts": 18,
+    "elements": 9,
+    "orders": 2,
+    "oldestPartMinutes": 48,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792498800000",
+   "createdDate": "2026-10-20T12:20:04Z",
+   "values": {
+    "time": "10/20/2026 12:20:00 PM",
+    "percentOccupied": 7.5,
+    "freeCompartments": 123,
+    "parts": 20,
+    "elements": 10,
+    "orders": 2,
+    "oldestPartMinutes": 292.8,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 2,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792498500000",
+   "createdDate": "2026-10-20T12:15:04Z",
+   "values": {
+    "time": "10/20/2026 12:15:00 PM",
+    "percentOccupied": 8.3,
+    "freeCompartments": 122,
+    "parts": 22,
+    "elements": 11,
+    "orders": 2,
+    "oldestPartMinutes": 290.7,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 4,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792498200000",
+   "createdDate": "2026-10-20T12:10:04Z",
+   "values": {
+    "time": "10/20/2026 12:10:00 PM",
+    "percentOccupied": 8.3,
+    "freeCompartments": 122,
+    "parts": 22,
+    "elements": 11,
+    "orders": 2,
+    "oldestPartMinutes": 285.7,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 4,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792497900000",
+   "createdDate": "2026-10-20T12:05:04Z",
+   "values": {
+    "time": "10/20/2026 12:05:00 PM",
+    "percentOccupied": 8.6,
+    "freeCompartments": 121,
+    "parts": 23,
+    "elements": 12,
+    "orders": 2,
+    "oldestPartMinutes": 284.7,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 6,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792497600000",
+   "createdDate": "2026-10-20T12:00:04Z",
+   "values": {
+    "time": "10/20/2026 12:00:00 PM",
+    "percentOccupied": 8.3,
+    "freeCompartments": 122,
+    "parts": 22,
+    "elements": 11,
+    "orders": 2,
+    "oldestPartMinutes": 283.4,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 8,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792497300000",
+   "createdDate": "2026-10-20T11:55:04Z",
+   "values": {
+    "time": "10/20/2026 11:55:00 AM",
+    "percentOccupied": 7.9,
+    "freeCompartments": 122,
+    "parts": 21,
+    "elements": 11,
+    "orders": 2,
+    "oldestPartMinutes": 282.5,
+    "oldestOrderNo": 58589,
+    "partsOver4h": 10,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792497000000",
+   "createdDate": "2026-10-20T11:50:04Z",
+   "values": {
+    "time": "10/20/2026 11:50:00 AM",
+    "percentOccupied": 7.5,
+    "freeCompartments": 123,
+    "parts": 20,
+    "elements": 10,
+    "orders": 2,
+    "oldestPartMinutes": 280.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 12,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792496700000",
+   "createdDate": "2026-10-20T11:45:04Z",
+   "values": {
+    "time": "10/20/2026 11:45:00 AM",
+    "percentOccupied": 6.4,
+    "freeCompartments": 124,
+    "parts": 17,
+    "elements": 9,
+    "orders": 2,
+    "oldestPartMinutes": 275.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 12,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792496400000",
+   "createdDate": "2026-10-20T11:40:04Z",
+   "values": {
+    "time": "10/20/2026 11:40:00 AM",
+    "percentOccupied": 5.3,
+    "freeCompartments": 126,
+    "parts": 14,
+    "elements": 7,
+    "orders": 2,
+    "oldestPartMinutes": 270.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 12,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792496100000",
+   "createdDate": "2026-10-20T11:35:04Z",
+   "values": {
+    "time": "10/20/2026 11:35:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 265.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 12,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792495800000",
+   "createdDate": "2026-10-20T11:30:04Z",
+   "values": {
+    "time": "10/20/2026 11:30:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 260.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 12,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792495500000",
+   "createdDate": "2026-10-20T11:25:04Z",
+   "values": {
+    "time": "10/20/2026 11:25:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 255.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 9,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792495200000",
+   "createdDate": "2026-10-20T11:20:04Z",
+   "values": {
+    "time": "10/20/2026 11:20:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 250.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 6,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792494900000",
+   "createdDate": "2026-10-20T11:15:04Z",
+   "values": {
+    "time": "10/20/2026 11:15:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 245.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 4,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792494600000",
+   "createdDate": "2026-10-20T11:10:04Z",
+   "values": {
+    "time": "10/20/2026 11:10:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 240.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 1,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792494300000",
+   "createdDate": "2026-10-20T11:05:04Z",
+   "values": {
+    "time": "10/20/2026 11:05:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 235.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792494000000",
+   "createdDate": "2026-10-20T11:00:04Z",
+   "values": {
+    "time": "10/20/2026 11:00:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 230.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792493700000",
+   "createdDate": "2026-10-20T10:55:04Z",
+   "values": {
+    "time": "10/20/2026 10:55:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 225.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792493400000",
+   "createdDate": "2026-10-20T10:50:04Z",
+   "values": {
+    "time": "10/20/2026 10:50:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 220.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792493100000",
+   "createdDate": "2026-10-20T10:45:04Z",
+   "values": {
+    "time": "10/20/2026 10:45:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 215.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792492800000",
+   "createdDate": "2026-10-20T10:40:04Z",
+   "values": {
+    "time": "10/20/2026 10:40:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 210.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792492500000",
+   "createdDate": "2026-10-20T10:35:04Z",
+   "values": {
+    "time": "10/20/2026 10:35:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 205.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792492200000",
+   "createdDate": "2026-10-20T10:30:04Z",
+   "values": {
+    "time": "10/20/2026 10:30:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 200.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792491900000",
+   "createdDate": "2026-10-20T10:25:04Z",
+   "values": {
+    "time": "10/20/2026 10:25:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 195.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792491600000",
+   "createdDate": "2026-10-20T10:20:04Z",
+   "values": {
+    "time": "10/20/2026 10:20:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 190.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792491300000",
+   "createdDate": "2026-10-20T10:15:04Z",
+   "values": {
+    "time": "10/20/2026 10:15:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 185.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792491000000",
+   "createdDate": "2026-10-20T10:10:04Z",
+   "values": {
+    "time": "10/20/2026 10:10:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 180.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792490700000",
+   "createdDate": "2026-10-20T10:05:04Z",
+   "values": {
+    "time": "10/20/2026 10:05:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 175.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792490400000",
+   "createdDate": "2026-10-20T10:00:04Z",
+   "values": {
+    "time": "10/20/2026 10:00:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 170.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792490100000",
+   "createdDate": "2026-10-20T09:55:04Z",
+   "values": {
+    "time": "10/20/2026 9:55:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 165.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792489800000",
+   "createdDate": "2026-10-20T09:50:04Z",
+   "values": {
+    "time": "10/20/2026 9:50:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 160.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792489500000",
+   "createdDate": "2026-10-20T09:45:04Z",
+   "values": {
+    "time": "10/20/2026 9:45:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 155.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792489200000",
+   "createdDate": "2026-10-20T09:40:04Z",
+   "values": {
+    "time": "10/20/2026 9:40:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 150.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792488900000",
+   "createdDate": "2026-10-20T09:35:04Z",
+   "values": {
+    "time": "10/20/2026 9:35:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 145.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792488600000",
+   "createdDate": "2026-10-20T09:30:04Z",
+   "values": {
+    "time": "10/20/2026 9:30:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 140.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792488300000",
+   "createdDate": "2026-10-20T09:25:04Z",
+   "values": {
+    "time": "10/20/2026 9:25:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 135.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792488000000",
+   "createdDate": "2026-10-20T09:20:04Z",
+   "values": {
+    "time": "10/20/2026 9:20:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 130.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792487700000",
+   "createdDate": "2026-10-20T09:15:04Z",
+   "values": {
+    "time": "10/20/2026 9:15:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 125.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792487400000",
+   "createdDate": "2026-10-20T09:10:04Z",
+   "values": {
+    "time": "10/20/2026 9:10:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 120.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792487100000",
+   "createdDate": "2026-10-20T09:05:04Z",
+   "values": {
+    "time": "10/20/2026 9:05:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 115.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792486800000",
+   "createdDate": "2026-10-20T09:00:04Z",
+   "values": {
+    "time": "10/20/2026 9:00:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 110.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792486500000",
+   "createdDate": "2026-10-20T08:55:04Z",
+   "values": {
+    "time": "10/20/2026 8:55:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 105.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792486200000",
+   "createdDate": "2026-10-20T08:50:04Z",
+   "values": {
+    "time": "10/20/2026 8:50:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 100.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792485900000",
+   "createdDate": "2026-10-20T08:45:04Z",
+   "values": {
+    "time": "10/20/2026 8:45:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 95.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792485600000",
+   "createdDate": "2026-10-20T08:40:04Z",
+   "values": {
+    "time": "10/20/2026 8:40:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 90.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792485300000",
+   "createdDate": "2026-10-20T08:35:04Z",
+   "values": {
+    "time": "10/20/2026 8:35:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 85.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792485000000",
+   "createdDate": "2026-10-20T08:30:04Z",
+   "values": {
+    "time": "10/20/2026 8:30:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 80.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792484700000",
+   "createdDate": "2026-10-20T08:25:04Z",
+   "values": {
+    "time": "10/20/2026 8:25:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 75.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792484400000",
+   "createdDate": "2026-10-20T08:20:04Z",
+   "values": {
+    "time": "10/20/2026 8:20:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 70.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792484100000",
+   "createdDate": "2026-10-20T08:15:04Z",
+   "values": {
+    "time": "10/20/2026 8:15:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 65.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792483800000",
+   "createdDate": "2026-10-20T08:10:04Z",
+   "values": {
+    "time": "10/20/2026 8:10:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 60.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792483500000",
+   "createdDate": "2026-10-20T08:05:04Z",
+   "values": {
+    "time": "10/20/2026 8:05:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 55.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792483200000",
+   "createdDate": "2026-10-20T08:00:04Z",
+   "values": {
+    "time": "10/20/2026 8:00:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 50.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792482900000",
+   "createdDate": "2026-10-20T07:55:04Z",
+   "values": {
+    "time": "10/20/2026 7:55:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 45.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792482600000",
+   "createdDate": "2026-10-20T07:50:04Z",
+   "values": {
+    "time": "10/20/2026 7:50:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 40.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792482300000",
+   "createdDate": "2026-10-20T07:45:04Z",
+   "values": {
+    "time": "10/20/2026 7:45:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 35.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792482000000",
+   "createdDate": "2026-10-20T07:40:04Z",
+   "values": {
+    "time": "10/20/2026 7:40:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 30.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792481700000",
+   "createdDate": "2026-10-20T07:35:04Z",
+   "values": {
+    "time": "10/20/2026 7:35:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 25.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792481400000",
+   "createdDate": "2026-10-20T07:30:04Z",
+   "values": {
+    "time": "10/20/2026 7:30:00 AM",
+    "percentOccupied": 4.5,
+    "freeCompartments": 127,
+    "parts": 12,
+    "elements": 6,
+    "orders": 2,
+    "oldestPartMinutes": 20.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792481100000",
+   "createdDate": "2026-10-20T07:25:04Z",
+   "values": {
+    "time": "10/20/2026 7:25:00 AM",
+    "percentOccupied": 3.4,
+    "freeCompartments": 128,
+    "parts": 9,
+    "elements": 5,
+    "orders": 2,
+    "oldestPartMinutes": 15.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792480800000",
+   "createdDate": "2026-10-20T07:20:04Z",
+   "values": {
+    "time": "10/20/2026 7:20:00 AM",
+    "percentOccupied": 2.3,
+    "freeCompartments": 130,
+    "parts": 6,
+    "elements": 3,
+    "orders": 2,
+    "oldestPartMinutes": 10.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792480500000",
+   "createdDate": "2026-10-20T07:15:04Z",
+   "values": {
+    "time": "10/20/2026 7:15:00 AM",
+    "percentOccupied": 1.5,
+    "freeCompartments": 131,
+    "parts": 4,
+    "elements": 2,
+    "orders": 2,
+    "oldestPartMinutes": 5.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792480200000",
+   "createdDate": "2026-10-20T07:10:04Z",
+   "values": {
+    "time": "10/20/2026 7:10:00 AM",
+    "percentOccupied": 0.4,
+    "freeCompartments": 132,
+    "parts": 1,
+    "elements": 1,
+    "orders": 1,
+    "oldestPartMinutes": 0.5,
+    "oldestOrderNo": 58588,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792479900000",
+   "createdDate": "2026-10-20T07:05:04Z",
+   "values": {
+    "time": "10/20/2026 7:05:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792479600000",
+   "createdDate": "2026-10-20T07:00:04Z",
+   "values": {
+    "time": "10/20/2026 7:00:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792479300000",
+   "createdDate": "2026-10-20T06:55:04Z",
+   "values": {
+    "time": "10/20/2026 6:55:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792479000000",
+   "createdDate": "2026-10-20T06:50:04Z",
+   "values": {
+    "time": "10/20/2026 6:50:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792478700000",
+   "createdDate": "2026-10-20T06:45:04Z",
+   "values": {
+    "time": "10/20/2026 6:45:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792478400000",
+   "createdDate": "2026-10-20T06:40:04Z",
+   "values": {
+    "time": "10/20/2026 6:40:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792478100000",
+   "createdDate": "2026-10-20T06:35:04Z",
+   "values": {
+    "time": "10/20/2026 6:35:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792477800000",
+   "createdDate": "2026-10-20T06:30:04Z",
+   "values": {
+    "time": "10/20/2026 6:30:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792477500000",
+   "createdDate": "2026-10-20T06:25:04Z",
+   "values": {
+    "time": "10/20/2026 6:25:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792477200000",
+   "createdDate": "2026-10-20T06:20:04Z",
+   "values": {
+    "time": "10/20/2026 6:20:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792476900000",
+   "createdDate": "2026-10-20T06:15:04Z",
+   "values": {
+    "time": "10/20/2026 6:15:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792476600000",
+   "createdDate": "2026-10-20T06:10:04Z",
+   "values": {
+    "time": "10/20/2026 6:10:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792476300000",
+   "createdDate": "2026-10-20T06:05:04Z",
+   "values": {
+    "time": "10/20/2026 6:05:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792476000000",
+   "createdDate": "2026-10-20T06:00:04Z",
+   "values": {
+    "time": "10/20/2026 6:00:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792475700000",
+   "createdDate": "2026-10-20T05:55:04Z",
+   "values": {
+    "time": "10/20/2026 5:55:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792475400000",
+   "createdDate": "2026-10-20T05:50:04Z",
+   "values": {
+    "time": "10/20/2026 5:50:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792475100000",
+   "createdDate": "2026-10-20T05:45:04Z",
+   "values": {
+    "time": "10/20/2026 5:45:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792474800000",
+   "createdDate": "2026-10-20T05:40:04Z",
+   "values": {
+    "time": "10/20/2026 5:40:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792474500000",
+   "createdDate": "2026-10-20T05:35:04Z",
+   "values": {
+    "time": "10/20/2026 5:35:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792474200000",
+   "createdDate": "2026-10-20T05:30:04Z",
+   "values": {
+    "time": "10/20/2026 5:30:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792473900000",
+   "createdDate": "2026-10-20T05:25:04Z",
+   "values": {
+    "time": "10/20/2026 5:25:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792473600000",
+   "createdDate": "2026-10-20T05:20:04Z",
+   "values": {
+    "time": "10/20/2026 5:20:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792473300000",
+   "createdDate": "2026-10-20T05:15:04Z",
+   "values": {
+    "time": "10/20/2026 5:15:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792473000000",
+   "createdDate": "2026-10-20T05:10:04Z",
+   "values": {
+    "time": "10/20/2026 5:10:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792472700000",
+   "createdDate": "2026-10-20T05:05:04Z",
+   "values": {
+    "time": "10/20/2026 5:05:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  },
+  {
+   "id": "fx-kb-1792472400000",
+   "createdDate": "2026-10-20T05:00:04Z",
+   "values": {
+    "time": "10/20/2026 5:00:00 AM",
+    "percentOccupied": 0,
+    "freeCompartments": 133,
+    "parts": 0,
+    "elements": 0,
+    "orders": 0,
+    "oldestPartMinutes": 0,
+    "oldestOrderNo": null,
+    "partsOver4h": 0,
+    "partsOver24h": 0,
+    "machineId": "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27"
+   }
+  }
+ ]
+}

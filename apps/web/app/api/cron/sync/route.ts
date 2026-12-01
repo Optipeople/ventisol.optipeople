@@ -1,5 +1,5 @@
-// Vercel Cron, every minute (vercel.json): scans, then documents, then a
-// chunk of an unfinished reconcile pass.
+// Vercel Cron, every minute (vercel.json): scans, then documents, then
+// machine data, then a chunk of an unfinished reconcile pass.
 //
 // maxDuration 60: the next run starts a minute later, so a longer one would
 // only meet its own lease. The run gives itself 45 seconds (SYNC_BUDGET_MS)

@@ -1,10 +1,11 @@
 // Orchestration: what the cron routes, the settings page and the report
 // pages start.
 //
-//   runSync       scans, then documents, then (with the time left) a chunk
-//                 of an unfinished reconcile pass.
-//   runReconcile  starts or continues a reconcile pass, and reads the
-//                 document list.
+//   runSync       scans, then documents, then machine data (machines.ts),
+//                 then (with the time left) a chunk of an unfinished
+//                 reconcile pass.
+//   runReconcile  starts or continues a reconcile pass, reads the document
+//                 list, and reads the last 7 days of machine data again.
 //   runRebuild    builds core.* again from raw.* (rebuildAll, always from the
 //                 start) and writes the search chunks again. Only a complete
 //                 rebuild drops the queues and the dead letters.
@@ -34,6 +35,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseNotConfiguredError, withService } from "@/lib/db";
 import { continueRebuild, rebuildAll, type ApplyResult } from "@/lib/readmodel";
 import { flushDocumentChanges, rebuildDocumentChunks, runDocumentSync, type DocumentSyncResult } from "./documents";
+import { runMachineReconcile, runMachineSync, type MachineSyncResult } from "./machines";
 import { getOptiCloud } from "./opticloud-service";
 import { reconcilePending, runScanReconcile, type ReconcileResult } from "./reconcile";
 import { flushScanChanges, runScanSync, type ScanSyncResult } from "./scans";
@@ -80,6 +82,8 @@ export type SyncRunResult =
       status: "done";
       scans: ScanSyncResult;
       documents: DocumentSyncResult;
+      /** Absent on a scans-only run (skipDocuments). */
+      machines?: MachineSyncResult;
       /** Present when an unfinished reconcile pass was continued. */
       reconcile?: ReconcileResult;
       durationMs: number;
@@ -88,7 +92,13 @@ export type SyncRunResult =
 
 export type ReconcileRunResult =
   | Skipped
-  | { status: "done"; scans: ReconcileResult; documents: DocumentSyncResult; durationMs: number }
+  | {
+      status: "done";
+      scans: ReconcileResult;
+      documents: DocumentSyncResult;
+      machines: MachineSyncResult;
+      durationMs: number;
+    }
   | { status: "error"; error: string };
 
 export type RebuildRunResult =
@@ -165,6 +175,8 @@ export async function runSync(options: RunSyncOptions): Promise<SyncRunResult> {
       const access = await getOptiCloud(now);
       const scans = await runScanSync({ now, access, deadline });
       const documents = await runDocumentSync({ now, access, deadline, maxFiles: options.skipDocuments ? 0 : undefined });
+      // Never throws, and keeps to its own share of the budget.
+      const machines = options.skipDocuments ? undefined : await runMachineSync({ now, access, deadline });
       let reconcile: ReconcileResult | undefined;
       if (access.status === "ok" && deadline - Date.now() >= MIN_RECONCILE_TIME_MS && (await reconcilePending())) {
         reconcile = await runScanReconcile({ now, access, deadline, resumeOnly: true });
@@ -173,7 +185,7 @@ export async function runSync(options: RunSyncOptions): Promise<SyncRunResult> {
       // goes on here, a chunk at a time. It does nothing when none is open.
       const left = deadline - Date.now();
       if (left >= MIN_RECONCILE_TIME_MS) await continueRebuild(now, { budgetMs: left });
-      return { status: "done" as const, scans, documents, reconcile, durationMs: Date.now() - started };
+      return { status: "done" as const, scans, documents, machines, reconcile, durationMs: Date.now() - started };
     });
   } catch (err) {
     // No database is a normal state on a machine without one: no noise.
@@ -211,7 +223,8 @@ export async function runReconcile(options: RunReconcileOptions): Promise<Reconc
         restart: options.restart,
       });
       const documents = await runDocumentSync({ now, access, deadline, forceList: true });
-      return { status: "done" as const, scans, documents, durationMs: Date.now() - started };
+      const machines = await runMachineReconcile({ now, access, deadline });
+      return { status: "done" as const, scans, documents, machines, durationMs: Date.now() - started };
     });
   } catch (err) {
     console.error("Reconcile run failed:", errorText(err));

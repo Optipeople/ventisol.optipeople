@@ -18,6 +18,8 @@ export const JOBS = {
   documents: "documents",
   reconcile: "reconcile",
   rebuild: "rebuild",
+  /** Machine data: the gateways' lists and the machine API (machines.ts). */
+  machines: "machines",
 } as const;
 
 export type JobName = (typeof JOBS)[keyof typeof JOBS];
@@ -29,6 +31,8 @@ export const PRIVATE = {
   lease: "lease:sync",
   pendingScans: "pending:scans",
   pendingOrders: "pending:orders",
+  /** Orders and local days with machine rows not yet handed to applyMachineChanges ({orderNos, localDays}). */
+  pendingMachines: "pending:machines",
   /** Orders the read model writer kept failing on, set aside so the rest goes on. */
   deadLetters: "deadletter:orders",
 } as const;

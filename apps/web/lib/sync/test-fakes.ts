@@ -98,6 +98,14 @@ export class FakeOptiCloud implements OptiCloudSource {
   brokenBlobs = new Set<string>();
   /** Awaited before every page is served, when set. */
   gate: Promise<void> | null = null;
+  /** The machine lists (VentisolSchirmerParts, ...) by name, in the order they were stored. Absent: no such list. */
+  machineLists: Record<string, MasterDataRow[]> = {};
+  /** Columns the API sorts as text (a String column such as the buffer's Time). */
+  sortsAsText = new Set<string>();
+  /** The machine API: answers by path ("/api/Report/GetRegisterStops"). A path without a route answers 404. */
+  apiRoutes = new Map<string, (params: URLSearchParams) => unknown>();
+  /** Every machine API call, as path?query. */
+  apiCalls: string[] = [];
 
   get access(): ServiceAccess {
     return { status: "ok", source: this };
@@ -108,6 +116,7 @@ export class FakeOptiCloud implements OptiCloudSource {
   }
 
   async findTableId(name: string): Promise<string | null> {
+    if (name in this.machineLists) return `table-${name}`;
     if (name === "VentisolScans") return this.hasScanTable ? SCANS_TABLE_ID : null;
     if (name === "VentisolOrderDocuments") return this.hasDocumentTable ? DOCUMENTS_TABLE_ID : null;
     return null;
@@ -115,6 +124,9 @@ export class FakeOptiCloud implements OptiCloudSource {
 
   async loadRowsPage(tableId: string, page: number, query: PageQuery = {}): Promise<SourcePage> {
     if (this.gate) await this.gate;
+    if (tableId.startsWith("table-Ventisol") && tableId !== SCANS_TABLE_ID && tableId !== DOCUMENTS_TABLE_ID) {
+      return this.machineListPage(tableId.slice(6), page, query);
+    }
     const isScans = tableId === SCANS_TABLE_ID;
     this.pageCalls.push(`${isScans ? "scans" : "documents"}:${page}`);
     let rows = isScans ? [...this.scans] : [...this.documents];
@@ -125,6 +137,44 @@ export class FakeOptiCloud implements OptiCloudSource {
     const total = Math.max(1, Math.ceil(rows.length / this.pageSize));
     rows = rows.slice((page - 1) * this.pageSize, page * this.pageSize);
     return { rows, totalPage: this.reportsTotal ? total : null, count: null };
+  }
+
+  private machineListPage(name: string, page: number, query: PageQuery): SourcePage {
+    this.pageCalls.push(`${name}:${page}`);
+    let rows = [...(this.machineLists[name] ?? [])];
+    if (this.honoursOrder && query.orderBy) {
+      const column = query.orderBy;
+      const raw = (r: MasterDataRow) => getValue(r.values, column);
+      const sign = query.ascending ? 1 : -1;
+      if (this.sortsAsText.has(column)) {
+        rows.sort((a, b) => sign * String(raw(a) ?? "").localeCompare(String(raw(b) ?? "")));
+      } else {
+        // ISO text, or the buffer's "12/1/2026 1:00:00 PM" (only its order matters here).
+        const time = (r: MasterDataRow) => parseScanTime(raw(r)) ?? (Date.parse(String(raw(r))) || 0);
+        rows.sort((a, b) => sign * (time(a) - time(b)));
+      }
+    }
+    const total = Math.max(1, Math.ceil(rows.length / this.pageSize));
+    rows = rows.slice((page - 1) * this.pageSize, page * this.pageSize);
+    return { rows, totalPage: this.reportsTotal ? total : null, count: null };
+  }
+
+  /** Pages read of one machine list. */
+  listPagesRead(name: string): number[] {
+    return this.pageCalls.filter((c) => c.startsWith(`${name}:`)).map((c) => Number(c.slice(name.length + 1)));
+  }
+
+  async getApi(path: string): Promise<unknown> {
+    this.apiCalls.push(path);
+    const [pathname, query = ""] = path.split("?");
+    const route = this.apiRoutes.get(pathname);
+    if (!route) throw new Error(`OptiCloud ${pathname} failed: 404.`);
+    return route(new URLSearchParams(query));
+  }
+
+  /** Machine API calls to one path, with their query. */
+  apiCallsTo(pathname: string): URLSearchParams[] {
+    return this.apiCalls.filter((c) => c.split("?")[0] === pathname).map((c) => new URLSearchParams(c.split("?")[1] ?? ""));
   }
 
   async getBlob(reference: string): Promise<Uint8Array> {
