@@ -1,0 +1,638 @@
+====================================================================================
+ VENTISOL - OPC UA DATA ACCESS - COMPLETE FINDINGS REPORT
+ Date: 2026-11-25         Test PC: this machine (Windows 11 Pro, user AS3000)
+ Sources: supplier email (only documentation available) + read-only tests on site
+====================================================================================
+
+ All tests were READ-ONLY (GetEndpoints, Browse, Read). Nothing was written to
+ the PLC, no subscriptions were created, no PLC/HMI/network settings changed.
+
+ Companion file (EVERY value that can be read, 7339 rows, opens in Excel):
+   C:\Users\AS3000\Documents\Ventisol_OPC-UA_alle_data_2026-11-25.csv
+   Columns: path ; node_id ; type ; value_1 ; value_2 (30 s later) ; changed
+
+ Legend used below:
+   FACT    = seen directly in the data / on the PC
+   GUESS   = my interpretation, must be confirmed with the supplier
+
+
+====================================================================================
+ 1. SUMMARY
+====================================================================================
+ - Connection works: opc.tcp://192.168.177.31:4840, anonymous login, no password.
+ - The PLC publishes 24 data blocks with 7339 readable values - FAR more than
+   the email describes. Available today, no supplier change needed.
+ - The most useful data, all available NOW:
+     * Piece counters (single parts + complete elements)       DB_HMI
+     * Machine state: automatic / setup / fault / ready         DB_Status, DB_Allgemein
+     * Active fault and warning words                           DB_HMI_Meldungen
+     * Where every element is right now: infeed (corner
+       cleaner), carriage, buffer, and the 4 OUTPUT STATIONS    DB_Daten_Transport
+     * Buffer contents (47 compartments x 5 positions)          DB_Puffer_Daten
+     * Elements that are complete and ready for output,
+       with timestamps                                          DB_Puffer_Vollstaendige_Elemente
+     * Carriage job list with timestamps                        DB_Fahrwagen_Bearbeitungsliste
+     * Buffer fill level (% occupied, free compartments)        DB_Logik_HMI
+ - The station block from the email (DB_Ausgabe_Anzeige_Monitor) does NOT exist
+   yet. BUT the 4 output stations are already visible in
+   DB_Daten_Transport.Station.Austransport[0..3] with the same 9 fields.
+ - The email's buffer index ranges are wrong: arrays are 0-based
+   (Fach[0..46], Position[0..4]), not 1..47 / 1..5.
+ - At test time (~14:00-14:30) the line was STOPPED IN FAULT (not in automatic),
+   so no values changed during the 30 s comparison. Live behaviour (how fast
+   values change) still has to be observed while the line is running.
+
+
+====================================================================================
+ 2. HOW WE CONNECT
+====================================================================================
+ Endpoint URL      : opc.tcp://192.168.177.31:4840
+ Server            : Siemens SIMATIC S7-1500, CPU name "-A301 CPU"
+                     (urn:SIMATIC.S7-1500.OPC-UA.Application:-A301 CPU)
+ Port              : 4840 open (4841 / 4843 closed). Ping OK.
+ Login             : Anonymous. No username/password needed - the server does
+                     not even offer username login. (The email's "same
+                     credentials as Vindunor" is not needed.)
+ Security endpoints (all accept Anonymous):
+     None             / None            <- used for the tests
+     Basic256Sha256   / Sign
+     Basic256Sha256   / SignAndEncrypt
+ Session timeout   : server grants max 30 s (client keeps session alive).
+ Read limits       : reads in batches of 100 nodes worked without problems.
+
+ Namespaces:
+   ns=0  http://opcfoundation.org/UA/
+   ns=1  urn:SIMATIC.S7-1500.OPC-UA.Application:-A301 CPU
+   ns=2  http://opcfoundation.org/UA/DI/
+   ns=3  http://www.siemens.com/simatic-s7-opcua      <- all PLC data is here
+   Root of all data blocks: ns=3;s=DataBlocksGlobal
+
+ Node ID format (Siemens symbolic):
+   ns=3;s="<DB>"."<member>"[index]."<member>"
+   Example:
+   ns=3;s="DB_Daten_Transport"."Station"."Austransport"[0]."Position"[0]."Element_ID"
+   (Browse names in the CSV are written with dots: Austransport.0.Position.0)
+
+ Technical note: the S7-1500 returns wrong results when an OPC UA Browse uses
+ a NodeClass filter - browse without a filter.
+
+
+====================================================================================
+ 3. THIS PC AND THE NETWORK
+====================================================================================
+ This PC is the line's OPERATOR PANEL PC (HMI):
+   - Runs Siemens WinCC Runtime Advanced V17 (process HmiRTm.exe), project
+     C:\ProgramData\Siemens\CoRtHmiRTm\HmiRTm\Projects\pdata.fwc (09.04.2025)
+   - WinCC talks to the PLC over S7 protocol (TCP 102) - not OPC UA.
+   - TeamViewer + RustDesk installed for remote support.
+
+ Network cards:
+   "Maschine"        192.168.177.30 /24   machine network (PLC = .31)
+   "Ventisol"        192.168.10.23  /24   company network (internet via here)
+   "LAN-Verbindung"  169.254.154.77 /16   not in use
+
+ Can we get the data from THIS PC instead of the PLC?  -> Not recommended.
+   - WinCC OPC DA server (OPC.SimaticHMI.CoRtHmiRTm) is installed/registered,
+     but almost certainly not enabled in the HMI project. Enabling it means the
+     supplier changing and reloading the HMI project on a production line.
+     OPC DA is old Windows-COM technology, and it only has HMI tags.
+   - WinCC OPC UA server: not running (port 4870 not open).
+   - WinCC writes no log files (no data logs / alarm logs found).
+   - Everything WinCC shows comes from the PLC anyway, and the PLC already
+     publishes it directly over OPC UA. -> Use the PLC.
+
+
+====================================================================================
+ 4. HOW THE LINE WORKS (as reconstructed from the data block names) - GUESS
+====================================================================================
+ The line is an automatic BUFFER / SORTING system for window parts (frames =
+ "Rahmen", sashes = "Fluegel"):
+
+   Upstream machine        Carriage            Buffer               Output
+   (corner cleaner,   -->  ("Fahrwagen") -->   47 compartments -->  4 output
+   "Eckenputzer")          + buffer            ("Fach") x 5         stations
+   element data handed     carriage            positions            ("Austransport
+   over via OPC UA         ("Puffer_                                 1-4")
+   (DB_Uebergabe_OPC)      Fahrwagen")
+
+ 1. A part leaves the corner cleaner. Its data (order, item, size, barcode...)
+    is handed to the PLC by another system via OPC UA (DB_Uebergabe_OPC).
+ 2. The carriage picks it up ("Holen") and stores it in a buffer compartment.
+    Preferred compartments: sashes from Fach 1, frames from Fach 21,
+    fast-movers/special builds from Fach 40 (DB_Logik_Parameter).
+ 3. When ALL parts of an element (e.g. frame + sash) are in the buffer, the
+    element is listed as "complete" (DB_Puffer_Vollstaendige_Elemente) with a
+    timestamp.
+ 4. The carriage/buffer carriage takes the parts out and delivers them to one
+    of the 4 output stations (DB_Daten_Transport.Station.Austransport).
+ 5. Counters count single parts and complete elements (DB_HMI.Produktionsdaten).
+ Operators can also search for an order and eject manually ("Suchen_Ausschleusen").
+
+
+====================================================================================
+ 5. OVERVIEW - ALL 24 DATA BLOCKS
+====================================================================================
+ Usefulness:  *** = core production data   ** = useful context
+              *   = technical / configuration   -  = not relevant / do not use
+
+ Data block                           Values  What it is                        Use
+ -----------------------------------  ------  --------------------------------  ---
+ DB_HMI                                   59  Piece counters, operating mode,   ***
+                                              e-stop, safety doors, screen no.
+ DB_Status                                25  Ready/fault/home/empty per area   ***
+ DB_Allgemein                             65  Plant operating mode, overall     ***
+                                              status, safety doors, PLC clock
+ DB_HMI_Meldungen                         99  Fault + warning words (alarms)    ***
+ DB_Daten_Transport                      279  Element data at every station     ***
+                                              (infeed, carriage, 4 outputs)
+ DB_Puffer_Daten                        2115  Buffer contents 47 x 5            ***
+ DB_Puffer_Vollstaendige_Elemente        630  Complete elements + timestamps    ***
+ DB_Fahrwagen_Bearbeitungsliste          162  Carriage jobs + timestamps        ***
+ DB_Logik_HMI                            738  Fill level, buffer overview,      **
+                                              search results, copies of
+                                              transfer data, HMI buttons
+ DB_Uebergabe_OPC                         13  Infeed handover from upstream     **
+ DB_Logik_Suchen_Auschleusen_Liste      1900  Operator search/eject list        *
+ DB_Ausgabe_HMI                          248  Output conveyors: status,         **
+                                              faults, function no., params
+ DB_Fahrwagen_HMI                        120  Carriage axes: position, faults   **
+ DB_Puffer_HMI                            98  Buffer axes: position, faults     **
+ DB_Quelle_Ziel                          128  Transport handshake bits          *
+ DB_Ausgabe_Parameter                    106  Output conveyor configuration     *
+ DB_Fahrwagen_Parameter                    6  Carriage configuration            *
+ DB_Fahrwagen_Sollwerte                  252  Carriage target positions         *
+ DB_Puffer_Fahrwagen_Sollwerte           220  Buffer carriage target positions  *
+ DB_Puffer_Parameter                      41  Buffer axis configuration         *
+ DB_Logik_Parameter                       17  Buffer layout parameters          *
+ DB_Safety_In / DB_Safety_Out             10  Safety signals                    *
+ F_SystemInfo_DB                           7  Safety program signatures         -
+ DB_Ausgabe_Anzeige_Monitor            (n/a)  From the email - NOT PUBLISHED    ***
+                                              yet (BadNodeIdUnknown)
+
+
+====================================================================================
+ 6. DETAILED DESCRIPTION WITH EXAMPLES (values read 2026-11-25 ~14:00-14:30)
+====================================================================================
+
+------------------------------------------------------------------------------------
+ 6.1 PRODUCTION COUNTERS - DB_HMI.Produktionsdaten                         ***
+------------------------------------------------------------------------------------
+ Path (under DB_HMI.Produktionsdaten)              Type    Example
+ Stueckzahl_Einzelelement_Gesamt                   UInt32  34343  (single parts, total)
+ Stueckzahl_Einzelelement_Tag                      UInt32   6463  (single parts, "day")
+ Stueckzahl_Einzelelement_Tag_Reset                Bool    False  (reset button - DO NOT WRITE)
+ Stueckzahl_Vollstaendiges Element_Gesamt          UInt32  12703  (complete elements, total)
+ Stueckzahl_Vollstaendiges Element_Tag             UInt32  12559  (complete elements, "day")
+ Stueckzahl_Vollstaendiges Element_Reset           Bool    False  (reset button - DO NOT WRITE)
+   NOTE: there is a SPACE in "Vollstaendiges Element" in the node name.
+
+ Use: output per hour/shift/day, part counter for OEE (Performance), trends.
+ Caveat: the "Tag" (day) counters are clearly NOT reset daily (12559 complete
+ elements "today" is impossible). They are probably only reset by the operator.
+ -> Use the TOTAL counters and calculate differences ourselves (delta per
+    shift/hour). Totals are UInt32, so no overflow concern.
+
+------------------------------------------------------------------------------------
+ 6.2 MACHINE STATE - DB_Status, DB_Allgemein, DB_HMI.Betriebsart           ***
+------------------------------------------------------------------------------------
+ DB_Status - one block per area: Gesamt (whole line), Uebergabe (handover),
+ Fahrwagen (carriage), Puffer (buffer), Ausgabe (output). Each has:
+   .Bereit        Bool   ready
+   .GS            Bool   in home position ("Grundstellung")
+   .HNTE          Bool   "Halt nach Taktende" = stop at end of cycle
+   .Leergefahren  Bool   line emptied
+   .Stoerung      Bool   FAULT
+ Example at test time:  Gesamt.Stoerung = True, Puffer.Stoerung = True,
+                        all .Bereit = False   -> line stopped in fault.
+
+ DB_Allgemein.Betriebsart_Anlage (operating mode):
+   Automatik.Status.Aktiv / .Vorgewaehlt          Bool  automatic active/selected
+   Automatik_Notbetrieb.Status.Aktiv              Bool  emergency-automatic mode
+   Einrichten.Status.Aktiv                        Bool  setup/manual mode
+   Grundstellung.Status.Aktiv / .Beendet          Bool  homing running / done
+   Automatik.Status.Leerfahren.*                  Bool  "run empty" mode
+   Automatik.Status.Halt_nach_Taktende.Roboter_1..3_in_Position  (3 robots?)
+   Wert_HMI                                       UInt16 mode as number (1)
+   Example: Automatik.Aktiv = False, Grundstellung.Beendet = True
+ DB_Allgemein.Status_Gesamt.{Bereit,GS,HNTE,Leergefahren,Stoerung}  (same idea)
+ DB_HMI.Betriebsart.{Automatik_aktiv, Einrichten_aktiv, GS_aktiv, Wert, ...}
+
+ Safety doors - DB_Allgemein.Schutztuere[0..3] and DB_HMI.Schutztuer.Bereich[0..3]:
+   Geschlossen_Verriegelt, Offen, Entriegelt, Angefordert, Notoeffnung,
+   Quittiert, Quittierbereit, Zustand(Byte);  DB_HMI.Schutztuer.Fehler
+   Example: doors 0+1 closed & acknowledged, doors 2+3 closed but NOT
+   acknowledged, Schutztuer.Fehler = True.
+ DB_HMI.Not_Halt.Allgemein (e-stop), DB_HMI.Druckluft_iO_Fehler (air pressure)
+ DB_HMI.Allgemein.Bildnummer = 20 (HMI screen shown), Text_Statusleiste = 5
+
+ PLC clock - DB_Allgemein.Betriebszeit:
+   Datum_Uhrzeit_DTL.{YEAR,MONTH,DAY,HOUR,MINUTE,SECOND}  e.g. 2026-11-25 13:21:31
+   NOTE: read at ~14:20 local time -> the PLC clock is most likely UTC
+   (Denmark = UTC+1). All PLC timestamps below are then UTC. GUESS - verify.
+
+ Use: machine state for OEE Availability (running = Automatik.Aktiv and no
+ Stoerung; fault = Stoerung; planned stop/setup = Einrichten), downtime
+ reasons per area (carriage vs buffer vs output), door-open time.
+
+------------------------------------------------------------------------------------
+ 6.3 ALARMS - DB_HMI_Meldungen.Meldungen                                   ***
+------------------------------------------------------------------------------------
+   Stör[0..40]      WORD   41 fault words, each bit = one fault message
+   Warnung[0..15]   WORD   16 warning words
+   Quit_HMI[0..20], Quit_SPS[0..20]  WORD  acknowledge words (DO NOT WRITE)
+ Active at test time:  Stör[12]=1, Stör[24]=8, Stör[25]=1, Stör[28]=1,
+                       Warnung[9]=1
+ The alarm TEXTS are in the HMI project (WinCC), not in the PLC. We need the
+ alarm list (word/bit -> text) from the supplier (export from TIA Portal).
+ Axis error codes also exist: Puffer_HMI.Puffer.Fahrachse.Status.FehlerID = 16,
+ Fahrwagen_HMI...FehlerID = 32783.
+ Use: downtime reason codes, top-10 faults, fault duration and frequency.
+
+------------------------------------------------------------------------------------
+ 6.4 WHERE IS EVERY ELEMENT RIGHT NOW - DB_Daten_Transport.Station        ***
+------------------------------------------------------------------------------------
+ Each slot has the standard element record (see section 7).
+   Station.Eckenputzer                    infeed from the corner cleaner (1 slot)
+   Station.Fahrwagen[0..4]                carriage (up to 5 parts)
+   Station.Puffer_Fahrwagen[0..4]         buffer carriage (up to 5 parts)
+   Station.Austransport[0..3].Position[0..4]   4 OUTPUT STATIONS x 5 positions
+
+ Example at test time:
+   Eckenputzer        : 58948 / 1 / 58948_1_001  func 100  2115 x 940
+   Fahrwagen[0]       : 58957 / 1 / 58957_1_001  func 200  1055 x 496  Scan ..0112
+   Fahrwagen[1]       : 58957 / 1 / 58957_1_001  func 200  1055 x 496  Scan ..0132
+   Puffer_Fahrwagen   : empty
+   Austransport[0] P0 : 58955 / 1 / 58955_1_001  func 200  2035 x 830
+   Austransport[1] P0 : 58955 / 1 / 58955_1_001  func 100  2085 x 900
+   Austransport[2] P0 : 58919 / 2 / 58919_2_001  func 801   600 x 600
+   Austransport[3] P0-P2 : order "40" / 1 / "40_1" func 101  788 x 1188
+                        (3 parts, Scan 00004001010402/0502/0602 - looks like
+                         TEST/dummy data, GUESS)
+   -> Order 58955 item 1: frame (100) at station 2 and sash (200) at station 1.
+
+ THIS IS VERY LIKELY THE SAME INFORMATION THE EMAIL'S STATION BLOCK
+ (DB_Ausgabe_Anzeige_Monitor) WILL SHOW - and it is available today.
+ Station numbering: Austransport[0..3] here vs. Austransport_1..4 in
+ DB_Ausgabe_HMI -> [0] = station 1 (GUESS, very likely).
+ A copy of the same data is in DB_Logik_HMI.Logik.Transfer_Daten.* (HMI copy).
+
+ Use: live view per station, time an element spends at each station, which
+ station is busy/idle, part tracking (Scan_ID) from infeed to output.
+
+------------------------------------------------------------------------------------
+ 6.5 OUTPUT STATIONS - DB_Ausgabe_HMI.Ausgabe.Austransport_1..4            **
+------------------------------------------------------------------------------------
+ Per station (Austransport_1..4):
+   aktiv                          Bool    station in use (all 4 = True)
+   Bearbeitung_Funktionsnummer    UInt16  function no. being processed
+                                          (station 3 = 800, others 0)
+   Anforderung                    Bool    request
+   Anforderung_Schnelllaeufer_Rahmen / _Fluegel   fast-mover frame/sash request
+   Transport.Status.{Aktiv,Bereit,Fehler_Aktiv,Fehlercode}   conveyor status
+   Pneumatik_1/2.Status.{Grundstellung,Arbeitsstellung,Fehler,Fehlercode.*}
+   Transport.Parameter.*          run times, speeds, sensors (configuration)
+   Start/Stopp/Tippen/Rueckwaerts/Steuern.*   HMI BUTTONS - DO NOT WRITE
+ Use: station fault/idle state, which function no. a station takes.
+
+------------------------------------------------------------------------------------
+ 6.6 INFEED HANDOVER - DB_Uebergabe_OPC.Kommunikation                      **
+------------------------------------------------------------------------------------
+   an_SPS.Daten.*        element record handed TO the PLC by an external system
+                         Example: 58948 / 1 / 58948_1_001 func 100 2115 x 940
+                         (= the element at the corner cleaner)
+   an_SPS.Handshake      UInt16  100
+   an_SPS.Life_Bit       Bool
+   von_SPS.Handshake     UInt16  0
+   von_SPS.Life_Bit      Bool
+ FACT: another system (probably the upstream machine / its software) already
+ WRITES element data into the PLC over OPC UA.
+ !! WE MUST NEVER WRITE TO THIS BLOCK - it would disturb production. !!
+ Reading is fine: each new record = a new part entering the line.
+ Use: count/identify parts entering the line, infeed rate, link to orders.
+
+------------------------------------------------------------------------------------
+ 6.7 CARRIAGE JOB LIST - DB_Fahrwagen_Bearbeitungsliste.Auftrag            ***
+------------------------------------------------------------------------------------
+   Holen.Daten.*                     element the carriage is fetching now
+   Holen.Fachnummer_Quelle/_Ziel     source/target compartment
+   Holen.Zeitstempel_Bearbeitung.*   DTL timestamp
+     Example: 58948_1_001 func 100, timestamp 2026-11-25 13:21:33
+   Ausgabe[0..3].Daten.Element_ID / Funktionsnummer
+   Ausgabe[0..3].Daten.Fachnummer[0..10]   compartments holding the parts
+   Ausgabe[0..3].Daten.Zeitstempel.*       when the element became complete
+   Ausgabe[0..3].Fachnummer_Quelle / _Ziel
+   Ausgabe[0..3].Zeitstempel_Bearbeitung.* when the output job was processed
+     Example Ausgabe[0]: 58957_1_001 func 801, parts in Fach 6, 27, 27,
+       complete at 07:04:35, processed 13:19:18 (PLC time)
+     Empty entries have dummy dates (2099-01-01 / 2070-01-01).
+   Manuelle_Ausgabe.*                manual output job (operator)
+ Use: REAL TIMESTAMPS from the PLC -> waiting time in buffer per element
+ (complete -> output), carriage job cycle times.
+
+------------------------------------------------------------------------------------
+ 6.8 BUFFER CONTENTS - DB_Puffer_Daten.Puffer_1                           ***
+------------------------------------------------------------------------------------
+   Fach[0..46].Position[0..4].<element record>   (2115 values, 0-based!)
+   Fach[47] / Position[5] -> BadNodeIdInvalid (out of range).
+   Empty position: strings empty, Element_ID "0", numbers 0.
+ At 14:00 snapshot: 47/47 compartments occupied, 48 parts; normally only
+ Position[0] used (Fach[26] had 2 parts). Full table in section 12.
+ Buffer layout (DB_Logik_Parameter.Puffer.Puffer): 1 buffer, 47 compartments,
+ 5 positions each, compartment 3000 mm long x 2800 mm high, gap 170 mm.
+ Use: buffer stock per order, how long parts wait, which orders are blocked.
+
+------------------------------------------------------------------------------------
+ 6.9 COMPLETE ELEMENTS - DB_Puffer_Vollstaendige_Elemente.Element[0..29]   ***
+------------------------------------------------------------------------------------
+   Element_ID, Funktionsnummer, Fachnummer[0..10] (compartments of the parts),
+   Zeitstempel (DTL) = when the element became complete. 30 entries
+   (Logik_Parameter.Vollstaendige_Elemente.Anzahl_Eintraege = 30).
+   Examples:
+     [0] 58930_1_001  func 801  Fach 41      complete 2026-11-24 13:25:11
+     [1] 58955_1_001  func 801  Fach 44      complete 2026-11-25 13:xx:59
+     [2] 58919_2_001  func 801  Fach 40      complete 2026-11-25 10:05:53
+     [3] empty (Element_ID "0", dummy date 1999-09-09)
+ Use: queue of elements ready for output, lead time (complete -> output).
+
+------------------------------------------------------------------------------------
+ 6.10 HMI LOGIC - DB_Logik_HMI.Logik                                        **
+------------------------------------------------------------------------------------
+   Puffer_Fuellstand.Prozent_Belegt        96   (% buffer occupied)
+   Puffer_Fuellstand.Anzahl_freie_Faecher   2   (free compartments)
+   Pufferuebersicht.Daten_Pufferfach[0..46].{Auftrag, Auftrag_Position,
+       Hoehe_Breite}   e.g. '58959' / '1' / '2069 mm x 906 mm'
+   Fahrwagen_aktive_Auftraege[0..3].{Auftragsnummer, Auftragsposition,
+       Fachnummer}     e.g. '58957' / '1' / Fach 27
+   Fehler.Fahrwagen_Logik.{aktiv, Nummer}   aktiv = True at test time
+   Step_Fahrwagen_Logik                     step number of carriage sequence
+   Puffer_Fachanzeige.*                     compartment shown on HMI screen
+   Suchen_Ausschleusen.*                    operator search (order 58919, 4 hits)
+   Transfer_Daten.*                         copy of DB_Daten_Transport.Station
+   Pop_up.*, Puffer_Daten.Daten_loeschen, Dummy_Daten_erstellen,
+   Pufferfach_sperren.*, Servicepositionen.*  -> HMI BUTTONS, DO NOT WRITE
+ Use: buffer fill level KPI (simple and valuable), active orders.
+
+------------------------------------------------------------------------------------
+ 6.11 SEARCH / EJECT LIST - DB_Logik_Suchen_Auschleusen_Liste.Eintrag[0..99] *
+------------------------------------------------------------------------------------
+   Result list of the operator's order search on the HMI (element record +
+   Fachnummer_Quelle + Ausgabestelle_Ziel). Changes only when operators search.
+   Low value for us.
+
+------------------------------------------------------------------------------------
+ 6.12 DRIVES / AXES - DB_Fahrwagen_HMI, DB_Puffer_HMI                       **
+------------------------------------------------------------------------------------
+   Fahrwagen.Fahrachse (carriage travel axis), Fahrwagen.Kippachse (tilt axis),
+   Puffer.Fahrachse, Puffer.Transportachse; each with
+   Status.{Istposition, Referenziert, Freigegeben, FehlerAktiv, FehlerID,
+   BremseOffen} and Parameter.{Beschleunigung, Verzoegerung, ...}
+     Example: Fahrwagen Fahrachse Istposition 9635.678, FehlerID 32783
+              Puffer Fahrachse Istposition 8312.954, FehlerAktiv True, FehlerID 16
+              Puffer Transportachse Referenziert False, FehlerAktiv True
+   Transport_1/_2.Status.{Aktiv,Bereit,Fehler_Aktiv,Fehlercode}
+ Use: fault diagnosis, movement/utilisation of the carriage (position changes),
+ possibly maintenance indicators (distance travelled). Start/Stop/Referenzfahrt/
+ Bremse_Oeffnen are commands - DO NOT WRITE.
+
+------------------------------------------------------------------------------------
+ 6.13 CONFIGURATION / SETPOINTS (static)                                     *
+------------------------------------------------------------------------------------
+   DB_Fahrwagen_Sollwerte, DB_Puffer_Fahrwagen_Sollwerte: target positions for
+     every compartment (Puffer_Fach[0..46].Position), output stations, service,
+     home position. e.g. Puffer_Fach Position 1382.0, Service 3000.0
+   DB_Ausgabe_Parameter, DB_Puffer_Parameter, DB_Fahrwagen_Parameter:
+     conveyor run times, speeds, acceleration, Baugruppe/Variante.
+   DB_Logik_Parameter: buffer layout, preferred compartments
+     (Fluegel from Fach 1, Rahmen from Fach 21, Schnelllaeufer/Sonderbau 40).
+ Use: documentation only. Not needed for monitoring.
+
+------------------------------------------------------------------------------------
+ 6.14 TRANSPORT HANDSHAKE - DB_Quelle_Ziel.Transport                         *
+------------------------------------------------------------------------------------
+   Quelle_IN/OUT[0..7], Ziel_IN/OUT[0..7]: Anforderung, Freigabe, Fertig,
+   Ein-/Austransport_aktiv bits between transport stations. All False at test
+   time (line stopped). Could show material flow events while running.
+
+------------------------------------------------------------------------------------
+ 6.15 SAFETY - DB_Safety_In, DB_Safety_Out, F_SystemInfo_DB                  -
+------------------------------------------------------------------------------------
+   Automatik_aktiv, Einrichten_aktiv, Schutztuer_1/2_entriegelt, Not_Halt_IO,
+   Fahrwagenbereich_IO, Sicherheitsbereich_1_IO, ...; F_SystemInfo_DB holds
+   safety program signatures. Read-only context; nothing for us to use beyond
+   e-stop/door status (already in DB_HMI / DB_Allgemein).
+
+------------------------------------------------------------------------------------
+ 6.16 STATION DISPLAY BLOCK FROM THE EMAIL - DB_Ausgabe_Anzeige_Monitor     ***
+------------------------------------------------------------------------------------
+   NOT PUBLISHED YET (BadNodeIdUnknown). Supplier said they still have to
+   update data blocks. Expected content: per station Anzeige_Ausgabestelle[i]
+   .Position[0].<element record> = the element currently at each station
+   (shown on the station display). See 6.4 - DB_Daten_Transport already holds
+   the same kind of data. Ask the supplier what the new block adds.
+
+
+====================================================================================
+ 7. THE ELEMENT RECORD (used in buffer, stations, carriage, handover, lists)
+====================================================================================
+ Field              Type    Meaning (email)                  Example
+ -----------------  ------  -------------------------------  --------------
+ Auftrag            STRING  Order number                     '58957'
+ Auftrag_Position   STRING  Item position within the order   '1'
+ Element_ID         STRING  ID of the element                '58957_1_001'
+ Anzahl_Fluegel     Byte    Number of sashes                 1
+ Funktionsnummer    UInt16  Function code                    200
+ Scan_ID            STRING  Barcode of the physical part     '05895701010112'
+ Hoehe              UInt16  Height (mm)                      1055
+ Breite             UInt16  Width (mm)                       496
+ Aufliegende_Seite  UInt16  Base side (mm) - side it lies on 1055
+
+ Observations (FACT):
+ - Element_ID = <Auftrag>_<Auftrag_Position>_<3-digit no.>
+ - Element_ID is NOT unique: one element (window) has several parts (frame +
+   sash), all with the same Element_ID but different Scan_IDs.
+   -> Scan_ID = unique key per physical part, Element_ID = the window.
+ - Aufliegende_Seite always equals Hoehe or Breite.
+ - Funktionsnummer values seen: 100, 101, 200, 800, 801, 802.
+ - Scan_ID = "0" + order (5 digits) + further digits, e.g. 0 58959 01 01 01 12
+
+ Interpretation (GUESS - confirm):
+ - Parts of the same element come in pairs 100/200 and 801/802. The 100/801
+   part is always ~50-70 mm bigger than the 200/802 part
+   -> 100 / 801 = FRAME (Rahmen),  200 / 802 = SASH (Fluegel).
+ - The 13th digit of Scan_ID matches: ..0x = frame (100/801), ..1x = sash
+   (200/802). The digits before encode item and part number.
+ - 100/200 vs 801/802 probably = different product types / processing.
+
+
+====================================================================================
+ 8. WHAT WE COULD USE THIS DATA FOR
+====================================================================================
+ Use case                          Data needed                        Available
+ --------------------------------  ---------------------------------  ---------
+ 1. OEE - Availability             DB_Allgemein/DB_HMI Betriebsart     YES
+    (running / fault / setup)      + DB_Status.*.Stoerung
+ 2. OEE - Performance / output     DB_HMI.Produktionsdaten totals      YES
+    per hour/shift                 (delta), or count elements leaving
+                                   Austransport
+ 3. Downtime reasons               DB_HMI_Meldungen Stör/Warnung bits  YES (texts
+                                   + area Stoerung in DB_Status         needed)
+ 4. Live line view                 Station slots, carriage, buffer     YES
+    (what is where right now)      fill level
+ 5. Station view (4 outputs):      DB_Daten_Transport.Station.         YES
+    element per station, busy/     Austransport[0..3]                  (+ new DB
+    idle time, time per element                                        later)
+ 6. Part traceability              Scan_ID through Eckenputzer ->      YES
+    (infeed -> buffer -> output)   Fahrwagen -> Puffer -> Austransport
+ 7. Order progress                 Auftrag in buffer / complete list / YES
+    (which parts of an order are   stations
+    in, complete, delivered)
+ 8. Buffer KPIs                    Prozent_Belegt, freie Faecher,      YES
+    (fill level, waiting time,     Vollstaendige_Elemente timestamps,
+    "buffer full" stops)           Bearbeitungsliste timestamps
+ 9. Lead time per element          Complete-timestamp vs output time   YES
+                                   (PLC timestamps)
+ 10. Product mix                   Funktionsnummer, Hoehe/Breite,      YES
+                                   Anzahl_Fluegel
+ 11. Fault diagnosis / maintenance Axis FehlerID, conveyor Fehlercode, YES
+                                   door/air/e-stop status
+
+ Recommended start set (small, high value, ~60 nodes):
+   DB_HMI.Produktionsdaten.* (counters)
+   DB_Allgemein.Betriebsart_Anlage.*.Status.Aktiv + Status_Gesamt.*
+   DB_Status.*.Stoerung / .Bereit
+   DB_HMI_Meldungen.Meldungen.Stoer[*] + Warnung[*]
+   DB_Daten_Transport.Station.Austransport[0..3].Position[0].Element_ID/Scan_ID
+   DB_Logik_HMI.Logik.Puffer_Fuellstand.*
+ Poll every 2-5 s (or OPC UA subscription), store changes with our own time.
+
+
+====================================================================================
+ 9. CAVEATS
+====================================================================================
+ - Line was stopped in fault during the test: nothing changed in 30 s. We have
+   NOT yet seen how the data behaves while producing (e.g. whether station
+   slots are cleared when a part leaves). -> Repeat the dump while running.
+ - Many nodes are HMI buttons/commands (Start, Stopp, Tippen, Reset, Quit,
+   Daten_loeschen, Dummy_Daten_erstellen, Steuern.*, DB_Uebergabe_OPC ...).
+   OPC UA would allow writing them (anonymous!). Our client must be strictly
+   READ-ONLY. Never write anything to this PLC.
+ - PLC clock is probably UTC (see 6.2). Verify before using PLC timestamps.
+ - "Tag" counters are not daily counters (see 6.1).
+ - Alarm texts are not in the PLC - need the alarm list from the supplier.
+ - Austransport[3] holds what looks like test data (order "40").
+ - Index base: Siemens arrays here are 0-based. HMI names use 1..4 for the
+   stations (Austransport_1..4) while data arrays use [0..3].
+ - If the supplier changes/reloads the PLC program, node IDs can change.
+
+
+====================================================================================
+ 10. OPEN POINTS / QUESTIONS FOR THE SUPPLIER
+====================================================================================
+ 1. Publish DB_Ausgabe_Anzeige_Monitor over OPC UA - and what does it add
+    compared with DB_Daten_Transport.Station.Austransport[0..3]?
+ 2. Station index: Anzeige_Ausgabestelle[0..3] or [1..4]? Is
+    Austransport[0] = output station 1?
+ 3. Buffer arrays are 0-based (Fach[0..46], Position[0..4]) - email says
+    1..47 / 1..5. Please confirm.
+ 4. Alarm list: text for each bit in DB_HMI_Meldungen Stör[0..40] /
+    Warnung[0..15] (TIA Portal export).
+ 5. Meaning of Funktionsnummer (100, 101, 200, 800, 801, 802) - frame/sash?
+ 6. Meaning of the Scan_ID digits.
+ 7. Is the PLC clock UTC or local time?
+ 8. When are the "_Tag" counters reset?
+ 9. Are station slots cleared when a part leaves the station?
+ 10. Which system writes DB_Uebergabe_OPC (upstream OPC client)?
+ 11. Anonymous access incl. write access is open - intended? (We only read.)
+ 12. Tell them when we plan to install (they asked).
+
+
+====================================================================================
+ 11. TEST TOOLS & FILES
+====================================================================================
+ Report files (Documents):
+   Ventisol_OPC-UA_Komplet_Rapport_2026-11-25.txt   this report
+   Ventisol_OPC-UA_alle_data_2026-11-25.csv          ALL 7339 values
+   (this report replaces the first report - all its content is included)
+
+ Tools (TEMP folder - may be cleared on reboot/cleanup, copy if needed):
+   C:\Users\AS3000\AppData\Local\Temp\claude\9519414f725d5b3e\a0c93a27-9ec2-4f4a-b3c6-435443677e56\scratchpad\opcua-test\
+     runtime\              portable Python 3.12.7 + asyncua 2.1.0 (not
+                           installed system-wide; delete folder = gone)
+     tool\opcua_test.py    connection test: endpoints, login, stations, buffer
+     tool\dump_all.py      full read-only dump of ALL data blocks (2 snapshots)
+     tool\browse_dbs.py    lists the published data blocks
+     tool\probe_bounds.py  checks buffer array bounds
+
+ Run (PowerShell):
+   $s = "C:\Users\AS3000\AppData\Local\Temp\claude\9519414f725d5b3e\a0c93a27-9ec2-4f4a-b3c6-435443677e56\scratchpad\opcua-test"
+   & "$s\runtime\tools\python.exe" -I "$s\tool\opcua_test.py" --buffer
+   & "$s\runtime\tools\python.exe" -I "$s\tool\dump_all.py" "$s\dump.csv" 30
+     (dump_all: 2nd argument = seconds between the two snapshots; run it while
+      the line is producing to see which values change)
+
+
+====================================================================================
+ 12. BUFFER SNAPSHOT (DB_Puffer_Daten, 2026-11-25 14:00, occupied positions)
+====================================================================================
+ Fach Pos Auftrag Pos Element_ID  Fluegel Funktion Scan_ID        Hoehe Breite Aufl.
+ ---- --- ------- --- ----------- ------- -------- -------------- ----- ------ -----
+    0   0 58959   1   58959_1_001 1       200      05895901010112 2069  906    906
+    1   0 58958   2   58958_2_001 1       802      05895802010112 1121  1236   1121
+    2   0 58958   3   58958_3_001 1       801      05895803010102 1200  1300   1200
+    3   0 58961   1   58961_1_002 1       802      05896101010212 921   767    921
+    4   0 58928   1   58928_1_001 1       200      05892801010112 2135  805    805
+    5   0 58957   1   58957_1_001 2       801      05895701010102 1125  1470   1125
+    6   0 58932   1   58932_1_001 1       200      05893201010112 1950  904    904
+    7   0 58958   4   58958_4_001 1       802      05895804010112 851   586    851
+    8   0 58961   1   58961_1_001 1       801      05896101010102 975   821    975
+    9   0 58959   1   58959_1_002 1       200      05895901010212 2069  906    906
+   10   0 58948   1   58948_1_003 1       200      05894801010312 2065  870    870
+   11   0 58948   1   58948_1_004 1       200      05894801010412 2065  870    870
+   12   0 58961   1   58961_1_002 1       801      05896101010202 975   821    975
+   13   0 58941   1   58941_1_001 1       200      05894101010122 2130  806    806
+   14   0 58946   1   58946_1_001 1       801      05894601010102 1320  1300   1320
+   15   0 58947   1   58947_1_001 1       200      05894701010112 2000  804    804
+   16   0 58919   1   58919_1_001 1       200      05891901010112 2071  878    878
+   17   0 58959   1   58959_1_002 1       100      05895901010202 2116  976    2116
+   18   0 58932   1   58932_1_001 1       100      05893201010102 2000  980    2000
+   19   0 58958   3   58958_3_001 1       802      05895803010112 1146  1246   1146
+   20   0 58947   1   58947_1_001 1       100      05894701010102 2050  880    2050
+   21   0 58948   1   58948_1_001 1       200      05894801010112 2065  870    870
+   22   0 58958   6   58958_6_001 1       802      05895806010112 1066  1241   1066
+   23   0 58919   2   58919_2_001 1       801      05891902010102 600   600    600
+   24   0 58958   8   58958_8_001 1       802      05895808030112 1146  931    1146
+   25   0 58958   5   58958_5_001 1       801      05895805010102 1120  1285   1120
+   26   0 58957   1   58957_1_001 1       200      05895701010112 1055  496    1055
+   26   1 58957   1   58957_1_001 1       200      05895701010132 1055  496    1055
+   27   0 58958   4   58958_4_001 1       801      05895804010102 905   640    905
+   28   0 58958   7   58958_7_001 1       200      05895807010112 2085  915    915
+   29   0 58958   6   58958_6_001 1       801      05895806010102 1120  1295   1120
+   30   0 58970   1   58970_1_001 1       200      05897001010112 1843  798    798
+   31   0 58946   1   58946_1_001 1       200      05894601010122 611   1230   611
+   32   0 58958   5   58958_5_001 1       802      05895805010112 1066  1231   1066
+   33   0 58948   1   58948_1_002 1       200      05894801010212 2065  870    870
+   34   0 58958   1   58958_1_001 1       200      05895801010122 2090  896    896
+   35   0 58958   8   58958_8_001 0       801      05895808020102 2135  985    2135
+   36   0 58958   8   58958_8_001 1       801      05895808030102 2135  985    2135
+   37   0 58966   1   58966_1_001 1       200      05896601010112 2103  1130   1130
+   38   0 58959   1   58959_1_001 1       100      05895901010102 2116  976    2116
+   39   0 58919   2   58919_2_001 1       802      05891902010112 546   546    546
+   40   0 58930   1   58930_1_001 2       801      05893001010102 2390  2390   2390
+   41   0 58966   1   58966_1_001 1       100      05896601010102 2150  1200   2150
+   42   0 58919   1   58919_1_002 1       200      05891901010212 2071  878    878
+   43   0 58955   1   58955_1_001 0       801      05895501020102 2085  415    2085
+   44   0 58958   2   58958_2_001 1       801      05895802010102 1175  1290   1175
+   45   0 58961   1   58961_1_001 1       802      05896101010112 921   767    921
+   46   0 58930   2   58930_2_001 2       801      05893002010102 2390  2390   2390
+
+
+====================================================================================
+ 13. CHANGES MADE ON THIS PC TODAY (for reference)
+====================================================================================
+ - RustDesk 1.5.3 installed (official signed MSI) as Windows service
+   "RustDesk Service", start type Automatic, auto-restart on failure.
+   RustDesk ID: 208161432. No permanent password set yet.
+ - Portable Python + test tools in the TEMP folder (section 11).
+ - Report files in Documents (section 11).
+ Nothing was changed on the PLC, the HMI (WinCC) or the network.
+====================================================================================
