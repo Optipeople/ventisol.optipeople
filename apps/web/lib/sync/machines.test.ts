@@ -327,7 +327,9 @@ describe("runMachineSync", () => {
     const again = await sync(FIX_NOW + 60_000, { force: true });
     expect(again.inserted).toBe(0);
     expect(again.changed).toBe(0);
-    expect(applyMachineChanges).toHaveBeenCalledTimes(1);
+    // The second run still refreshes today, with nothing handed over.
+    expect(applyMachineChanges).toHaveBeenCalledTimes(2);
+    expect(applyMachineChanges.mock.calls[1][0]).toEqual({ orderNos: [], localDays: [] });
   });
 
   it("updates a changed row and hands over its old and new order", async () => {

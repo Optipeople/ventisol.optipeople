@@ -512,7 +512,15 @@ export async function flushMachineChanges(now: number): Promise<MachineApplyOutc
   );
   const orderNos = pending?.value.orderNos ?? [];
   const localDays = pending?.value.localDays ?? [];
-  if (orderNos.length === 0 && localDays.length === 0) return { status: "none" };
+  if (orderNos.length === 0 && localDays.length === 0) {
+    // Nothing changed, but today's machine station days move with the clock.
+    try {
+      await applyMachineChanges({ orderNos: [], localDays: [] }, now);
+      return { status: "none" };
+    } catch (error) {
+      return { status: "error", error: error instanceof Error ? error.message : String(error) };
+    }
+  }
   try {
     const result = await applyMachineChanges({ orderNos, localDays }, now);
     // Only what was handed over goes: rows queued meanwhile stay.
