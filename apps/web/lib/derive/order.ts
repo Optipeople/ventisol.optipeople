@@ -9,6 +9,7 @@ import type { Scan } from "@/lib/scans";
 import { addDays, dayKey, dayStart } from "@/lib/time";
 import { isoWeekMonday, workingMsBetween } from "./calendar";
 import { forecastOrder, type ForecastInput } from "./forecast";
+import { machineEventsByOrder, orderMachine, type OrderMachine } from "./machine";
 import { endOrNow, pairHistory, type PairedInterval } from "./pairing";
 import {
   DEFAULT_PARAMS,
@@ -127,8 +128,21 @@ interface ElementState {
   group: ExpectedGroup | undefined;
 }
 
-type Bucket = "asmWork" | "asmWait" | "waitPack" | "packWork";
-const BUCKETS: Bucket[] = ["asmWork", "asmWait", "waitPack", "packWork"];
+type Bucket = "schirmer" | "waitKmw" | "kmwWork" | "kmwWait" | "buffer" | "asmWork" | "asmWait" | "waitPack" | "packWork";
+const BUCKETS: Bucket[] = ["schirmer", "waitKmw", "kmwWork", "kmwWait", "buffer", "asmWork", "asmWait", "waitPack", "packWork"];
+
+/** The step each bucket counts to. */
+const BUCKET_STEP: Record<Bucket, StepKey> = {
+  schirmer: "schirmer",
+  waitKmw: "wait_kmw",
+  kmwWork: "kmw",
+  kmwWait: "kmw",
+  buffer: "buffer",
+  asmWork: "assembly",
+  asmWait: "assembly",
+  waitPack: "wait_packing",
+  packWork: "packing",
+};
 
 interface BucketTotals {
   ms: number;
@@ -139,59 +153,87 @@ interface BucketTotals {
 
 /**
  * Splits [start, end) between the steps. Every instant goes to exactly one
- * bucket:
+ * bucket (docs/read-model.md §5):
  *   1. an element of the order is at an assembly station: Montage, work
  *   2. else one is at the packing station: Pakning, work
- *   3. else nothing is being worked on: Montage (wait) while assembly work
- *      still lies ahead, otherwise Venter før pakning.
- * So assembly wins an overlap with packing. With check-outs, the caller hands
- * in the span from the first to the last as one packing pass (Pakning work
- * while no element is at assembly, docs/read-model.md §5).
+ *   3. else a frame of the order is in a KMW welding or corner cleaning run:
+ *      KMW, work
+ *   4. else between the first and the last Schirmer label: Schirmer
+ *   5. else a part of the order is in the buffer: Buffer
+ *   6. else nothing is being worked on. Before the order's first scan, the
+ *      machine step it waits in: Venter før KMW until the first weld, KMW
+ *      (waiting) until the last KMW run ends, then Buffer (with no KMW or
+ *      buffer data at all, Venter før KMW). From the first scan on: Montage
+ *      (wait) while assembly work still lies ahead, otherwise Venter før
+ *      pakning.
+ * So assembly wins an overlap with packing, and both win over the machines.
+ * Without machine events rules 3 to 5 never apply and rule 6 starts at the
+ * first scan, which is the start: the scan-only split. With check-outs, the
+ * caller hands in the span from the first to the last as one packing pass
+ * (Pakning work while no element is at assembly, docs/read-model.md §5).
  */
 function partition(
   counted: PairedInterval[],
+  machine: OrderMachine | null,
+  scanStart: number,
   start: number,
   end: number,
   now: number,
   assemblyAheadAtEnd: boolean,
   calendar: WorkCalendar
-): Record<Bucket, BucketTotals> {
+): { totals: Record<Bucket, BucketTotals>; lastBucket: Bucket | null } {
   const totals = Object.fromEntries(
     BUCKETS.map((b) => [b, { ms: 0, workingMs: 0, first: null, last: null }])
   ) as Record<Bucket, BucketTotals>;
-  if (!(end > start)) return totals;
+  if (!(end > start)) return { totals, lastBucket: null };
 
-  const clipped = counted
-    .map((iv) => ({ kind: iv.stationKind, s: Math.max(iv.start, start), e: Math.min(endOrNow(iv, now), end) }))
+  type Kind = "assembly" | "packing" | "kmw" | "schirmer" | "buffer";
+  const clipped = [
+    ...counted.map((iv) => ({ kind: iv.stationKind as Kind, s: iv.start, e: endOrNow(iv, now) })),
+    ...(machine?.kmwRuns ?? []).map(([s, e]) => ({ kind: "kmw" as Kind, s, e })),
+    ...(machine?.schirmer ? [{ kind: "schirmer" as Kind, s: machine.schirmer[0], e: machine.schirmer[1] }] : []),
+    ...(machine?.bufferRuns ?? []).map(([s, e]) => ({ kind: "buffer" as Kind, s, e })),
+  ]
+    .map((c) => ({ kind: c.kind, s: Math.max(c.s, start), e: Math.min(c.e, end) }))
     .filter((c) => c.e > c.s);
   const lastAssemblyEnd = Math.max(start, ...clipped.filter((c) => c.kind === "assembly").map((c) => c.e));
-  const points = [...new Set([start, end, ...clipped.flatMap((c) => [c.s, c.e])])].sort((a, b) => a - b);
+  const points = [...new Set([start, end, scanStart, ...clipped.flatMap((c) => [c.s, c.e])])]
+    .filter((p) => p >= start && p <= end)
+    .sort((a, b) => a - b);
+  const kmwStart = machine?.kmw?.[0] ?? null;
+  const kmwEnd = machine?.kmw?.[1] ?? null;
+  const hasLater = machine != null && (machine.kmw != null || machine.buffer != null);
 
+  let lastBucket: Bucket | null = null;
   for (let i = 0; i + 1 < points.length; i++) {
     const p = points[i];
     const q = points[i + 1];
-    let assembly = false;
-    let packing = false;
-    for (const c of clipped) {
-      if (c.s <= p && c.e >= q) {
-        if (c.kind === "assembly") assembly = true;
-        else packing = true;
-      }
-    }
-    const bucket: Bucket = assembly
-      ? "asmWork"
-      : packing
-        ? "packWork"
-        : p < lastAssemblyEnd || assemblyAheadAtEnd
-          ? "asmWait"
-          : "waitPack";
+    const on = new Set<Kind>();
+    for (const c of clipped) if (c.s <= p && c.e >= q) on.add(c.kind);
+    let bucket: Bucket;
+    if (on.has("assembly")) bucket = "asmWork";
+    else if (on.has("packing")) bucket = "packWork";
+    else if (on.has("kmw")) bucket = "kmwWork";
+    else if (on.has("schirmer")) bucket = "schirmer";
+    else if (on.has("buffer")) bucket = "buffer";
+    else if (p < scanStart) {
+      bucket =
+        kmwStart != null && p < kmwStart
+          ? "waitKmw"
+          : kmwEnd != null && p < kmwEnd
+            ? "kmwWait"
+            : hasLater
+              ? "buffer"
+              : "waitKmw";
+    } else bucket = p < lastAssemblyEnd || assemblyAheadAtEnd ? "asmWait" : "waitPack";
     const t = totals[bucket];
     t.ms += q - p;
     t.workingMs += workingMsBetween(p, q, calendar);
     t.first ??= p;
     t.last = q;
+    lastBucket = bucket;
   }
-  return totals;
+  return { totals, lastBucket };
 }
 
 function deriveOne(
@@ -199,6 +241,7 @@ function deriveOne(
   scans: Scan[],
   intervals: PairedInterval[],
   info: OrderInfo | null,
+  machine: OrderMachine | null,
   ctx: DeriveContext
 ): DerivedOrder {
   const { now, calendar } = ctx;
@@ -281,8 +324,11 @@ function deriveOne(
 
   // Packed.
   const inGroup = (g: ExpectedGroup, list: ElementState[]) => list.filter((el) => el.group === g).length;
-  const firstScan = Math.min(...scans.map((s) => s.time));
-  const lastScan = Math.max(...scans.map((s) => s.time));
+  // An order with machine events and no scan yet: its machine events stand in
+  // for first and last scan (docs/read-model.md §4, Start).
+  const scanned = scans.length > 0;
+  const firstScan = scanned ? Math.min(...scans.map((s) => s.time)) : (machine as OrderMachine).firstAt;
+  const lastScan = scanned ? Math.max(...scans.map((s) => s.time)) : (machine as OrderMachine).lastAt;
   let packed: boolean;
   let assemblyComplete: boolean;
   if (hasDocument) {
@@ -306,14 +352,27 @@ function deriveOne(
 
   // The span and its split into steps. Check-outs have no length of their
   // own: from the first to the last, loading the order is Pakning work.
-  const start = Math.min(firstScan, ...counted.map((iv) => iv.start));
+  // Lead time starts at the first scan, or at the first machine event when
+  // that is earlier (docs/machine-data.md §4).
+  const scanStart = scanned ? Math.min(firstScan, ...counted.map((iv) => iv.start)) : Infinity;
+  const start = Math.min(scanStart, machine?.firstAt ?? Infinity);
+  const startSource: OrderRow["startSource"] = machine != null && machine.firstAt <= scanStart ? "machine" : "first_scan";
   const end = Math.max(start, packedAt ?? now);
   const checkoutEnds = counted.filter((iv) => iv.isCheckout && iv.status === "done").map((iv) => iv.end as number);
   const packingSpan: PairedInterval[] =
     checkoutEnds.length > 1
       ? [{ ...counted[0], stationKind: "packing", status: "done", start: Math.min(...checkoutEnds), end: Math.max(...checkoutEnds) }]
       : [];
-  const totals = partition([...counted, ...packingSpan], start, end, now, !packed && !assemblyComplete, calendar);
+  const { totals, lastBucket } = partition(
+    [...counted, ...packingSpan],
+    machine,
+    scanStart,
+    start,
+    end,
+    now,
+    !packed && !assemblyComplete,
+    calendar
+  );
   const totalSeconds = Math.round((end - start) / 1000);
   const totalWorkingSeconds = Math.round(workingMsBetween(start, end, calendar) / 1000);
   const wall = roundParts(BUCKETS.map((b) => totals[b].ms), totalSeconds);
@@ -326,9 +385,14 @@ function deriveOne(
   const openAssembly = atStation.some((iv) => iv.stationKind === "assembly");
   // An order with a standing check-out and none of its elements at an assembly
   // station is being loaded at Pakning, whatever is still to come.
+  // With no scan yet, the machine step the order is in now.
   const currentStep: StepKey | null = packed
     ? null
-    : openAssembly
+    : !scanned
+      ? lastBucket != null
+        ? BUCKET_STEP[lastBucket]
+        : "schirmer"
+      : openAssembly
       ? "assembly"
       : atStation.length > 0 || checkedOutElements.length > 0
         ? "packing"
@@ -356,6 +420,44 @@ function deriveOne(
     packing: { work: ["packWork"], wait: [] },
   };
 
+  // Steps 1 to 4 (docs/machine-data.md §4): their own start and end, and the
+  // time the split above counted to them.
+  const schirmerEnd = machine?.schirmer?.[1] ?? null;
+  const kmwStart = machine?.kmw?.[0] ?? null;
+  const machineStep: Record<
+    "schirmer" | "wait_kmw" | "kmw" | "buffer",
+    { data: boolean; startAt: number | null; endAt: number | null; buckets: Bucket[]; work: Bucket[] }
+  > = {
+    schirmer: {
+      data: machine?.schirmer != null,
+      startAt: machine?.schirmer?.[0] ?? null,
+      endAt: schirmerEnd,
+      buckets: ["schirmer"],
+      work: ["schirmer"],
+    },
+    wait_kmw: {
+      data: schirmerEnd != null && kmwStart != null,
+      startAt: schirmerEnd,
+      endAt: schirmerEnd != null && kmwStart != null ? Math.max(schirmerEnd, kmwStart) : null,
+      buckets: ["waitKmw"],
+      work: [],
+    },
+    kmw: {
+      data: machine?.kmw != null,
+      startAt: kmwStart,
+      endAt: machine?.kmw?.[1] ?? null,
+      buckets: ["kmwWork", "kmwWait"],
+      work: ["kmwWork"],
+    },
+    buffer: {
+      data: machine?.buffer != null,
+      startAt: machine?.buffer?.start ?? null,
+      endAt: machine?.buffer?.end ?? null,
+      buckets: ["buffer"],
+      work: [],
+    },
+  };
+
   const steps: OrderStepRow[] = STEP_KEYS.map((step, index) => {
     const base: OrderStepRow = {
       orderNo,
@@ -375,10 +477,31 @@ function deriveOne(
       isOpen: false,
       countsInLead: false,
     };
-    if (step === "schirmer") {
-      // No machine data yet (plan §7): an assumed figure at most, never measured.
-      if (params.schirmerAssumedSeconds == null) return base;
-      return { ...base, source: "assumed", durationSeconds: params.schirmerAssumedSeconds };
+    if (step === "schirmer" || step === "wait_kmw" || step === "kmw" || step === "buffer") {
+      const own = machineStep[step];
+      const reachedHere = own.buckets.some((b) => totals[b].ms > 0);
+      if (!own.data && !reachedHere) {
+        // No machine data: an assumed Schirmer figure at most, never measured.
+        if (step !== "schirmer" || params.schirmerAssumedSeconds == null) return base;
+        return { ...base, source: "assumed", durationSeconds: params.schirmerAssumedSeconds };
+      }
+      const w = (list: Bucket[], which: "wall" | "working") => sum(list.map((b) => seconds[b][which]));
+      const fallback = span(own.buckets);
+      const wait = own.buckets.filter((b) => !own.work.includes(b));
+      return {
+        ...base,
+        source: "machine",
+        countsInLead: true,
+        startAt: own.startAt != null ? iso(own.startAt) : fallback.startAt,
+        endAt: own.data ? (own.endAt != null ? iso(own.endAt) : null) : fallback.endAt,
+        durationSeconds: w(own.buckets, "wall"),
+        durationWorkingSeconds: w(own.buckets, "working"),
+        workSeconds: w(own.work, "wall"),
+        workWorkingSeconds: w(own.work, "working"),
+        waitSeconds: w(wait, "wall"),
+        waitWorkingSeconds: w(wait, "working"),
+        isOpen: currentStep === step,
+      };
     }
     if (step !== "assembly" && step !== "wait_packing" && step !== "packing") return base;
 
@@ -407,7 +530,8 @@ function deriveOne(
   let forecastReadyAt: number | null = null;
   let forecastRemainingSeconds: number | null = null;
   let forecastBasis: OrderRow["forecastBasis"] = null;
-  if (!packed && ctx.typical) {
+  // With no scan and no document there is nothing to forecast from.
+  if (!packed && ctx.typical && (scanned || hasDocument)) {
     const input: ForecastInput = {
       now,
       elements: all.map((el) => {
@@ -454,8 +578,10 @@ function deriveOne(
         .filter((m) => m.packed < m.expected || (elementsCheckedOut > 0 && m.checkedOut < m.expected))
     : null;
 
-  const workSeconds = seconds.asmWork.wall + seconds.packWork.wall;
-  const workWorkingSeconds = seconds.asmWork.working + seconds.packWork.working;
+  // Work: an element at a station, a frame in a KMW run, or the Schirmer span.
+  const workBuckets: Bucket[] = ["asmWork", "packWork", "kmwWork", "schirmer"];
+  const workSeconds = sum(workBuckets.map((b) => seconds[b].wall));
+  const workWorkingSeconds = sum(workBuckets.map((b) => seconds[b].working));
 
   const order: OrderRow = {
     orderNo,
@@ -477,7 +603,7 @@ function deriveOne(
     firstScanAt: iso(firstScan),
     lastScanAt: iso(lastScan),
     startAt: iso(start),
-    startSource: "first_scan",
+    startSource,
     packedAt: packedAt != null ? iso(packedAt) : null,
     startLocalDay: dayKey(start),
     packedLocalDay: packedAt != null ? dayKey(packedAt) : null,
@@ -584,9 +710,10 @@ function deriveOne(
 }
 
 /**
- * Derives every order present in `scans`. Hand in the WHOLE scan history of
- * each order (pairing, visits and lead time need all of it); scans of several
- * orders may come together. Orders come back by order number.
+ * Derives every order present in `scans` or in `ctx.machineEvents` (a real
+ * order: MIN_REAL_ORDER_NO and up). Hand in the WHOLE scan history of each
+ * order (pairing, visits and lead time need all of it) and all its machine
+ * events; several orders may come together. Orders come back by order number.
  */
 export function deriveOrders(scans: Scan[], infos: OrderInfo[], ctx: DeriveContext): DerivedOrder[] {
   const params = resolveParams(ctx.params);
@@ -615,20 +742,22 @@ export function deriveOrders(scans: Scan[], infos: OrderInfo[], ctx: DeriveConte
     if (list) list.push(iv);
     else intervalsByOrder.set(iv.orderNo, [iv]);
   }
-  return [...scansByOrder.keys()]
+  const machineByOrder = machineEventsByOrder(ctx.machineEvents ?? []);
+  return [...new Set([...scansByOrder.keys(), ...machineByOrder.keys()])]
     .sort((a, b) => a - b)
     .map((orderNo) =>
       deriveOne(
         orderNo,
-        scansByOrder.get(orderNo) as Scan[],
+        scansByOrder.get(orderNo) ?? [],
         intervalsByOrder.get(orderNo) ?? [],
         infoByOrder.get(orderNo) ?? null,
+        orderMachine(machineByOrder.get(orderNo) ?? [], ctx.now),
         ctx
       )
     );
 }
 
-/** One order. `scans` must be that order's whole history. */
+/** One order. `scans` must be that order's whole history, ctx.machineEvents all its machine events. */
 export function deriveOrder(scans: Scan[], info: OrderInfo | null, ctx: DeriveContext): DerivedOrder | null {
   return deriveOrders(scans, info ? [info] : [], ctx)[0] ?? null;
 }

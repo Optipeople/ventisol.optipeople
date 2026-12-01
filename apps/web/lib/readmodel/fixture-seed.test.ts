@@ -137,7 +137,8 @@ describe("seedFixtureReadModel", () => {
               (select count(*) from config.normal_times) as normal,
               (select count(*) from config.calculated_times) as calculated`
     );
-    expect(Number(c.stations)).toBe(7);
+    // Seven scan stations and the three machines.
+    expect(Number(c.stations)).toBe(10);
     expect(Number(c.types)).toBeGreaterThanOrEqual(5);
     expect(Number(c.normal)).toBeGreaterThan(20);
     expect(Number(c.calculated)).toBeGreaterThan(20);

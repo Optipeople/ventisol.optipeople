@@ -46,6 +46,32 @@ const CALCULATED_FACTOR: Record<string, number> = {
   terrassedoer: 0.9,
 };
 
+/**
+ * The machine stations, as 20261201100000_machine_data.sql seeds them (a test
+ * database starts without them). Their raw rows come through the sync's own
+ * fixture source (lib/sync/fixture-machines.ts) and applyMachineChanges; a
+ * rebuild derives from whatever raw.* holds.
+ */
+export const FIXTURE_MACHINE_STATIONS = [
+  { station_no: 901, name: "Schirmer", kind: "machine", opticloud_machine_id: "ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c", sort_order: -30 },
+  { station_no: 902, name: "KMW Svejser", kind: "machine", opticloud_machine_id: "29ae359e-43bc-4ede-357d-08df4f7b5cd8", sort_order: -20 },
+  { station_no: 904, name: "KMW Buffer", kind: "buffer", opticloud_machine_id: "14fb9a26-5ef7-4c73-12ad-08df4f8d3d27", sort_order: -10 },
+] as const;
+
+/** Inserts the machine stations. Rows that are there stay. */
+export async function seedMachineStations(handle: DbHandle): Promise<void> {
+  await handle.withService((db) =>
+    db.query(
+      `insert into config.stations (station_no, name, kind, opticloud_machine_id, sort_order, active)
+       select station_no, name, kind, opticloud_machine_id, sort_order, true
+         from jsonb_to_recordset($1::jsonb) as s(station_no integer, name text, kind text,
+                                                 opticloud_machine_id text, sort_order integer)
+       on conflict (station_no) do nothing`,
+      [JSON.stringify(FIXTURE_MACHINE_STATIONS)]
+    )
+  );
+}
+
 const roundTo10 = (seconds: number) => Math.max(10, Math.round(seconds / 10) * 10);
 
 /** Stations, element types with their recognition rules, normal and calculated times. Rows that are there stay. */
@@ -198,6 +224,7 @@ export async function seedFixtureReadModel(handle: DbHandle, now: number = Date.
   const started = performance.now();
   const history = await loadFixtureHistory(now);
   await seedFixtureConfig(handle, history);
+  await seedMachineStations(handle);
   await insertFixtureDocuments(handle, history.documents, now);
   await insertFixtureScans(handle, history.rows, now);
   const rawDone = performance.now();

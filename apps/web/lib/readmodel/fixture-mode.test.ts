@@ -40,7 +40,8 @@ describe("fixture mode", () => {
     expect(Number(c.orders)).toBe(Number(c.raw_orders));
     expect(Number(c.with_customer)).toBeGreaterThan(300);
     expect(Number(c.days)).toBeGreaterThanOrEqual(60);
-    expect(Number(c.stations)).toBe(7);
+    // Seven scan stations and the three machines (docs/machine-data.md).
+    expect(Number(c.stations)).toBe(10);
     expect(Number(c.normal_times)).toBeGreaterThan(20);
     expect(String(c.states)).toContain("readmodel_rebuild");
   }, 600_000);

@@ -31,6 +31,7 @@ import { addDays, dayEnd, dayStart } from "@/lib/time";
 import type { ReadModelConfig } from "./config";
 import { mergeBsPositions, pickOrderLists } from "@/lib/orderdoc/order-lists";
 import { orderInfoFromDocument, type SeenElement } from "./orderinfo";
+import { loadOrderMachineEvents, replaceMachineStationDays } from "./machine-write";
 
 /**
  * One writer at a time. Every transaction that reads raw.* or core.* in order
@@ -262,8 +263,10 @@ export interface ReplaceResult {
 }
 
 /**
- * Derives these orders from their whole scan history and replaces their rows.
- * The caller holds the writer lock. An order with no scan left is removed.
+ * Derives these orders from their whole scan history and their machine
+ * events (core.machine_events, steps 1 to 4) and replaces their rows. The
+ * caller holds the writer lock. An order with neither a scan nor a machine
+ * event left is removed.
  *
  * Orders that can have an open In (scanned within staleOpenSeconds) must be
  * handed in TOGETHER: only then does "at most Max i gang per station" see
@@ -300,6 +303,7 @@ export async function replaceOrders(
 
   const scans = await loadScans(db, orderNos);
   const infos = await loadOrderInfos(db, orderNos, scans, config.rules);
+  const machineEvents = await loadOrderMachineEvents(db, orderNos);
   // Every open In of the orders outside the set: at most "Max i gang" per station.
   const others = await db.query<{ station_no: number; start_at: Date }>(
     `select station_no, start_at
@@ -317,6 +321,7 @@ export async function replaceOrders(
     typical: config.typical,
     maxOpen: config.maxOpen,
     otherOpenInsByStation,
+    machineEvents,
   });
 
   // Elements, intervals and steps go with their order (on delete cascade).
@@ -510,6 +515,13 @@ export async function replaceStationDays(
   now: number
 ): Promise<number> {
   if (days.length === 0) return 0;
+  // Machine stations have no passes: their days come from core.machine_events.
+  const machineNos = new Set(config.machines.map((m) => m.stationNo));
+  if (days.some((d) => machineNos.has(d.stationNo))) {
+    const machineCount = await replaceMachineStationDays(db, days.filter((d) => machineNos.has(d.stationNo)), config, now);
+    const rest = days.filter((d) => !machineNos.has(d.stationNo));
+    return machineCount + (rest.length > 0 ? await replaceStationDays(db, rest, config, now) : 0);
+  }
   const first = days.reduce((min, d) => (d.localDay < min ? d.localDay : min), days[0].localDay);
   const last = days.reduce((max, d) => (d.localDay > max ? d.localDay : max), days[0].localDay);
   const stations = [...new Set(days.map((d) => d.stationNo))];

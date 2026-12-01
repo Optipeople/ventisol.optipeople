@@ -130,7 +130,52 @@ export interface DeriveContext {
   otherOpenInsByStation?: Record<number, number[]>;
   /** Typical times for the forecast. Left out: no forecast. */
   typical?: TypicalTimes | null;
+  /**
+   * The machine events (core.machine_events) of the orders handed in: steps 1
+   * to 4 (docs/machine-data.md §4). Only the kinds an order's route reads
+   * matter (Schirmer parts, KMW welding and corner cleaning runs, buffer
+   * runs); others are ignored. An order with machine events and no scans is
+   * derived too. Orders below MIN_REAL_ORDER_NO are test data and ignored.
+   */
+  machineEvents?: OrderMachineEvent[];
 }
+
+// ---------------------------------------------------------------------------
+// Machines (docs/machine-data.md)
+// ---------------------------------------------------------------------------
+
+/** Order numbers below this are machine test data: kept as events, never attached to an order. */
+export const MIN_REAL_ORDER_NO = 1000;
+
+export type MachineName = "schirmer" | "kmw_welding" | "kmw_corner_cleaning" | "buffer";
+export type MachineEventType = "part" | "run" | "running" | "stopped" | "stop" | "fill_level" | "counter_hour";
+/** config.stations.kind of a machine station. */
+export type MachineStationKind = "machine" | "buffer";
+
+/** core.machine_events without its identity and synced_at: one event or run from a machine. */
+export interface MachineEventRow {
+  machine: MachineName;
+  /** The config.stations row of the machine. Null when none is set up. */
+  stationNo: number | null;
+  eventType: MachineEventType;
+  eventAt: Iso;
+  /** The end of a run or a period. Null for a moment, and while open. */
+  endedAt: Iso | null;
+  durationSeconds: number | null;
+  orderNo: number | null;
+  barcode: string | null;
+  batchId: string | null;
+  value: number | null;
+  /** Unique: `sp:<part_id>`, `kf:<frame_key>`, ... (docs/machine-data.md §3). */
+  sourceId: string;
+  payload: Record<string, unknown> | null;
+}
+
+/** What the order route reads of a machine event. */
+export type OrderMachineEvent = Pick<
+  MachineEventRow,
+  "machine" | "eventType" | "eventAt" | "endedAt" | "orderNo" | "barcode"
+>;
 
 // ---------------------------------------------------------------------------
 // Shared vocab
@@ -239,9 +284,17 @@ export interface OrderRow {
   elementsCheckedOut: number;
   /** Document positions not fully packed (or, once checked out at all, not fully checked out) yet. Null without a document. */
   missingElements: MissingElement[] | null;
+  /**
+   * First and last scan. An order with machine events and no scan yet: its
+   * first and last machine event (so the in-progress lists and the clock
+   * refresh, which go by last_scan_at, see it).
+   */
   firstScanAt: Iso;
   lastScanAt: Iso;
-  /** Where lead time starts. Today the first scan (or a start put back from DurationSec). */
+  /**
+   * Where lead time starts: the first scan (or a start put back from
+   * DurationSec), or the first machine event when that is earlier (startSource machine).
+   */
   startAt: Iso;
   startSource: "first_scan" | "machine";
   packedAt: Iso | null;
@@ -420,7 +473,8 @@ export interface StationDayFactsRow {
   stationNo: number;
   localDay: LocalDay;
   station: string;
-  stationKind: StationKind;
+  /** machine and buffer: a machine station (docs/machine-data.md §5). */
+  stationKind: StationKind | MachineStationKind;
   /**
    * Finished visits that ended this day ("Gennem i dag"): an element's passes
    * here that make one visit (a break, a PAUSE and START) count once, on the

@@ -12,7 +12,7 @@ import { DEFAULT_CALENDAR } from "./calendar";
 import { deriveOrder } from "./order";
 import { CORE_TABLES, insertSql, toSnake, type CoreTable } from "./rows";
 import { deriveStationDay, stationStatus } from "./station";
-import type { DerivedOrder, OrderInfo, StationDayFactsRow } from "./types";
+import type { DerivedOrder, MachineEventRow, OrderInfo, StationDayFactsRow } from "./types";
 
 const el = (piece: number): Partial<Scan> => ({ barcode: `0585560501${String(piece).padStart(2, "0")}`, position: 5, piece });
 
@@ -48,6 +48,23 @@ const ctx = {
 };
 const derived = deriveOrder(scans, info, ctx) as DerivedOrder;
 const packingDay = deriveStationDay(7, "2026-10-21", derived.intervals, ctx) as StationDayFactsRow;
+const machineEvent: MachineEventRow = {
+  machine: "kmw_welding",
+  stationNo: 902,
+  eventType: "run",
+  eventAt: new Date(at("06:10")).toISOString(),
+  endedAt: new Date(at("06:12")).toISOString(),
+  durationSeconds: 120,
+  orderNo: 58556,
+  barcode: "058556050101",
+  batchId: null,
+  value: 118.5,
+  sourceId: "kf:frame-1",
+  payload: { result: "OK", welded: true },
+};
+
+/** Columns the table fills itself, not in the row type. */
+const TABLE_ONLY: Partial<Record<CoreTable, string[]>> = { machineEvents: ["id", "synced_at"] };
 
 let db: TestDb;
 
@@ -63,6 +80,7 @@ beforeAll(async () => {
     for (const row of derived.intervals) await insert("stationIntervals", row);
     for (const row of derived.steps) await insert("orderSteps", row);
     await insert("stationDayFacts", packingDay);
+    await insert("machineEvents", machineEvent);
   });
 });
 
@@ -75,6 +93,7 @@ describe("core migration", () => {
     stationIntervals: derived.intervals[0],
     orderSteps: derived.steps[0],
     stationDayFacts: packingDay,
+    machineEvents: machineEvent,
   };
 
   it.each(Object.keys(samples) as CoreTable[])("the %s row type has exactly the table's columns", async (table) => {
@@ -85,7 +104,10 @@ describe("core migration", () => {
         [schema, name]
       )
     );
-    expect(Object.keys(samples[table]).map(toSnake).sort()).toEqual(columns.map((c) => c.column_name).sort());
+    const own = TABLE_ONLY[table] ?? [];
+    expect(Object.keys(samples[table]).map(toSnake).sort()).toEqual(
+      columns.map((c) => c.column_name).filter((c) => !own.includes(c)).sort()
+    );
   });
 
   it("stores the order as derived", async () => {
@@ -322,7 +344,7 @@ describe("core migration", () => {
       expect(n).toBe(1);
     }
     const stranger = { ...testClaims("admin"), accountId: "00000000-0000-4000-8000-00000000ffff" };
-    for (const table of [...Object.values(CORE_TABLES), "core.batches", "core.batch_elements", "core.machine_events"]) {
+    for (const table of [...Object.values(CORE_TABLES), "core.batches", "core.batch_elements"]) {
       const [{ n }] = await db.withUser(stranger, (tx) => tx.query<{ n: number }>(`select count(*)::int as n from ${table}`));
       expect(n).toBe(0);
     }

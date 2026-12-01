@@ -7,6 +7,7 @@ import {
   DEFAULT_PARALLEL_SPLIT,
   DEFAULT_PARAMS,
   type DeriveParams,
+  type MachineStation,
   type ParallelSplit,
   type StationKind,
   type TypicalStation,
@@ -55,6 +56,22 @@ export interface ReadModelConfig {
   maxOpen: Record<number, number>;
   /** How split time is weighed (docs/read-model.md §2, Split time). */
   split: SplitConfig;
+  /** The machine stations (config.stations of kind machine or buffer), docs/machine-data.md. */
+  machines: MachineStation[];
+}
+
+/** config.stations rows of kind machine or buffer, active or not. */
+export async function loadMachineStations(db: Db): Promise<MachineStation[]> {
+  const rows = await db.query<{ station_no: number; name: string; kind: string; opticloud_machine_id: string | null }>(
+    `select station_no, name, kind, opticloud_machine_id from config.stations
+      where kind in ('machine', 'buffer') order by station_no`
+  );
+  return rows.map((r) => ({
+    stationNo: r.station_no,
+    name: r.name,
+    kind: r.kind === "buffer" ? "buffer" : "machine",
+    opticloudMachineId: r.opticloud_machine_id,
+  }));
 }
 
 export interface SplitConfig {
@@ -239,5 +256,6 @@ export async function loadConfig(db: Db, now: number): Promise<ReadModelConfig> 
     typical: await loadTypical(db, now),
     maxOpen: await loadMaxOpen(db),
     split: await loadSplit(db, settings),
+    machines: await loadMachineStations(db),
   };
 }

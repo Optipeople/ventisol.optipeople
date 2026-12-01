@@ -29,13 +29,33 @@ import { withService, type Db } from "@/lib/db";
 import {
   affectedBy,
   mergeStationDays,
+  MIN_REAL_ORDER_NO,
   needsClockRefresh,
+  type DeriveParams,
+  type MachineStation,
   type StationDay,
   type TypicalTimes,
+  type WorkCalendar,
 } from "@/lib/derive";
 import type { Scan } from "@/lib/scans";
-import { addDays, dayKey, MS_PER_DAY } from "@/lib/time";
-import { DERIVE_TIME_SETTINGS, loadConfig, loadTypical, type ReadModelConfig } from "./config";
+import { addDays, dayEnd, dayKey, dayStart, MS_PER_DAY } from "@/lib/time";
+import {
+  DERIVE_TIME_SETTINGS,
+  loadCalendar,
+  loadConfig,
+  loadMachineStations,
+  loadTypical,
+  paramsFromSettings,
+  type ReadModelConfig,
+} from "./config";
+import {
+  firstMachineDay,
+  machineOrderNos,
+  replaceAllMachineEvents,
+  replaceMachineEventsWindow,
+  replaceMachineStationDays,
+  replaceOrderMachineEvents,
+} from "./machine-write";
 import {
   clockStationDays,
   dayWindows,
@@ -114,8 +134,10 @@ export const REBUILD_STATE = "readmodel_rebuild";
  * 2026-11-30: review fixes: a Pause Out before a Resume In in the same second, a late
  * Pause Out stays paused, a pause the element left ends there (paused_seconds),
  * check-outs count pieces 1 to Antal only, typical times per visit (forecast).
+ * 2026-12-01: machine data (docs/machine-data.md): core.machine_events from raw.*, steps 1 to 4,
+ * start at the first machine event, orders with machine events only, machine station days.
  */
-export const DERIVE_VERSION = "2026-11-30-review-fixes";
+export const DERIVE_VERSION = "2026-12-01-machine-data";
 
 /** An unfinished rebuild older than this is not resumed: it starts over. */
 const RESUME_MAX_AGE_MS = 24 * 3_600_000;
@@ -364,6 +386,126 @@ export async function applyDocumentChanges(orderNos: number[], now: number): Pro
   return apply("documents", [], uniqueSorted(orderNos), now);
 }
 
+/** The machine writer's row in app.sync_state. */
+export const MACHINES_STATE = "readmodel_machines";
+
+/** Longest stretch of days whose machine events are rebuilt in one read. */
+const MACHINE_WINDOW_DAYS = 7;
+
+/** Days, sorted and unique, cut into runs of consecutive days of at most MACHINE_WINDOW_DAYS. */
+function dayRuns(days: string[]): { from: string; to: string }[] {
+  const sorted = [...new Set(days)].sort();
+  const runs: { from: string; to: string }[] = [];
+  for (const day of sorted) {
+    const last = runs[runs.length - 1];
+    if (last && addDays(last.to, 1) === day && addDays(last.from, MACHINE_WINDOW_DAYS - 1) >= day) last.to = day;
+    else runs.push({ from: day, to: day });
+  }
+  return runs;
+}
+
+/**
+ * Machine data into core.* (docs/machine-data.md §3 to §5). The sync calls it
+ * after every run through lib/readmodel/machines.ts, with the orders and
+ * Copenhagen days whose raw machine rows were inserted or changed (empty
+ * lists when nothing changed):
+ *
+ *   1. core.machine_events of those days (by event_at) and of those orders
+ *      (their route events, whatever their time) from raw.*;
+ *   2. every real order whose route events changed, plus the orders named,
+ *      through the order rebuild (steps 5 to 7 stay right, and the station
+ *      days of their passes follow);
+ *   3. the machine station days of those days, of the days the changed events
+ *      lie on, and today (it moves with the clock), for every machine station.
+ *
+ * With nothing changed only step 3 for today runs: two short transactions.
+ */
+export async function applyMachine(
+  changes: { orderNos: number[]; localDays: string[] },
+  now: number
+): Promise<ApplyResult> {
+  const started = performance.now();
+  const today = dayKey(now);
+  const localDays = [...new Set(changes.localDays.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort();
+  const named = uniqueSorted(changes.orderNos.filter((no) => Number.isInteger(no) && no >= MIN_REAL_ORDER_NO));
+  const allNamed = uniqueSorted(changes.orderNos.filter((no) => Number.isInteger(no)));
+  try {
+    let orders = 0;
+    let events = 0;
+    let days: StationDay[] = [];
+    let config: { calendar: WorkCalendar; params: DeriveParams; machines: MachineStation[] };
+
+    if (localDays.length === 0 && allNamed.length === 0) {
+      config = await withService(async (db) => ({
+        calendar: await loadCalendar(db),
+        params: paramsFromSettings(await db.query<{ key: string; value: unknown }>("select key, value from config.settings")),
+        machines: await loadMachineStations(db),
+      }));
+    } else {
+      const step1 = await withService(async (db) => {
+        await lockWriter(db);
+        const full = await loadConfig(db, now);
+        const touched = new Set<number>(named);
+        let written = 0;
+        let touchedDays: StationDay[] = [];
+        for (const run of dayRuns(localDays)) {
+          const result = await replaceMachineEventsWindow(db, dayStart(run.from), dayEnd(run.to), full.machines, now);
+          written += result.events;
+          result.orderNos.forEach((no) => touched.add(no));
+          touchedDays = mergeStationDays(touchedDays, result.days);
+        }
+        const byOrder = await replaceOrderMachineEvents(db, allNamed, full.machines, now);
+        written += byOrder.events;
+        byOrder.orderNos.forEach((no) => touched.add(no));
+        touchedDays = mergeStationDays(touchedDays, byOrder.days);
+        return { full, orderNos: uniqueSorted(touched), written, touchedDays };
+      });
+      config = step1.full;
+      events = step1.written;
+      const rebuilt = await rebuildOrders(step1.orderNos, step1.full, now, ORDER_CHUNK);
+      orders = rebuilt.orders;
+      // The scan stations' days of the rebuilt orders' passes (unchanged as a
+      // rule, but an order rebuild may move an open pass).
+      days = mergeStationDays(rebuilt.days, step1.touchedDays);
+      const scanDays = rebuilt.days.filter((d) => !step1.full.machines.some((m) => m.stationNo === d.stationNo));
+      if (scanDays.length > 0) await rebuildStationDays(scanDays, step1.full, now);
+    }
+
+    const machineDays = mergeStationDays(
+      days.filter((d) => config.machines.some((m) => m.stationNo === d.stationNo)),
+      config.machines.flatMap((m) => [...localDays, today].map((localDay) => ({ stationNo: m.stationNo, localDay })))
+    ).filter((d) => d.localDay <= today);
+    let stationDays = 0;
+    for (const window of dayWindows(machineDays)) {
+      stationDays += await withService(async (db) => {
+        await lockWriter(db);
+        return replaceMachineStationDays(db, window, config, now);
+      });
+    }
+
+    const result: ApplyResult = { orders, stationDays };
+    await withService((db) =>
+      saveState(db, MACHINES_STATE, now, {
+        lastSuccessAt: now,
+        lastError: null,
+        detail: {
+          status: "ok",
+          localDays: localDays.length,
+          namedOrders: allNamed.length,
+          events,
+          orders,
+          stationDays,
+          ms: Math.round(performance.now() - started),
+        },
+      })
+    );
+    return result;
+  } catch (error) {
+    await recordFailure(MACHINES_STATE, now, error, { localDays, orderNos: allNamed.length });
+    throw error;
+  }
+}
+
 interface RebuildProgress {
   status: "running" | "done" | "error";
   /**
@@ -450,7 +592,7 @@ export async function rebuildAll(now: number, options: RebuildOptions = {}): Pro
     options.onChunk?.({ phase: progress.phase, orders: progress.orders, stationDays: progress.stationDays });
 
   try {
-    const { config, all, live } = await withService(async (db) => {
+    const { config, live } = await withService(async (db) => {
       // The claim. The row lock makes a rebuild that is writing finish its
       // transaction first; its next one then sees this id and stops.
       await db.query("select 1 from app.sync_state where name = $1 for update", [REBUILD_STATE]);
@@ -458,12 +600,23 @@ export async function rebuildAll(now: number, options: RebuildOptions = {}): Pro
       if (prior?.deriveVersion === DERIVE_VERSION) progress = { ...prior, status: "running", runId };
       await ensureStations(db, null);
       const config = await loadConfig(db, now);
-      const all = await db.query<{ order_no: number }>(
-        "select distinct order_no from raw.scans where order_no is not null order by order_no"
-      );
       const live = await liveOrders(db, now, config.params.staleOpenSeconds);
       await saveState(db, REBUILD_STATE, now, { lastError: null, detail: { ...progress } });
-      return { config, all: all.map((r) => r.order_no), live: new Set(live) };
+      return { config, live: new Set(live) };
+    });
+
+    // 0. core.machine_events from raw.* (docs/machine-data.md §3), before the
+    //    orders that read it. Then every order: scanned, or with machine events.
+    const all = await withService(async (db) => {
+      if (progress.phase === "orders" && progress.orderCursor == null) {
+        await guard(db);
+        await lockWriter(db);
+        await replaceAllMachineEvents(db, config.machines, now);
+      }
+      const scanned = await db.query<{ order_no: number }>(
+        "select distinct order_no from raw.scans where order_no is not null order by order_no"
+      );
+      return uniqueSorted([...scanned.map((r) => r.order_no), ...(await machineOrderNos(db))]);
     });
 
     if (progress.phase === "orders") {
@@ -496,15 +649,20 @@ export async function rebuildAll(now: number, options: RebuildOptions = {}): Pro
         await report();
       }
 
-      // 3. Orders that raw.scans no longer holds. Checked against raw.scans
-      //    itself, not the list read above: an order that arrived since then
-      //    must stay.
+      // 3. Orders that neither raw.scans nor core.machine_events holds any
+      //    more. Checked against the tables themselves, not the list read
+      //    above: an order that arrived since then must stay.
       await withService(async (db) => {
         await guard(db);
         await lockWriter(db);
         await db.query(
           `delete from core.orders o
-            where not exists (select 1 from raw.scans s where s.order_no = o.order_no)`
+            where not exists (select 1 from raw.scans s where s.order_no = o.order_no)
+              and not exists (
+                select 1 from core.machine_events e
+                 where e.order_no = o.order_no
+                   and ((e.machine = 'schirmer' and e.event_type = 'part')
+                        or (e.event_type = 'run' and e.machine in ('kmw_welding', 'kmw_corner_cleaning', 'buffer'))))`
         );
       });
 
@@ -528,13 +686,17 @@ export async function rebuildAll(now: number, options: RebuildOptions = {}): Pro
         `select station_no from core.station_intervals
          union
          select station_no from core.station_day_facts
+         union
+         select distinct station_no from core.machine_events where station_no is not null
          order by station_no`
       );
-      return { ...first[0], stations: stations.map((s) => s.station_no) };
+      return { ...first[0], firstMachine: await firstMachineDay(db), stations: stations.map((s) => s.station_no) };
     });
-    const candidates = [range.first_start ? dayKey(range.first_start.getTime()) : null, range.first_day].filter(
-      (d): d is string => d != null
-    );
+    const candidates = [
+      range.first_start ? dayKey(range.first_start.getTime()) : null,
+      range.first_day,
+      range.firstMachine,
+    ].filter((d): d is string => d != null);
     const days: StationDay[] = [];
     if (candidates.length > 0) {
       let day = candidates.sort()[0];

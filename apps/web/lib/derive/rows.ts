@@ -8,6 +8,8 @@ export const CORE_TABLES = {
   stationIntervals: "core.station_intervals",
   orderSteps: "core.order_steps",
   stationDayFacts: "core.station_day_facts",
+  /** Without its identity (id) and synced_at, which the table fills. */
+  machineEvents: "core.machine_events",
 } as const;
 
 export type CoreTable = keyof typeof CORE_TABLES;
@@ -19,6 +21,7 @@ export const JSONB_FIELDS: Record<CoreTable, readonly string[]> = {
   stationIntervals: [],
   orderSteps: [],
   stationDayFacts: ["gaps", "byElementType"],
+  machineEvents: ["payload"],
 };
 
 export function toSnake(field: string): string {
