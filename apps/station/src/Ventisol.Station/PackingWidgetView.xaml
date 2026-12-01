@@ -20,6 +20,13 @@
             <Setter Property="Padding" Value="9,3" />
             <Setter Property="Margin" Value="0,3,8,3" />
         </Style>
+        <!-- "Tjek resten ud" and "Luk ordre": smaller than the confirm's buttons, still easy to hit -->
+        <Style x:Key="HandButton" TargetType="Button" BasedOn="{StaticResource ConfirmButton}">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="Height" Value="46" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Margin" Value="10,0,0,0" />
+        </Style>
         <Style x:Key="Left" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
             <Setter Property="HorizontalAlignment" Value="Left" />
             <Setter Property="VerticalAlignment" Value="Center" />
@@ -143,12 +150,16 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="{x:Type vm:PackingChipView}">
                                                 <Border x:Name="Chip" MinWidth="34" Height="34" Margin="0,3,6,3" CornerRadius="5" Padding="6,0"
-                                                        BorderThickness="2" BorderBrush="{StaticResource Quiet}" Background="Transparent" ToolTip="{Binding Tip}">
+                                                        BorderThickness="2" BorderBrush="{StaticResource Quiet}" Background="Transparent" ToolTip="{Binding Tip}"
+                                                        MouseLeftButtonUp="OnChipUp">
                                                     <TextBlock x:Name="ChipText" Style="{StaticResource Figures}" FontSize="17" FontWeight="Bold"
                                                                Foreground="{StaticResource Ink3}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                Text="{Binding Text}" />
                                                 </Border>
                                                 <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding CanCheck}" Value="True">
+                                                        <Setter TargetName="Chip" Property="Cursor" Value="Hand" />
+                                                    </DataTrigger>
                                                     <DataTrigger Binding="{Binding Checked}" Value="True">
                                                         <Setter TargetName="Chip" Property="Background" Value="{StaticResource Ok}" />
                                                         <Setter TargetName="Chip" Property="BorderBrush" Value="{StaticResource Ok}" />
@@ -247,8 +258,18 @@
             </ItemsControl>
         </ScrollViewer>
 
-        <!-- The answer to the last scan, and the orders still open -->
+        <!-- The answer to the last scan, and the orders still open; on a scan PC, the buttons that do by
+             hand what the scanner does: check out the pieces still missing, set the order aside -->
         <Border Grid.Row="3" BorderBrush="{StaticResource Rule}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
+            <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel x:Name="Hands" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0" Visibility="Collapsed">
+                <Button x:Name="RestButton" Style="{StaticResource HandButton}" Content="{Binding RestText}" Click="OnRest" />
+                <Button Style="{StaticResource HandButton}" Content="Luk ordre" Click="OnClose" />
+            </StackPanel>
             <StackPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -262,6 +283,7 @@
                 <TextBlock x:Name="Strip" Style="{StaticResource Left}" FontSize="17" Foreground="{StaticResource Ink3}" Margin="0,4,0,0"
                            Text="{Binding StripText}" />
             </StackPanel>
+            </Grid>
         </Border>
     </Grid>
 </UserControl>

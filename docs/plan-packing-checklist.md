@@ -74,7 +74,17 @@ Opsætning. Its scanner then feeds the checklist and the pallet, not the in/out 
    back, ticks and all, on the next scan of any of its pieces.
 
 **Rule: an order can't leave short.** A half-done order stays open, in the strip and on the portal's
-lists, until every expected piece is checked out. Nothing closes it by hand.
+lists, until every expected piece is checked out.
+
+**By hand, without the scanner (added 2026-12-01).** On a scan PC (not a viewer) the Pakkeliste has
+buttons for doing by hand what the scanner does, each behind a confirm:
+- **A tap on a chip** not checked out checks out that piece, exactly as its scan would (its rows, the
+  stop elsewhere first, the sound).
+- **"Tjek resten ud (n)"**, with a known list: every expected piece still missing is checked out
+  that way, and the order is complete.
+- **"Luk ordre"** sets the active order aside (`PackingStation.Close`). Nothing is checked out: the
+  order stays open in the strip, the widget shows the idle text, and its machine in OptiPeople runs no
+  order. The rows don't make it active again; the next scan does. Kept in `packing.json` (`closed`).
 
 ### 2.2 What the operator sees
 

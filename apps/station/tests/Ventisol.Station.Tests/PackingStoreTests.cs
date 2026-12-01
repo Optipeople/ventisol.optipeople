@@ -90,4 +90,45 @@ public class PackingStoreTests
 
         Assert.Equal(1, p.Active!.CheckedOut);
     }
+
+    // "Luk ordre": the order is set aside, none is active, and that survives a restart; a scan clears it.
+    [Fact]
+    public void An_order_closed_by_hand_stays_closed_and_open_until_a_scan()
+    {
+        var p = new PackingStation();
+        p.SetList(PackingDocs.List58830());
+        p.Scan(Pack, Code("058830010101"), T0);
+
+        Assert.Equal(58830, p.Close());
+        Assert.True(p.Closed);
+        Assert.Null(p.ActiveOrder);
+        Assert.Equal([58830], p.OpenOrders(T0.AddMinutes(1)).Select(c => c.Order));
+
+        var back = new PackingStation();
+        PackingStore.Load(PackingStore.Serialize([(7, p)]), new Dictionary<int, PackingStation> { [7] = back });
+        Assert.True(back.Closed);
+        Assert.Null(back.ActiveOrder);
+        Assert.NotNull(back.Find(58830));
+
+        back.Scan(Pack, Code("058830020101"), T0.AddMinutes(2));
+        Assert.False(back.Closed);
+        Assert.Equal(58830, back.ActiveOrder);
+    }
+
+    // "Tjek resten ud": the expected pieces not checked out; checking them all out completes the order.
+    [Fact]
+    public void Remaining_is_what_completes_the_order()
+    {
+        var p = new PackingStation();
+        p.SetList(PackingDocs.List58830());
+        p.Scan(Pack, Code("058830010101"), T0);
+        var c = p.Find(58830)!;
+        var rest = c.Remaining();
+
+        Assert.Equal(c.Missing, rest.Count);
+        Assert.DoesNotContain(rest, b => b.Raw == "058830010101");
+        foreach (var b in rest) p.Scan(Pack, b, T0.AddMinutes(1));
+        Assert.True(c.IsComplete);
+        Assert.Empty(c.Remaining());
+    }
 }

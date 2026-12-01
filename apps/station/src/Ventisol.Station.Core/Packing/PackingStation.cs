@@ -41,6 +41,10 @@ public sealed class PackingStation
 
     public int? ActiveOrder { get; private set; }
 
+    // "Luk ordre" on the widget set the active order aside: none is active, and the rows don't make
+    // one active again (the window's ApplyPacking) until a scan here does. Kept in packing.json.
+    public bool Closed { get; private set; }
+
     public PackingChecklist? Active => ActiveOrder is { } o ? _orders.GetValueOrDefault(o) : null;
 
     public IReadOnlyCollection<PackingChecklist> Checklists => _orders.Values;
@@ -106,6 +110,7 @@ public sealed class PackingStation
         var id = Guid.NewGuid();
         var r = c.Check(piece, now, id);
         ActiveOrder = piece.Order;
+        Closed = false;
 
         var note = new PackingNote(piece.Order, piece)
         {
@@ -161,9 +166,21 @@ public sealed class PackingStation
         ActiveOrder = order;
     }
 
-    // Back to what a store held: the ticks per order, and the active order.
-    public void Restore(IEnumerable<(int Order, IEnumerable<PackingTick> Ticks)> orders, int? active)
+    // "Luk ordre": the active order is set aside, by hand. It stays open (in the strip, and its ticks
+    // stay), the widget shows the idle text and its machine in OptiPeople runs no order. The order
+    // set aside, or null when none was active.
+    public int? Close()
     {
+        var order = ActiveOrder;
+        ActiveOrder = null;
+        Closed = true;
+        return order;
+    }
+
+    // Back to what a store held: the ticks per order, the active order, and whether it was set aside.
+    public void Restore(IEnumerable<(int Order, IEnumerable<PackingTick> Ticks)> orders, int? active, bool closed = false)
+    {
+        Closed = closed && active is null;
         _orders.Clear();
         foreach (var (order, ticks) in orders)
         {

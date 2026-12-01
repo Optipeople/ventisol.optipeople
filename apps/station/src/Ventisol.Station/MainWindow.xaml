@@ -646,7 +646,8 @@
         <!-- A station's element document, over the pages -->
         <local:DocumentOverlay x:Name="Document" Grid.RowSpan="4" />
 
-        <!-- Asks before a station's element is stopped by hand; a tap beside it or Esc cancels -->
+        <!-- Asks before a station's element is stopped by hand, or before the Pakkeliste checks out or
+             sets aside by hand; a tap beside it or Esc cancels -->
         <Grid x:Name="StopLayer" Grid.RowSpan="4" Visibility="Collapsed">
             <!-- On release, so the release does not land on the tile below once the layer is gone -->
             <Border Background="#99000000" MouseLeftButtonUp="OnStopScrim" />
@@ -663,7 +664,7 @@
                                FontSize="22" Foreground="{StaticResource Ink3}" Margin="0,10,0,0" TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,40,0,0">
                         <Button Style="{StaticResource ConfirmButton}" Content="Annuller" Click="OnStopCancel" />
-                        <Button Style="{StaticResource ConfirmButton}" Content="Stop" Margin="16,0,0,0"
+                        <Button x:Name="StopConfirm" Style="{StaticResource ConfirmButton}" Content="Stop" Margin="16,0,0,0"
                                 Background="{StaticResource Alarm}" Click="OnStopConfirm" />
                     </StackPanel>
                 </StackPanel>

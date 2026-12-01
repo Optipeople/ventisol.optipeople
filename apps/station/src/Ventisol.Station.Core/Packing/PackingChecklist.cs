@@ -88,6 +88,10 @@ public sealed class PackingChecklist(int order, PackingList? list = null)
     // A piece came back to production after its check-out.
     public bool HasReturned => _ticks.Values.Any(t => !t.Standing);
 
+    // The expected pieces not checked out now (open, or back in production), in the list's order: what
+    // "Tjek resten ud" checks out by hand. None without a known list.
+    public IReadOnlyList<Barcode> Remaining() => List is { Known: true } l ? [.. l.ExpectedPieces().Where(b => !IsChecked(b))] : [];
+
     public bool IsChecked(Barcode b) => _ticks.TryGetValue(b.Raw, out var t) && t.Standing;
 
     public PackingTick? Tick(Barcode b) => _ticks.GetValueOrDefault(b.Raw);

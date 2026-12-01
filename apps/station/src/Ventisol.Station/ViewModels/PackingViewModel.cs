@@ -4,9 +4,11 @@ using Ventisol.Station.Core.Packing;
 
 namespace Ventisol.Station.ViewModels;
 
-// One chip: a piece of a position. Text is its number.
-public sealed record PackingChipView(string Text, PieceState State, string? Tip)
+// One chip: a piece of a position. Text is its number. A tap on one not checked out checks it out by
+// hand (the window asks first), on a scan PC.
+public sealed record PackingChipView(string Text, PieceState State, string? Tip, Barcode Barcode)
 {
+    public bool CanCheck => State != PieceState.Checked;
     public bool Checked => State == PieceState.Checked;
     public bool Returned => State == PieceState.Returned;
 }
@@ -59,6 +61,15 @@ public sealed partial class PackingViewModel(StationViewModel station) : Observa
     // "Åbne ordrer: 58831  3 af 9 · ..."; empty with none.
     [ObservableProperty] public partial string StripText { get; private set; } = "";
 
+    // The buttons for doing by hand what the scanner does ("Tjek resten ud", "Luk ordre", a tap on a
+    // chip): only on a scan PC (the window sets it), never on a viewer.
+    public static bool HandsOn { get; set; }
+    public bool ShowsHands => HandsOn;
+
+    // The expected pieces not checked out yet; "Tjek resten ud (3)" while there are any.
+    [ObservableProperty] public partial int RemainingCount { get; private set; }
+    [ObservableProperty] public partial string RestText { get; private set; } = "";
+
     // Pallets at packing are not built yet (plan step 11): the panel stays hidden.
     public bool ShowsPallet => false;
 
@@ -84,6 +95,8 @@ public sealed partial class PackingViewModel(StationViewModel station) : Observa
             OrderText = HeaderText = CounterText = BannerText = "";
             Tally = new(0, 0, 0, 0);
             IsComplete = HasReturned = false;
+            RemainingCount = 0;
+            RestText = "";
             return;
         }
 
@@ -93,6 +106,8 @@ public sealed partial class PackingViewModel(StationViewModel station) : Observa
         IsComplete = c.IsComplete;
         HasReturned = c.HasReturned;
         BannerText = c.IsComplete ? PackingTexts.CompleteBanner(c) : "";
+        RemainingCount = c.Remaining().Count;
+        RestText = RemainingCount > 0 ? $"Tjek resten ud ({RemainingCount})" : "";
 
         // Rows only when something in them changed: the order, a tick, the list, the piece scanned last.
         var last = station.LastPiece is { } p && p.Order == c.Order ? p : null;
@@ -106,7 +121,7 @@ public sealed partial class PackingViewModel(StationViewModel station) : Observa
             $"Pos. {r.Position.Label}",
             r.Extra && r.Position.Text is null ? "Ikke på listen" : r.Position.Text ?? "",
             PackingTexts.Size(r.Position.Size),
-            [.. r.Chips.Select(x => new PackingChipView($"{x.Piece}", x.State, PackingTexts.ChipTip(x)))],
+            [.. r.Chips.Select(x => new PackingChipView($"{x.Piece}", x.State, PackingTexts.ChipTip(x), x.Barcode))],
             PackingTexts.RowFigure(r),
             PackingTexts.RowStatus(r),
             r.State,

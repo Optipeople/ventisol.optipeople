@@ -121,6 +121,9 @@ public partial class MainWindow : Window
         _demoInput = !_settings.IsConnected;
         // Sample scans would be sent to OptiCloud like real ones, so only without it.
         _showcase = showcase && _demoInput;
+        // The Pakkeliste's buttons for doing by hand what the scanner does: on a scan PC only.
+        PackingViewModel.HandsOn = _settings.Mode == StationMode.Scan;
+        AddHandler(PackingWidgetView.HandEvent, new EventHandler<PackingHandEventArgs>(OnPackingHand));
         // The checklists as this PC left them, before any network (packing.json).
         if (!_showcase) RestorePacking();
         if (_showcase) _demo.Showcase(DateTimeOffset.Now);
@@ -417,6 +420,7 @@ public partial class MainWindow : Window
         if (s is null || barcode is null) return;
         CloseMenu();
         _stopping = (s, barcode);
+        _confirm = null;
         var paused = s.State.FindPaused(barcode.Raw) is not null;
         var others = s.State.Active.Count + s.State.Paused.Count - 1;
         StopStation.Text = s.Name.ToUpperInvariant();
@@ -429,11 +433,87 @@ public partial class MainWindow : Window
         Motion.Enter(StopCard, fromY: 16);
     }
 
+    // What the open confirm does when it is a Pakkeliste one (OnPackingHand); null for a stop.
+    Action? _confirm;
+
+    // A button or a chip on the Pakkeliste: asks first, then does what the scanner would. A piece is
+    // checked out exactly as its scan would (MainViewModel.Scan with its barcode: stopped elsewhere
+    // first, its rows, the sound); "Tjek resten ud" so for every piece still missing; "Luk ordre" sets
+    // the active order aside (PackingStation.Close): it stays open, its machine runs no order.
+    void OnPackingHand(object? sender, PackingHandEventArgs e)
+    {
+        e.Handled = true;
+        if (_editing || Setup.IsOpen || _settings.Mode != StationMode.Scan) return;
+        var s = e.Station;
+        if (s.Packing?.Active is not { } c) return;
+        string title, detail, button;
+        Action act;
+        switch (e.Hand)
+        {
+            case PackingHand.CheckPiece when e.Piece is { } piece && !c.IsChecked(piece):
+                title = $"Tjek {piece.PositionLabel} stk. {piece.Piece} ud?";
+                detail = $"Ordre {piece.Order}. Elementet tjekkes ud af produktionen, som hvis det var scannet.";
+                button = "Tjek ud";
+                act = () => CheckOutByHand(s, [piece]);
+                break;
+            case PackingHand.CheckRest when c.Remaining() is { Count: > 0 } rest:
+                title = $"Tjek resten af ordre {c.Order} ud?";
+                detail = $"{rest.Count} stk. mangler. De tjekkes alle ud af produktionen nu, som hvis de var scannet, og ordren bliver komplet.";
+                button = $"Tjek {rest.Count} ud";
+                act = () => CheckOutByHand(s, [.. c.Remaining()]);
+                break;
+            case PackingHand.Close:
+                title = $"Luk ordre {c.Order}?";
+                detail = c.IsComplete
+                    ? "Ordren er komplet. Pakkelisten lukkes."
+                    : $"Pakkelisten lukkes, og ordren køres ikke længere i OptiPeople. Intet tjekkes ud: ordren står stadig under Åbne ordrer{(c.Missing is { } m ? $" med {m} stk. mangler" : "")}. Scan et element for at åbne den igen.";
+                button = "Luk";
+                act = () => CloseByHand(s);
+                break;
+            default:
+                return;
+        }
+        CloseMenu();
+        _confirm = act;
+        StopStation.Text = s.Name.ToUpperInvariant();
+        StopTitle.Text = title;
+        StopDetail.Text = detail;
+        StopConfirm.Content = button;
+        StopConfirm.Background = (System.Windows.Media.Brush)FindResource("Ok");
+        StopLayer.Visibility = Visibility.Visible;
+        Motion.FadeIn(StopLayer, Motion.Normal);
+        Motion.Enter(StopCard, fromY: 16);
+    }
+
+    // Each piece as if scanned at the station now, one after the other.
+    void CheckOutByHand(StationViewModel s, IReadOnlyList<Barcode> pieces)
+    {
+        var now = DateTimeOffset.Now;
+        Log.Write($"{s.Name}: {pieces.Count} stk. tjekket ud manuelt: {string.Join(", ", pieces.Select(p => p.Raw))}");
+        foreach (var p in pieces) _vm.Scan(s.Number, p.Raw, now);
+        SendMachineOrders();
+    }
+
+    void CloseByHand(StationViewModel s)
+    {
+        if (s.Packing?.Close() is not { } order) return;
+        Log.Write($"{s.Name}: ordre {order} lukket manuelt på pakkelisten");
+        SavePacking();
+        SendMachineOrders();
+        _vm.RefreshSoon();
+    }
+
     // Ends the element as a scan Out would (journal, outbox, VentisolScans), so the station is free
     // and the machine's order is cleared in OptiPeople after the settle. Only the element the confirm
-    // named: if the station moved on meanwhile, nothing is stopped.
+    // named: if the station moved on meanwhile, nothing is stopped. A Pakkeliste confirm does its own.
     void OnStopConfirm(object sender, RoutedEventArgs e)
     {
+        if (_confirm is { } confirm)
+        {
+            CloseStop();
+            confirm();
+            return;
+        }
         if (_stopping is not { } stop) return;
         CloseStop();
         var (station, barcode) = stop;
@@ -454,6 +534,9 @@ public partial class MainWindow : Window
     void CloseStop()
     {
         _stopping = null;
+        _confirm = null;
+        StopConfirm.Content = "Stop";
+        StopConfirm.Background = (System.Windows.Media.Brush)FindResource("Alarm");
         StopLayer.Visibility = Visibility.Collapsed;
     }
 
@@ -792,7 +875,7 @@ public partial class MainWindow : Window
         {
             packing.Apply(events, number);
             packing.Prune(now);
-            if (_settings.Mode == StationMode.Viewer || packing.ActiveOrder is null)
+            if (_settings.Mode == StationMode.Viewer || packing.ActiveOrder is null && !packing.Closed)
                 packing.Activate(PackingStation.ActiveFromRows(events, number) ?? packing.ActiveOrder);
             LoadPackingLists(packing);
             if (_historyFor.GetValueOrDefault(number) != packing.ActiveOrder) ReadOrderHistory(number, packing);

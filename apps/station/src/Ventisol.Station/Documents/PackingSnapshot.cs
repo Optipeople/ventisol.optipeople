@@ -73,6 +73,8 @@ static class PackingSnapshot
                 Scan(pieces[0]);
             }
 
+            // As a scan PC shows it: with the buttons for doing by hand what the scanner does.
+            PackingViewModel.HandsOn = true;
             var vm = new PackingViewModel(station);
             vm.Refresh(at.AddSeconds(30)); // soon after the last scan, so a complete order still shows
             var view = new PackingWidgetView { DataContext = vm };
