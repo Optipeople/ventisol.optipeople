@@ -60,7 +60,10 @@ namespace OptipeopleKmw.Tests
             string dir = AppDomain.CurrentDomain.BaseDirectory;
             for (int i = 0; i < 8 && dir != null; i++)
             {
-                string p = Path.Combine(dir, @"context\KMW\Ventisol_OPC-UA_alle_data_2026-11-25.csv");
+                // The project's own copy (apps\kmw-gateway\context), then the repo's original.
+                string p = Path.Combine(dir, @"context\opcua-all-nodes-2026-11-25.csv");
+                if (File.Exists(p)) return p;
+                p = Path.Combine(dir, @"context\KMW\Ventisol_OPC-UA_alle_data_2026-11-25.csv");
                 if (File.Exists(p)) return p;
                 DirectoryInfo parent = Directory.GetParent(dir.TrimEnd('\\'));
                 dir = parent == null ? null : parent.FullName;

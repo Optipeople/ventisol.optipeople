@@ -21,7 +21,7 @@ function opt(name, def) {
     return i >= 0 && i + 1 < args.length ? args[i + 1] : def;
 }
 const port = parseInt(opt("--port", "4840"), 10);
-const csvPath = opt("--csv", path.join(__dirname, "..", "..", "..", "..", "context", "KMW", "Ventisol_OPC-UA_alle_data_2026-11-25.csv"));
+const csvPath = opt("--csv", path.join(__dirname, "..", "..", "context", "opcua-all-nodes-2026-11-25.csv"));
 const simulate = args.includes("--simulate");
 const tickMs = parseInt(opt("--tick", "3000"), 10);
 const dwellMs = parseInt(opt("--dwell", "20"), 10) * 1000;

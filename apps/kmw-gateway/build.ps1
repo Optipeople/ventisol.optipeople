@@ -29,11 +29,12 @@ function Files([string[]]$patterns, [string[]]$exclude = @()) {
     return $list
 }
 
-function Build([string]$out, [string[]]$sources, [string]$target = 'exe') {
+function Build([string]$out, [string[]]$sources, [string]$target = 'exe', [string]$main = '') {
     $outPath = Join-Path $root $out
     New-Item -ItemType Directory -Force (Split-Path -Parent $outPath) | Out-Null
     Write-Host "Building $out ($($sources.Count) files)"
-    & $csc /nologo "/target:$target" /optimize+ /codepage:65001 /langversion:5 /warn:4 "/out:$outPath" $refs $sources
+    $mainArg = @(); if ($main) { $mainArg = @("/main:$main") }
+    & $csc /nologo "/target:$target" /optimize+ /codepage:65001 /langversion:5 /warn:4 "/out:$outPath" $mainArg $refs $sources
     if ($LASTEXITCODE -ne 0) { Write-Host "  FAILED: $out" -ForegroundColor Red; $script:failed = $true; return $false }
     return $true
 }
@@ -62,18 +63,20 @@ if (Test-Path (Join-Path $root 'sender\src')) {
     if (Build 'sender\bin\OptipeopleKmwSender.exe' ($common + (Files @('sender\src\*.cs')))) {
         CopyConfig 'OptipeopleKmwSender' 'sender\bin'
     }
-    if (Test-Path (Join-Path $root 'sender\tests')) {
-        $senderTests = Files @('sender\tests\*.cs')
-        if ($senderTests.Count -gt 0) {
-            $senderNoMain = Files @('sender\src\*.cs') @('Program.cs')
-            Build 'sender\tests\bin\OptipeopleKmwSenderTests.exe' ($common + $senderNoMain + $senderTests) | Out-Null
-        }
+    $senderTests = Files @('tests\Sender\*.cs')
+    $senderTestsBuilt = $false
+    if ($senderTests.Count -gt 0) {
+        $senderTestsBuilt = Build 'tests\Sender\bin\KmwSenderTests.exe' ($common + (Files @('sender\src\*.cs')) + $senderTests) 'exe' 'OptipeopleKmw.Sender.Tests.TestProgram'
     }
 }
 # ---- end sender ---------------------------------------------------------------------------------------------
 
 if ($Test -and $testsBuilt) {
     & (Join-Path $root 'tests\Collector\bin\OptipeopleKmwCollectorTests.exe')
+    if ($LASTEXITCODE -ne 0) { $failed = $true }
+}
+if ($Test -and $senderTestsBuilt) {
+    & (Join-Path $root 'tests\Sender\bin\KmwSenderTests.exe')
     if ($LASTEXITCODE -ne 0) { $failed = $true }
 }
 if ($failed) { exit 1 }

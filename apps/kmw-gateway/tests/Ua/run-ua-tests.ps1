@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $bin = Join-Path $PSScriptRoot 'bin'
-$csv = Resolve-Path (Join-Path $root '..\..\context\KMW\Ventisol_OPC-UA_alle_data_2026-11-25.csv')
+$csv = Resolve-Path (Join-Path $root 'context\opcua-all-nodes-2026-11-25.csv')
 $plcDir = Join-Path $root 'tools\fake-plc'
 $endpoint = "opc.tcp://localhost:$Port"
 New-Item -ItemType Directory -Force $bin | Out-Null
