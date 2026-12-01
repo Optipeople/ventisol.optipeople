@@ -104,7 +104,10 @@ SQL: `rpt.step_times` and `rpt.station_performance`. Any role.
 SQL: `rpt.today`. The day is the Copenhagen day of `now`. Orders in progress,
 of them active in the last `activeDays` (14), at risk (read-model.md section
 4, In progress), packed today, passes and elements today, stations running
-now and stations in total. Any role.
+now and stations in total. `machinesRunning` of `machinesTotal`: active
+machine and buffer stations with a `running` period around `now` (an open
+period counts for a day after its start). The strip shows the machines only
+when one is set up. Any role.
 
 ### `getKpiSummary(claims, { from, to, now, clock? })`: `KpiSummary`
 
@@ -405,7 +408,65 @@ SQL: `rpt.staffing`. Staffing per station is not recorded anywhere, so the
 answer is `available: false` with a Danish message and what is known: count
 and time per piece per station per day. `people` is null.
 
-## 8. The chat registry (`index.ts`)
+## 8. Machines and the buffer (`machines.ts`)
+
+Schirmer (901), KMW Svejser (902) and KMW Buffer (904) send their own data
+(machine-data.md). Their stations are ordinary rows in `rpt.station_day` and
+`rpt.station_performance` once derive writes their `core.station_day_facts`;
+on the buffer, time per piece is time in the buffer ("Tid i buffer", a wait,
+not work). Measured steps 1 to 4 come through `rpt.step_times` with source
+`machine`, so the bottleneck, Oversigt and Ledelse include them as they are.
+Everything below reads `core.machine_events`. The SQL takes instants; the
+wrapper turns Copenhagen days into bounds with `dayStart`/`dayEnd`. Any role.
+
+### `getMachineDay(claims, { stationNo, day, now, clock? })`: `MachineDay`
+
+SQL: `rpt.station_day`, `rpt.machine_timeline`, `rpt.machine_counters`,
+`rpt.machine_stops`, `rpt.buffer_fill`. The station row, `states` (running
+and stopped periods clipped to the day; an open one ends at `now`, or at
+midnight for a past day, and keeps `open: true`), `runningSeconds` and
+`stoppedSeconds` (null without state data), `stops` with `reason` ("Ikke
+registreret" when none was given), `category` and `planned`, `stopReasons`
+(the day per reason, longest first), the hourly `counters` with Danish labels,
+`counterTotals` and `mainCounter` (Schirmer `snit`, KMW `welded`, buffer `ud`).
+For the buffer also `buffer`: the 5-minute fill slots of the day against
+`buffer_capacity` (elements), with the peak and the average.
+
+### `getMachineStops(claims, { from, to, stationNo? })`: `MachineStopsReport`
+
+SQL: `rpt.machine_stops`. Registered stops that started in the period, per
+machine and reason: count, total and longest seconds. The month report carries
+the same for its month as `machineStops` (missing in snapshots frozen before).
+
+### `getBufferNow(claims, { now, limit? })`: `BufferNow`
+
+SQL: `rpt.buffer_now`, `rpt.buffer_waiting`. The newest fill level at or
+before `now` (percent occupied, free compartments, parts, elements, orders,
+oldest part, parts over 4 h and 24 h), `capacity` and `capacityPercent`
+(elements against `buffer_capacity`), and `waiting`: the orders with parts in
+the buffer at `now`, the first part's entry oldest first, with parts, elements
+and how long. Parts that entered more than 30 days before `now` and order
+numbers below 1000 (test parts) are left out. `hasData` is false before any
+fill level or part. `getBufferDay(claims, { day })` gives the fill of one day.
+
+### The part path of an order
+
+`getOrderDetail` and `getOrderRoute` carry `partPaths` (SQL
+`rpt.order_part_paths`): per element with machine events, the Schirmer labels
+(first, last, count), weld start and end with the summed weld seconds, corner
+cleaning end, buffer in and out (out null while a part is still in, and then
+`bufferSeconds` runs to `now`), and the first station scan.
+
+### Pages, chat and exports
+
+`/buffer` (in the nav) shows `getBufferNow` and `getBufferDay`. The station
+page of a machine shows `getMachineDay` instead of passes; the buffer's also
+the orders waiting longest today. The registry has `machine_day`,
+`machine_stops` and `buffer_now`, so the chat tools and the exports (xlsx,
+pdf) cover them: `machine_day` exports the periods and stops of the day,
+`machine_stops` the reasons, `buffer_now` the waiting orders.
+
+## 9. The chat registry (`index.ts`)
 
 `REPORT_QUERIES` maps a tool name to a description, the capability, a zod
 schema and the wrapper. `runReportQuery(claims, name, input)` is the only way
@@ -413,7 +474,7 @@ a tool call reaches a report: an unknown name throws, a missing capability is
 `ReportAccessError` (checked before the input is read), bad input is a
 `ZodError`. `reportQueriesFor(claims)` lists the names a role may run.
 
-## 9. Timings
+## 10. Timings
 
 Measured by `performance.test.ts` on 2400 packed orders (4800 passes) in
 PGlite, second call. PGlite runs in process on one thread, so hosted Postgres

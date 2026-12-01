@@ -102,3 +102,5 @@ Status (Normal / Stod stille / Langsommere) then works through `stationStatus` a
 - Ordre detail and Gantt: steps 1 to 4 with real times; the part path per element (Schirmer label → weld → buffer → station).
 - Ledelse: bottleneck and step times include the machine steps; stop reasons per machine for the month.
 - Exports and chat tools: the same queries, plus `machine_day`, `machine_stops`, `buffer_now`.
+
+Built in `supabase/migrations/20261201120000_machine_reports.sql` (`rpt.today` with `machines_running`/`machines_total`, `rpt.machine_timeline`, `rpt.machine_counters`, `rpt.machine_stops`, `rpt.buffer_now`, `rpt.buffer_fill`, `rpt.buffer_waiting`, `rpt.order_part_paths`) and `apps/web/lib/reports/machines.ts`; what each returns is in `docs/reports.md` §8. The reports read the shapes of §3 as they are: stop `reason`/`category`/`planned` and counter `counter`/`rejected` from `payload`, fill level fields from the camelCase payload keys, buffer runs open while `ended_at` is null.
