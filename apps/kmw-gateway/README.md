@@ -149,6 +149,59 @@ takes their ids from its config. Secrets live only in `sender\bin\OptipeopleKmwS
 and are never committed. The committed configs are in `config/` with placeholders (the repo ignores `bin/`);
 `build.ps1` copies a config next to its exe only when none is there yet.
 
+## Live check 2026-12-01 — corrections to the above (these win where they differ)
+
+Read-only check on the HMI PC; the line was in automatic but idle, and two parts were sent manually from the
+buffer to stations. Movement findings rest on those two parts (n=2) and the output path only.
+
+1. **Empty slot = `Scan_ID` ""** (an empty record has `Element_ID` "0"). Keep treating "0" as empty too.
+2. **Output stations are never cleared.** The previous `Scan_ID` stays in `Austransport[s].Position[p]` until
+   the next part overwrites it. So arrival at a station is visible, departure is not. Consequences:
+   - A part at a station leaves only when overwritten: `part_gone` with `from` = the station and
+     `"overwritten": true`. `LeftLine` is then "no later than" that time.
+   - The sender counts `Ud` (+1) when a part **arrives** at a station, not at `part_gone`.
+   - A part still sitting in a station slot is Status `Station`, however old.
+   - At the collector's first poll, parts in station slots may have left long ago: mark them `initial`.
+3. **Output route:** `buffer:F.1` → `bcarriage:1` → `carriage:1` → `bcarriage:1` → `station:S.1`. Stays of about
+   10–22 s per step. Every hand-over after the first fell inside one 1-s poll, with no gap.
+   **The part is in its buffer slot and in `bcarriage:1` at the same time for about 10 s**, and the buffer slot
+   clears when the part reaches the carriage. The tracker must treat this as one move (`buffer` → `bcarriage`
+   at the first poll it shows up downstream). It must not produce a move back to the buffer, nor `part_gone`,
+   while the old buffer slot still shows it. `LeftBuffer` = the first time the part is seen outside the buffer.
+4. **`DB_Status.*.Bereit` is False all the time, even while moving: do not use it.** MachineState `Runtime` =
+   `DB_Allgemein.Betriebsart_Anlage.Automatik.Status.Aktiv` and no `DB_Status.*.Stoerung`. Otherwise `Downtime`.
+5. **Counters:**
+   - `"Stueckzahl_Vollstaendiges Element_Gesamt"` goes +1 when a complete element is **output**, about 9 s
+     before its part reaches the station. Part 1 above was one part of a two-part element and did not count.
+     The sender's `Element` counter = the delta of this PLC counter (from `counter` events), not
+     `element_complete`.
+   - `Stueckzahl_Einzelelement_Gesamt` did not change on output. It probably counts infeed (unconfirmed).
+     Send its delta as counter `Einzel`.
+6. **Lists:**
+   - `DB_Puffer_Vollstaendige_Elemente` entries are reset when the element is output, and a removed part's
+     compartment is set to 0. Entries live from completion to output, so reading every 60 s is fine.
+   - `DB_Fahrwagen_Bearbeitungsliste` jobs live about 1 minute, so 60 s sampling misses them. **Do not read
+     the job list for now.**
+   - `Fachnummer` in both lists is **1-based** (20 = `Fach[19]`), the same as our location numbers.
+7. **PLC clock = UTC, about 204 s ahead of real UTC** (stable over 13 min, but it can change). The collector
+   reads `DB_Allgemein.Betriebszeit.Datum_Uhrzeit_DTL` (YEAR..SECOND, NANOSECOND) every 60 s and keeps
+   `plcOffsetSec` = PLC − PC UTC. It writes it in `state.json` and as a `clock` event whenever it changes by
+   more than 2 s. `element_complete` carries `plcTime` (raw, as read, UTC) and `time` (corrected to PC local
+   time with offset).
+   PC clock: 0.15–0.4 s behind internet time, but Windows time sync on the HMI PC is not working, so it is
+   unguarded. The sender logs the offset to the OptiCloud HTTP `Date` header once per hour, as a warning
+   when it exceeds 60 s.
+8. **Read speed:** all 266 slots plus about 35 status nodes take about 0.94 s, which is at the limit. Poll the
+   31 transport slots (infeed, carriage, bcarriage, stations) and the state/counter/fill nodes every
+   `PollMs` (1000). Poll the 235 buffer slots every `BufferPollMs` (default 5000). Parts sit in the buffer
+   for hours, and a part leaving the buffer is seen first in `bcarriage` anyway.
+9. **Formats:** `Element_ID` is not always `<order>_<pos>_<nnn>` (e.g. `58995_1`, Funktionsnummer 101).
+   Order numbers are not always 5 digits (order 2635 → `Scan_ID` `00263501010112`). Never parse order or
+   position out of `Element_ID` or `Scan_ID`; use the `Auftrag` / `Auftrag_Position` members.
+   `ElementBarcode` = first 12 of the 14-digit `Scan_ID` still holds.
+10. Infeed, storing into the buffer, station `Position[1..4]` and moves between compartments have not been
+    observed yet. A second check while producing is needed.
+
 ## Open points
 
 - The line was stopped in fault during the survey: we have not seen live movement. Confirm on site, read only,

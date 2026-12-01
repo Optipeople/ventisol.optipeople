@@ -1,0 +1,14 @@
+{
+  "name": "kmw-fake-plc",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Dev only: OPC UA server that mimics the KMW S7-1500 (nodes from the 2026-11-25 survey CSV). Never install on the production PC.",
+  "main": "fake-plc.js",
+  "scripts": {
+    "start": "node fake-plc.js",
+    "simulate": "node fake-plc.js --simulate"
+  },
+  "dependencies": {
+    "node-opcua": "2.187.26"
+  }
+}
