@@ -127,8 +127,20 @@ function formatUs(ms: number): string {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}/${d.getUTCFullYear()} ${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, "0")}:${String(d.getUTCSeconds()).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
 }
 
-/** The machine fixtures laid on the fixture history at `now`. */
-export async function machineFixtureFor(now: number): Promise<MachineFixture> {
+let lastBuilt: { minute: number; fixture: Promise<MachineFixture> } | null = null;
+
+/** The machine fixtures laid on the fixture history at `now`. Kept for the minute: a sync run asks it for every page and call. */
+export function machineFixtureFor(now: number): Promise<MachineFixture> {
+  const minute = Math.floor(now / 60_000);
+  if (lastBuilt?.minute !== minute) {
+    const fixture = buildMachineFixture(now);
+    lastBuilt = { minute, fixture };
+    fixture.catch(() => (lastBuilt = null));
+  }
+  return lastBuilt!.fixture;
+}
+
+async function buildMachineFixture(now: number): Promise<MachineFixture> {
   const [{ lists, api }, history] = await Promise.all([machineFixtureFiles(), loadFixtureHistory(now)]);
   const ref = lists.referenceDay;
   const last = history.days.length - 1;
