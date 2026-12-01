@@ -36,6 +36,7 @@ import {
   type Bottleneck,
   type CalcVsMeasured,
   type LeadTimePoint,
+  type MachineStopsReport,
   type PeriodKpis,
   type StationRow,
 } from "@/lib/reports";
@@ -175,6 +176,7 @@ export function BottleneckSection({ bottleneck }: { bottleneck: Bottleneck }) {
                 {s.source === "none" ? NO_DATA : formatDuration(s.duration.seconds)}
               </p>
               {s.source === "assumed" && <p className="text-[11px] text-[var(--ds-grey-medium-05)]">antaget</p>}
+              {s.source === "machine" && <p className="text-[11px] text-[var(--ds-grey-medium-05)]">målt af maskinen</p>}
               {s.source !== "none" && s.kind !== "wait" && (s.wait.seconds ?? 0) >= 60 && (
                 <p className="text-[11px] text-[var(--ds-grey-medium-05)]">heraf venter {formatDuration(s.wait.seconds)}</p>
               )}
@@ -314,6 +316,54 @@ export function CalcVsMeasuredTable({ calc }: { calc: CalcVsMeasured }) {
               </DataTableCell>
             </DataTableRow>
           ))}
+        </DataTableBody>
+      </DataTable>
+    </ScrollTable>
+  );
+}
+
+/** Stop reasons per machine for the month: the longest reasons first, at most five per machine. */
+export function MachineStopsTable({ stops }: { stops: MachineStopsReport }) {
+  return (
+    <ScrollTable label="Maskinstop">
+      <DataTable>
+        <DataTableHead>
+          <DataTableHeader>Maskine</DataTableHeader>
+          <DataTableHeader>Årsag</DataTableHeader>
+          <DataTableHeader align="right">Stop</DataTableHeader>
+          <DataTableHeader align="right">Tid i alt</DataTableHeader>
+          <DataTableHeader align="right">Længste</DataTableHeader>
+        </DataTableHead>
+        <DataTableBody>
+          {stops.stations.flatMap((s) =>
+            s.reasons.slice(0, 5).map((r, i) => (
+              <DataTableRow key={`${s.stationNo}-${r.reason}-${r.planned}`}>
+                <DataTableCell>
+                  {i === 0 && (
+                    <>
+                      <span className="font-bold">{s.name}</span>
+                      <span className="block text-[12px] text-[var(--ds-grey-medium-05)]">
+                        {formatNumber(s.stops)} stop, {formatDuration(s.seconds)}
+                      </span>
+                    </>
+                  )}
+                </DataTableCell>
+                <DataTableCell>
+                  {r.reason}
+                  {r.planned && <span className="ml-1 text-[12px] text-[var(--ds-grey-medium-05)]">(planlagt)</span>}
+                </DataTableCell>
+                <DataTableCell align="right" className="tabular-nums">
+                  {formatNumber(r.stops)}
+                </DataTableCell>
+                <DataTableCell align="right" className="tabular-nums">
+                  {formatDuration(r.seconds)}
+                </DataTableCell>
+                <DataTableCell align="right" className="tabular-nums">
+                  {formatDuration(r.longestSeconds)}
+                </DataTableCell>
+              </DataTableRow>
+            ))
+          )}
         </DataTableBody>
       </DataTable>
     </ScrollTable>

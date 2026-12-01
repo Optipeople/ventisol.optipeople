@@ -122,7 +122,14 @@ export function StationsTable({
                     </DataTableCell>
                   )}
                   <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
-                    {formatMinutes(row.timePerPiece.seconds)}
+                    {row.kind === "buffer" ? (
+                      <span title="Tid i buffer: medianen af delenes tid fra ind i bufferen til ud. Ventetid, ikke arbejde.">
+                        {formatMinutes(row.timePerPiece.seconds)}
+                        <span className="ml-1 text-[12px] text-[var(--ds-grey-medium-05)]">i buffer</span>
+                      </span>
+                    ) : (
+                      formatMinutes(row.timePerPiece.seconds)
+                    )}
                   </DataTableCell>
                   <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
                     {row.normalSeconds == null ? (

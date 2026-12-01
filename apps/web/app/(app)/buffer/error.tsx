@@ -1,0 +1,29 @@
+"use client";
+
+import { useEffect } from "react";
+import { Button } from "@optipeople/ui";
+import { Notice, PageHeader, PageShell } from "@optipeople/ui/blocks";
+
+/** When the buffer's numbers cannot be read (the database is down, a query failed). */
+export default function BufferPageError({ error, retry }: { error: unknown; retry: () => void }) {
+  useEffect(() => {
+    console.error(error);
+  }, [error]);
+
+  const digest = error instanceof Error ? (error as Error & { digest?: string }).digest : undefined;
+
+  return (
+    <PageShell width="wide">
+      <PageHeader title="Buffer" />
+      <Notice tone="error" prominent>
+        Bufferens tal kunne ikke hentes lige nu. Prøv igen om lidt.
+        {digest ? <span className="mt-2 block text-[12px] opacity-70">Fejlkode {digest}</span> : null}
+      </Notice>
+      <div className="mt-6 flex justify-center">
+        <Button variant="secondary" onClick={() => retry()}>
+          Prøv igen
+        </Button>
+      </div>
+    </PageShell>
+  );
+}

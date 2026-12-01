@@ -57,6 +57,7 @@ export function RouteGantt({ order, steps, now }: { order: OrderHeader; steps: O
                 `${lane.label}: ${TONE_LABEL[bar.tone]}${bar.open ? ", i gang" : ""}`,
                 `${formatDateTime(bar.start)} til ${bar.open ? "nu" : formatDateTime(bar.end)}`,
                 `Tid: ${formatDuration(step.duration.seconds)}`,
+                step.source === "machine" ? "Målt af maskinen" : "",
                 step.kind === "work" && step.wait.seconds ? `Heraf ventetid: ${formatDuration(step.wait.seconds)}` : "",
               ]
                 .filter(Boolean)

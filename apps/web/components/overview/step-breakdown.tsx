@@ -74,6 +74,7 @@ function StepRow({ step, max, isBottleneck }: { step: StepTime; max: number; isB
           <span className={isBottleneck ? "font-bold" : undefined}>{step.label}</span>
           {isBottleneck && <Tag variant="warning" size="small">Flaskehals</Tag>}
           {assumed && <Tag size="small">Antaget</Tag>}
+          {step.source === "machine" && <Tag size="small">Maskine</Tag>}
         </span>
         <span className="text-[12px] leading-[18px] tabular-nums text-[var(--ds-grey-medium-05)]">{value}</span>
       </div>

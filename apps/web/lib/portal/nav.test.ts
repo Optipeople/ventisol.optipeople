@@ -9,6 +9,7 @@ describe("navItemsFor", () => {
     expect(labels("admin")).toEqual([
       "Overblik",
       "Stationer",
+      "Buffer",
       "Ordrer",
       "Ugeplan",
       "Ledelse",
@@ -18,15 +19,15 @@ describe("navItemsFor", () => {
   });
 
   it("ledelse sees Ledelse but not Indstillinger", () => {
-    expect(labels("ledelse")).toEqual(["Overblik", "Stationer", "Ordrer", "Ugeplan", "Ledelse", "Chat"]);
+    expect(labels("ledelse")).toEqual(["Overblik", "Stationer", "Buffer", "Ordrer", "Ugeplan", "Ledelse", "Chat"]);
   });
 
   it("planner sees Indstillinger but not Ledelse", () => {
-    expect(labels("planner")).toEqual(["Overblik", "Stationer", "Ordrer", "Ugeplan", "Chat", "Indstillinger"]);
+    expect(labels("planner")).toEqual(["Overblik", "Stationer", "Buffer", "Ordrer", "Ugeplan", "Chat", "Indstillinger"]);
   });
 
   it("viewer sees neither", () => {
-    expect(labels("viewer")).toEqual(["Overblik", "Stationer", "Ordrer", "Ugeplan", "Chat"]);
+    expect(labels("viewer")).toEqual(["Overblik", "Stationer", "Buffer", "Ordrer", "Ugeplan", "Chat"]);
   });
 
   it("Ordrer is active on the order lists and on an order page", () => {
@@ -34,10 +35,11 @@ describe("navItemsFor", () => {
     expect(ordrer?.match).toEqual(["/ordrer", "/ordre"]);
   });
 
-  it("links to the seven routes", () => {
+  it("links to the eight routes", () => {
     expect(navItemsFor("admin").map((item) => item.href)).toEqual([
       "/",
       "/stationer",
+      "/buffer",
       "/ordrer",
       "/ugeplan",
       "/ledelse",

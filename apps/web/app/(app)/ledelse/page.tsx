@@ -19,6 +19,7 @@ import {
   CalcVsMeasuredTable,
   LeadTimeChart,
   LeadTimeTable,
+  MachineStopsTable,
   ManagementKpis,
   StationsTable,
 } from "@/components/management/report-sections";
@@ -219,6 +220,22 @@ export default async function ManagementPage({
               Ud-scanninger, der mangler i måneden: <strong>{formatNumber(report.missingScanOuts)}</strong>. En passage
               uden ud-scanning tæller ikke med i tiderne.
             </Note>
+          </ReportWidgetCard>
+
+          <ReportWidgetCard title={`Maskinstop pr. årsag, ${name}`}>
+            {report.machineStops && report.machineStops.stations.length > 0 ? (
+              <>
+                <MachineStopsTable stops={report.machineStops} />
+                <Note>
+                  Stop registreret i OptiCloud på Schirmer, KMW Svejser og KMW Buffer. &quot;Ikke registreret&quot; er
+                  stop, hvor operatøren ikke valgte en årsag.
+                </Note>
+              </>
+            ) : (
+              <Note className="mt-0">
+                {report.machineStops ? "Ingen maskinstop registreret i måneden." : "Ingen data endnu: måneden blev låst, før maskinerne kom med."}
+              </Note>
+            )}
           </ReportWidgetCard>
 
           {can(ctx.role, "costs.view") && (

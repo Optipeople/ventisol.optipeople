@@ -66,7 +66,9 @@ function Tile({ row, href }: { row: StationRow; href: string }) {
               {formatMinutes(row.timePerPiece.seconds)}
             </p>
             <p className="text-[12px] leading-[16px] tabular-nums text-[var(--ds-grey-medium-05)]">
-              {row.normalSeconds == null
+              {row.kind === "buffer"
+                ? "tid i buffer"
+                : row.normalSeconds == null
                 ? "intet normalt"
                 : `normalt ${formatMinutes(row.normalSeconds)}${
                     row.deviationPercent == null ? "" : `, ${formatSignedPercent(row.deviationPercent)}`

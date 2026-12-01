@@ -26,12 +26,18 @@ export function TodayStrip({
   /** Which stations deviate from normal, shown under the station figure. */
   stationsNote: string;
 }) {
+  // The machines before assembly, once any is set up (docs/machine-data.md).
+  const machines = today.machinesTotal > 0;
   return (
     <section
       aria-label="I dag"
       className="overflow-hidden rounded-[var(--ds-radius-surface)] border border-[var(--ds-grey-light-02)] bg-[var(--color-surface)] shadow-sm"
     >
-      <dl className="grid grid-cols-2 divide-[var(--ds-grey-light-02)] md:grid-cols-4 md:divide-x">
+      <dl
+        className={`grid grid-cols-2 divide-[var(--ds-grey-light-02)] md:divide-x ${
+          machines ? "md:grid-cols-3 xl:grid-cols-5" : "md:grid-cols-4"
+        }`}
+      >
         <Figure label="Ordrer i gang" value={formatNumber(today.ordersInProgress)}>
           {today.ordersAtRisk > 0 ? (
             // One count covers both statuses, so each gets its own link.
@@ -69,6 +75,22 @@ export function TodayStrip({
             {stationsNote}
           </Link>
         </Figure>
+        {machines && (
+          <Figure
+            label="Maskiner kører nu"
+            value={
+              <>
+                {formatNumber(today.machinesRunning)}
+                <span className="text-[16px] font-normal text-[var(--ds-grey-medium-05)]"> af {formatNumber(today.machinesTotal)}</span>
+              </>
+            }
+          >
+            Schirmer, KMW og{" "}
+            <Link href="/buffer" className="underline underline-offset-2 hover:no-underline">
+              bufferen
+            </Link>
+          </Figure>
+        )}
       </dl>
     </section>
   );

@@ -6,6 +6,7 @@ import { DeviationNotes } from "@/components/orders/deviation-notes";
 import { OrderDocuments } from "@/components/orders/order-documents";
 import { ElementsTable, PassesTable } from "@/components/orders/order-tables";
 import { PackingListPanel } from "@/components/orders/packing-list";
+import { PartPathsTable } from "@/components/orders/part-paths";
 import { RouteGantt, StepsTable } from "@/components/orders/route-gantt";
 import { requireCapability } from "@/lib/auth";
 import { orderLists, pickDocument } from "@/lib/orders-view/documents";
@@ -114,6 +115,16 @@ export default async function OrderPage({ params, searchParams }: { params: Para
       />
       <RouteGantt order={order} steps={detail.steps} now={now} />
       <StepsTable steps={detail.steps} />
+
+      {detail.partPaths.length > 0 && (
+        <>
+          <SectionTitle
+            title="Delenes vej gennem maskinerne"
+            aside="Fra Schirmer over KMW-svejseren og bufferen til første station, element for element."
+          />
+          <PartPathsTable paths={detail.partPaths} />
+        </>
+      )}
 
       <SectionTitle
         title="Passager på stationerne"

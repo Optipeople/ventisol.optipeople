@@ -18,6 +18,7 @@ type NavEntry = NavItem & { needs: Capability };
 const NAV: ReadonlyArray<NavEntry> = [
   { label: "Overblik", href: "/", needs: "reports.view" },
   { label: "Stationer", href: "/stationer", needs: "reports.view" },
+  { label: "Buffer", href: "/buffer", needs: "reports.view" },
   {
     label: "Ordrer",
     href: "/ordrer",

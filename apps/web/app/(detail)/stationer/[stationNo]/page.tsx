@@ -20,6 +20,8 @@ import { StationStatusTag } from "@/components/stations/station-status";
 import { StationTimeline } from "@/components/stations/station-timeline";
 import { StationTrendChart, StationTrendTable } from "@/components/stations/station-trend";
 import { TypeDistributionTable } from "@/components/stations/type-distribution";
+import { CounterHours, MachineStateBand, StopReasonBars, StopsTable } from "@/components/stations/machine-day";
+import { BufferFillChart, BufferOrdersTable } from "@/components/buffer/buffer-views";
 import { DayField } from "@/components/day-field";
 import { ClockToggle, PageControls } from "@/components/page-controls";
 import { requireCapability } from "@/lib/auth";
@@ -28,8 +30,13 @@ import {
   formatMinutes,
   formatNumber,
   formatSignedPercent,
+  formatPercent,
+  getBufferNow,
+  getMachineDay,
   getStationDetail,
   NO_DATA,
+  type BufferNow,
+  type MachineDay,
   type TimelineInterval,
 } from "@/lib/reports";
 import { hrefWith, parseClock, parseDay, parseStationNo } from "@/lib/stations-view/params";
@@ -96,13 +103,28 @@ async function StationDetail({
 
   const detail = await getStationDetail(claims, { stationNo, day, weeks: TREND_WEEKS, clock });
   const { station, timeline, distribution, trend } = detail;
+  // A machine or the buffer: its own day (state, stops, counters, fill level) instead of passes.
+  const isMachine = station.kind === "machine" || station.kind === "buffer";
+  const [machine, bufferNow] = isMachine
+    ? await Promise.all([
+        getMachineDay(claims, { stationNo, day, now, clock }),
+        station.kind === "buffer" && isToday ? getBufferNow(claims, { now }) : Promise.resolve(null),
+      ])
+    : [null, null];
   const backHref = hrefWith("/stationer", { day: isToday ? undefined : day, clock });
   const period = detail.distributionPeriod;
 
   // Three cases. The day has passes: everything. The day is empty but the
   // trend weeks are not: one line for the day, then the weeks. The trend weeks
   // are empty too: one empty state, and the day picker to look elsewhere.
-  const hasDay = station.hasData || timeline.length > 0;
+  const hasDay =
+    station.hasData ||
+    timeline.length > 0 ||
+    (machine != null &&
+      (machine.states.length > 0 ||
+        machine.stops.length > 0 ||
+        machine.counters.length > 0 ||
+        (machine.buffer?.fill.length ?? 0) > 0));
   const hasTrend = trend.some((p) => p.countThrough != null);
   const hasWeeks = hasTrend || distribution.length > 0;
   const awaitsConnection = station.kind === "machine" || station.kind === "buffer";
@@ -118,6 +140,7 @@ async function StationDetail({
           (hasDay || hasWeeks) && (
             <ExportMenu
               entries={[
+                ...(isMachine ? [{ report: "machine_day" as const, params: { stationNo, day, now, clock }, name: "Dagen" }] : []),
                 {
                   report: "station_performance",
                   params: { from: period.from, to: period.to, stationNo, clock },
@@ -152,7 +175,9 @@ async function StationDetail({
       </PageControls>
       {clamped && <Note>Datoen lå i fremtiden og er rettet til i dag.</Note>}
 
-      {hasDay ? (
+      {machine && hasDay ? (
+        <MachineDayView machine={machine} bufferNow={bufferNow} isToday={isToday} />
+      ) : hasDay ? (
         <>
           <div className="mt-6">
             <KpiRow>
@@ -277,6 +302,140 @@ async function StationDetail({
         </div>
       )}
     </PageShell>
+  );
+}
+
+/** A machine's or the buffer's day: tiles, running and stopped, stops with reasons, counters, fill level. */
+function MachineDayView({
+  machine,
+  bufferNow,
+  isToday,
+}: {
+  machine: MachineDay;
+  bufferNow: BufferNow | null;
+  isToday: boolean;
+}) {
+  const { station, day } = machine;
+  const buffer = station.kind === "buffer";
+  const stopSeconds = machine.stopReasons.reduce((n, r) => n + r.seconds, 0);
+  const stopCount = machine.stopReasons.reduce((n, r) => n + r.stops, 0);
+  const stopsText = stopCount === 1 ? "1 stop" : `${formatNumber(stopCount)} stop`;
+  return (
+    <>
+      <div className="mt-6">
+        <KpiRow>
+          <KpiTile
+            label={buffer ? (isToday ? "Ud af bufferen i dag" : "Ud af bufferen") : isToday ? "Gennem i dag" : "Gennem"}
+            value={formatNumber(station.countThrough)}
+            hint={station.elementsThrough != null ? `${formatNumber(station.elementsThrough)} elementer` : undefined}
+            explain={
+              buffer ? "Dele der forlod bufferen denne dag" : "Schirmer: dele mærket. KMW Svejser: rammer der forlod svejseren"
+            }
+          />
+          <KpiTile
+            label={buffer ? "Tid i buffer" : "Tid pr. stk."}
+            value={formatMinutes(station.timePerPiece.seconds)}
+            hint={station.meanPieceSeconds != null ? `Gennemsnit ${formatMinutes(station.meanPieceSeconds)}` : undefined}
+            explain={
+              buffer
+                ? "Medianen af delenes tid fra de kom ind i bufferen, til de forlod den. Ventetid, ikke arbejde"
+                : "Schirmer: kørt tid delt på delene. KMW Svejser: medianen af rammernes tid i svejseren"
+            }
+          />
+          <KpiTile
+            label="Kørte"
+            value={formatDuration(machine.runningSeconds)}
+            hint={
+              machine.stoppedSeconds != null && machine.stoppedSeconds > 0
+                ? `Stod stille ${formatDuration(machine.stoppedSeconds)}`
+                : undefined
+            }
+            explain="Tid hvor maskinen kørte ifølge OptiCloud"
+          />
+          {buffer && bufferNow?.hasData ? (
+            <KpiTile
+              label="Fyldt nu"
+              value={formatPercent(bufferNow.percentOccupied)}
+              hint={
+                bufferNow.capacity != null
+                  ? `${formatNumber(bufferNow.elements)} af ${formatNumber(bufferNow.capacity)} elementer`
+                  : `${formatNumber(bufferNow.elements)} elementer`
+              }
+              bad={(bufferNow.partsOver24h ?? 0) > 0}
+              explain="Pladserne i bufferen der er optaget, og elementerne mod bufferens kapacitet (Indstillinger)"
+            />
+          ) : (
+            <KpiTile
+              label="Stop"
+              value={stopCount === 0 ? "Ingen" : formatDuration(stopSeconds)}
+              hint={stopCount > 0 ? stopsText : undefined}
+              bad={stopSeconds >= 1800}
+              explain="Registrerede stop i OptiCloud, lagt sammen"
+            />
+          )}
+        </KpiRow>
+      </div>
+
+      <SectionTitle title="Kørte og stod stille" />
+      {machine.states.length > 0 ? (
+        <SectionCard>
+          <MachineStateBand machine={machine} />
+        </SectionCard>
+      ) : (
+        <EmptyState>Ingen kørsel registreret denne dag.</EmptyState>
+      )}
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-2">
+        <SectionCard
+          title="Stop pr. årsag"
+          description={stopCount > 0 ? `${stopsText}, i alt ${formatDuration(stopSeconds)}` : undefined}
+        >
+          {stopCount > 0 ? (
+            <StopReasonBars reasons={machine.stopReasons} />
+          ) : (
+            <p className="text-[14px] leading-[21px] text-[var(--ds-grey-medium-05)]">Ingen stop registreret denne dag.</p>
+          )}
+        </SectionCard>
+        <SectionCard title="Tællere time for time">
+          <CounterHours machine={machine} />
+        </SectionCard>
+      </div>
+
+      {machine.stops.length > 0 && (
+        <>
+          <SectionTitle title="Stop" aside="Årsagen er den, operatøren valgte i OptiCloud." />
+          <StopsTable stops={machine.stops} day={day} />
+        </>
+      )}
+
+      {machine.buffer && (
+        <>
+          <SectionTitle
+            title="Bufferens fyldning"
+            aside={
+              machine.buffer.peakElements != null
+                ? `Højst ${formatNumber(machine.buffer.peakElements)} elementer${
+                    machine.buffer.capacity != null ? ` af ${formatNumber(machine.buffer.capacity)}` : ""
+                  }, i snit ${formatPercent(machine.buffer.averagePercent)} optaget.`
+                : undefined
+            }
+          />
+          <SectionCard>
+            <BufferFillChart day={machine.buffer} />
+          </SectionCard>
+        </>
+      )}
+
+      {bufferNow && bufferNow.waiting.length > 0 && (
+        <>
+          <SectionTitle
+            title="Ordrer der har ventet længst"
+            aside={`${formatNumber(bufferNow.waitingTotal)} ordrer har dele i bufferen nu.`}
+          />
+          <BufferOrdersTable orders={bufferNow.waiting.slice(0, 10)} />
+        </>
+      )}
+    </>
   );
 }
 
