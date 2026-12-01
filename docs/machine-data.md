@@ -1,0 +1,104 @@
+# Machine data: Schirmer, KMW Svejser, KMW Buffer
+
+The three machines before assembly now send data to OptiCloud. This file is the contract for bringing that data into the portal, so it counts in every report: the order route (steps 1 to 4), lead time, Stationer, Oversigt, Ledelse, exports and chat.
+
+Migration: `supabase/migrations/20261201100000_machine_data.sql`. Read model rules: `docs/read-model.md`. Gateways: `apps/schirmer-gateway/HANDOVER.md`, `apps/kmw-gateway/README.md`.
+
+## 1. The machines in OptiCloud
+
+Account `4ce03c38-8273-478a-9bcc-08d85eca379b`, factory "Ventisol - Vrå".
+
+| Station | OptiCloud machine | Id | Counters (internal name) | Lists |
+|---|---|---|---|---|
+| 901 Schirmer (`machine`) | Schirmer | `ef5f0f3c-baa6-45ec-aa00-08d85ecb2d4c` | `snit` (cut parts), `lot` (bars) | `VentisolSchirmerParts` |
+| 902 KMW Svejser (`machine`) | KMW Svejser | `29ae359e-43bc-4ede-357d-08df4f7b5cd8` | `welds`, `welded`, `released`, `notarrived` | `VentisolKmwFrames` |
+| 904 KMW Buffer (`buffer`) | KMW Buffer | `14fb9a26-5ef7-4c73-12ad-08df4f8d3d27` | `ind`, `ud`, `element`, `einzel` | `VentisolKmwParts`, `VentisolKmwBuffer` |
+
+The old OptiCloud machine "KMW" (`bdd5de36-15c9-4495-1e9e-08d85ecb8d6a`, device OM01456, counter `Emne`, operator stop reasons) still sends. It is not set up as a station. An admin can add it in Indstillinger > Stationer as kind `machine`, and the sync then pulls its state, stops and counters like the others.
+
+**Which machines the sync pulls** is read from `config.stations` rows of kind `machine` or `buffer` with an `opticloud_machine_id`. Nothing is hard-coded except the list names.
+
+## 2. raw.*: what the sync stores (`lib/sync/machines.ts`)
+
+Lists (by name via `findTableId`, `GetRowsPaged` newest first with `Orderby=<time column>&IsAscending=false`, upsert on the key, stop when a page holds only rows older than the last run minus a margin, like `scans.ts`):
+
+| List | Table | Key | Order by | Notes |
+|---|---|---|---|---|
+| `VentisolSchirmerParts` | `raw.schirmer_parts` | `PartId` | `LabelTime` | |
+| `VentisolKmwFrames` | `raw.kmw_frames` | `FrameKey` | `WeldStart` | `FrameKey` holds a time: treat it as an id only |
+| `VentisolKmwParts` | `raw.kmw_parts` | `PartKey` | `FirstSeen` | rows are updated while a part moves: re-read a part that is not `Gone` |
+| `VentisolKmwBuffer` | `raw.kmw_buffer` | `Time` | `Time` | `Time` is a String like `12/1/2026 1:00:00 PM`, UTC |
+
+List keys come back camelCase. DateTime columns come back without offset and are **UTC** (the gateways write UTC).
+
+Machine API (per machine from config.stations, bearer token as in `opticloud-service.ts`). **These times are factory local without offset (Europe/Copenhagen), and the windows sent are read as local clock time.** Ask for whole local days with a margin and trim on our side.
+
+| Data | Call | Table |
+|---|---|---|
+| Running/stopped periods | `GET /api/DataExport/GetEventExport?machineId=&from=&to=` → `[{machineId, events:[{eventStart, eventEnd, eventCategory: RunTime/DownTime, eventId, shiftName, durationInSeconds}]}]`. When it returns nothing for a machine (seen for KMW Svejser/Buffer), use `GET /api/RealtimeDashboard/GetShiftTimeline?machineId=` for today (`items:[{timeLineType, start, end}]`, unix seconds that treat local time as UTC) with `source='timeline'`. | `raw.machine_states` |
+| Stops with reasons | `GET /api/Report/GetRegisterStops?MachineId=&DateStart=&DateEnd=&page=&pageSize=` → `{eventIndividualLogs:[{wasteTimeEventId, wasteStart, wasteEnd, wasteConfigurationName, reason, categoryName, isPlanned, shiftName, durationInSecond, tags}], totalPage}` | `raw.machine_stops` |
+| Counters per hour | `GET /api/Report/ExternalExportUnitCounterPerHour?machineId=&unitCounterName=&from=&to=` → `[{startTime, value, added, rejected}]`. Per whole local day; `to` = 23:00 of the same day (a `to` at next midnight returned zeros). Counter names from `GET /api/Machine/...` or the table in §1. | `raw.machine_counter_hours` |
+| Order runs | `GET /api/Report/ExternalExportUnitInformation?machineId=&from=&to=` → `[{partInformationId, shiftId, timeStart, timeEnd, isDefaultPartInfo, identifierNumber, partCounter:[{friendlyName, produced, rejected}]}]`. Skip `isDefaultPartInfo`. | `raw.machine_runs` |
+
+Window: on each run, today and yesterday (local). The nightly reconcile re-reads the last 7 days. First run backfills from 2026-11-25.
+
+After a run the sync calls `applyMachineChanges({ orderNos, localDays }, now)` from `lib/readmodel/machines.ts` with the order numbers and local days whose raw rows were inserted or changed.
+
+## 3. core.machine_events: what derive writes (`lib/derive/machine.ts`)
+
+Rebuildable from raw.* like the rest of core. `source_id` is unique, so a rebuild replaces by key. `station_no` is the config.stations row of the machine.
+
+| machine | event_type | From | event_at / ended_at | order_no, barcode | value | batch_id / payload | source_id |
+|---|---|---|---|---|---|---|---|
+| `schirmer` | `part` | schirmer_parts | label_time / null | order_no, element_barcode | length_mm | payload {lot, barNo, partNo, commission} | `sp:<part_id>` |
+| `schirmer` | `run` | machine_runs | start_at / end_at | order_no null (the lot is in payload) | produced of `snit` | payload {lot, counters} | `run:<run_key>` |
+| `kmw_welding` | `run` | kmw_frames | weld_start (or left_welder − total_sec) / left_welder | order_no, element_barcode | total_sec | payload {result, welded, heatSec, pressSec, waitSec, note} | `kf:<frame_key>` |
+| `kmw_corner_cleaning` | `run` | kmw_frames where cleaner_sec | left_welder / buffer_infeed | order_no, element_barcode | cleaner_sec | | `kc:<frame_key>` |
+| `buffer` | `run` | kmw_parts where entered_buffer | entered_buffer / left_buffer (null while in buffer) | order_no, element_barcode | buffer_minutes | payload {station, status, path, partType} | `kp:<part_key>` |
+| `buffer` | `fill_level` | kmw_buffer | slot_time / null | | percent_occupied | payload {freeCompartments, parts, elements, orders, oldestPartMinutes, oldestOrderNo, partsOver4h, partsOver24h} | `kb:<iso time>` |
+| any | `running` / `stopped` | machine_states | start_at / end_at | | | | `ms:<machine_id>:<iso start>` |
+| any | `stop` | machine_stops | start_at / end_at | | duration_seconds | payload {reason, category, planned} | `st:<stop_id>` |
+| any | `counter_hour` | machine_counter_hours | hour_start / +1h | | produced | payload {counter, rejected} | `ch:<machine_id>:<counter>:<iso hour>` |
+
+Machine name per OptiCloud machine id: from config.stations (901 → `schirmer`, 902 → `kmw_welding`, 904 → `buffer`; another `machine` row → by its name, KMW → `kmw_welding`).
+
+Test data: order numbers below 1000 (e.g. order 2 on the buffer) are kept in machine_events but are not attached to orders.
+
+## 4. Order steps 1 to 4 (fills `docs/read-model.md` §4)
+
+Per order, from its machine events (matched on `order_no`):
+
+| Step | start | end | work | source |
+|---|---|---|---|---|
+| `schirmer` | first `schirmer part` label_time | last label_time | end − start | `machine` |
+| `wait_kmw` | schirmer end | first `kmw_welding run` start | end − start | `machine` |
+| `kmw` | first welding start | last corner cleaning end (else last welding end) | sum of run durations, capped at end − start | `machine` |
+| `buffer` | first `buffer run` start | last left_buffer (null while any part is still in) | end − start | `machine` |
+
+- A step with no events keeps today's behaviour: `none`, or `assumed` for Schirmer when the setting is set. **A measured Schirmer step replaces the assumed one.**
+- Measured steps have `counts_in_lead = true`. `start_at` of the order moves back to the first machine event; `start_source = 'machine'`.
+- Working-seconds twins are computed with the work calendar like every other step.
+- An order with machine events but no scans yet gets a `core.orders` row (status in progress) so it shows on Ordrer as "i gang, før montage".
+
+## 5. Station days for machines
+
+`core.station_day_facts` rows for stations 901, 902, 904 per local day, same columns:
+
+- `count_through`: Schirmer parts labelled; welder frames that left the welder; buffer parts that left the buffer.
+- `elements_through`: distinct element barcodes in those.
+- `time_per_piece_seconds` (median) / `mean_piece_seconds`: Schirmer: running seconds ÷ parts (one value; median = mean). Welder: median `total_sec`. Buffer: median minutes in buffer × 60 (this is dwell, labelled "Tid i buffer" in the UI).
+- `busy_seconds` / `busy_in_shift_seconds`: running seconds from `running` events (inside shifts for the second). `idle_seconds` = observed − busy. `gaps`/`longest_gap_seconds`: `stopped` periods within shifts.
+- `first_scan_at`/`last_scan_at`: first and last machine event of the day.
+- `by_element_type`: `[]` for now.
+- Rebuilt for every day in `localDays` from `applyMachineChanges`, and for today on every run.
+
+Status (Normal / Stod stille / Langsommere) then works through `stationStatus` as for any station.
+
+## 6. Reports (rpt.* and pages)
+
+- Stationer and station detail: machine rows show their facts. Station detail of a machine shows a state timeline (running/stopped), stops with reasons, hourly counters and, for the buffer, fill level over the day and the longest-waiting orders/parts.
+- New page **Buffer** (`/buffer`): fill level now and over time vs `buffer_capacity`, parts over 4 h / 24 h, orders waiting longest, parts per order.
+- Oversigt: the today strip counts machine stations; steps 1 to 4 drop out of "Ingen data endnu" once measured.
+- Ordre detail and Gantt: steps 1 to 4 with real times; the part path per element (Schirmer label → weld → buffer → station).
+- Ledelse: bottleneck and step times include the machine steps; stop reasons per machine for the month.
+- Exports and chat tools: the same queries, plus `machine_day`, `machine_stops`, `buffer_now`.

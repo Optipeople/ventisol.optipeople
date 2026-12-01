@@ -140,7 +140,10 @@ $fn$;
 `;
 
 function instanceSql(): string {
-  return `insert into app.instance (account_id) values ('${TEST_ACCOUNT_ID}');`;
+  // The machine stations seeded by 20261201100000_machine_data.sql are
+  // production config: tests start without them and insert them when needed.
+  return `insert into app.instance (account_id) values ('${TEST_ACCOUNT_ID}');
+delete from config.stations where station_no in (901, 902, 904);`;
 }
 
 async function buildTemplate(migrations: Migration[]): Promise<Blob> {

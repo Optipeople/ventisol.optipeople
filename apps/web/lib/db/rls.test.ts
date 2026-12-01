@@ -17,6 +17,14 @@ const SERVICE_ONLY = new Set([
   "app.sync_private",
   "raw.scans",
   "raw.order_documents",
+  "raw.schirmer_parts",
+  "raw.kmw_frames",
+  "raw.kmw_parts",
+  "raw.kmw_buffer",
+  "raw.machine_states",
+  "raw.machine_stops",
+  "raw.machine_counter_hours",
+  "raw.machine_runs",
 ]);
 
 const ROLES: PortalRole[] = ["admin", "ledelse", "planner", "viewer"];
