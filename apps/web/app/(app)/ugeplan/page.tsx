@@ -101,6 +101,7 @@ export default async function WeekPlanPage({
                 <DataTableHeader>Kunde</DataTableHeader>
                 <DataTableHeader>Ansv.</DataTableHeader>
                 <DataTableHeader>Folie</DataTableHeader>
+                <DataTableHeader>Pakkeinfo</DataTableHeader>
                 <DataTableHeader align="right">Elementer</DataTableHeader>
                 <DataTableHeader align="right">Timer</DataTableHeader>
               </DataTableHead>
@@ -115,6 +116,7 @@ export default async function WeekPlanPage({
                     <DataTableCell>{o.customer || "Ukendt kunde"}</DataTableCell>
                     <DataTableCell>{o.responsible}</DataTableCell>
                     <DataTableCell>{foilText(o) ?? ""}</DataTableCell>
+                    <DataTableCell className="max-w-xs whitespace-normal">{o.packageInfo ?? ""}</DataTableCell>
                     <DataTableCell align="right" className="tabular-nums">
                       {countFormat.format(o.elements)}
                     </DataTableCell>
