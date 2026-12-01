@@ -23,7 +23,8 @@ own folder `sender\data\`. Same pattern as the Schirmer sender (`apps/schirmer-g
 PLC totals: the first value seen, a decrease, or a jump above `MaxCounterDelta` (1000) only sets the baseline.
 Counts are summed per `BucketSeconds` (30) slot; two entries of one counter are always at least 1 s apart.
 IoT entries of the same type are grouped (up to `MaxEntriesPerMessage`), **never more than one message per 5 s**
-(`MinSendIntervalMs`, floor 5000 enforced in code). Rows: one per `RowIntervalMs` (1000).
+(`MinSendIntervalMs`, floor 5000 enforced in code), also across a restart (the first message, a heartbeat, goes out
+5 s after start). Rows: one per `RowIntervalMs` (1000).
 
 ### VentisolKmwParts columns
 
@@ -64,8 +65,8 @@ All times are UTC ISO 8601 (`2026-12-01T22:41:00.000Z`). An unknown value is lef
 Windows time sync on the HMI PC does not work and nothing may be changed there. Once an hour (and at start) the
 sender reads OptiCloud's HTTP `Date` (HEAD, then GET, to the root of the `ExternalBaseUrl` host, no credentials),
 three times, and takes the median of server − PC. When that exceeds `ClockCorrectMinSeconds` (5) it is added to
-every time sent from then on: IoT entry times, the row time columns, the times in `Path`, and the buffer slots
-(which stay on round 5 minutes of the corrected clock). It is logged hourly (a warning above `ClockWarnSeconds`, 60)
+every time sent from then on: IoT entry times, the message `time` and heartbeat times, the row time columns, the
+times in `Path`, and the buffer slots (which stay on round 5 minutes of the corrected clock). It is logged hourly (a warning above `ClockWarnSeconds`, 60)
 and kept in `state.json`, so it survives restarts and a failed reading keeps the last value. Units already in the
 outbox keep the correction they were prepared with. `clock` events from the collector (PLC offset) are only logged.
 
@@ -73,8 +74,11 @@ outbox keep the correction they were prepared with. `clock` events from the coll
 
 1. **Tail.** Reads `events\yyyy-MM-dd.jsonl` in seq order with shared access (the collector keeps appending), takes
    only complete lines, skips any seq it already had, moves to the next day's file once the current one is read to
-   its end and the next exists (the collector picks the file by PC date at append time, so later files always hold
-   higher seqs). Position (file, byte offset, last seq) is in `state.json`.
+   its end and the next exists. The collector picks the file by PC date at append time, so a PC clock set back across
+   midnight makes it append to a day file already left: the last 3 files left (and a day file that appears before
+   the current one while running) stay watched, and what is read from all of them is merged by seq. An unreadable
+   line (the torn last line of a collector that crashed mid-write) is logged and skipped once. Position (file, byte
+   offset, last seq, watched earlier files) is in `state.json`.
 2. **Model.** `Generator` keeps every part on the line, the element-complete times, state bits, PLC totals, fill,
    the open counter slot and the next snapshot time; all of it is saved in `state.json`. A move/gone for a part the
    sender never saw a `part_seen` for takes its record from the collector's `parts.json` and is treated as "already
@@ -86,6 +90,12 @@ outbox keep the correction they were prepared with. `clock` events from the coll
    A waiting row whose part has a newer waiting row is skipped (every row is complete). A row OptiCloud refuses
    three times with the same answer goes to `dead.jsonl`. 401/403/404/408/429/5xx and network errors are retried
    with back-off (5 s .. 120 s), never set aside. Preparing pauses while more than 20,000 units wait.
+   **Own files busy** (antivirus, backup, disk full): a failed write of `outbox.jsonl`/`state.json` reloads the saved
+   state; while that cannot be read, nothing is prepared (tried again after 10 s, 20 s, ... up to 5 min). While
+   `sent.json` cannot be saved, nothing is sent (same back-off), so a crash meanwhile repeats at most one message or row.
+   An unreadable `state.json` or `sent.json` stops the sender with a clear log line (never a silent start from the
+   first event): restore it, or remove `state.json`, `sent.json` and `outbox.jsonl` together to start over (that sends
+   all events still in the collector's files again; set `BackfillFrom` to avoid it).
 4. **Time-driven output** (buffer rows, counter slots, refreshes) runs `SettleSeconds` (10) behind the clock when
    caught up. Refresh rows are made only when caught up (not for history being back-filled).
 5. **BackfillFrom**: earlier events only build the model. At the first event after it, every part on the line gets a

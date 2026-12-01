@@ -10,15 +10,22 @@ namespace OptipeopleKmw.Sender
     /// (the tests drive it with a fake clock and fakes; no network).
     ///
     ///   1. Prepare: read new collector events (by seq), run them through the generator, append the result to the
-    ///      outbox, save state.json. A failure anywhere reloads everything from disk (same as a restart).
+    ///      outbox, save state.json. A failure anywhere reloads everything from disk (same as a restart); a reload that
+    ///      cannot read the files right now (antivirus, backup, disk full) is tried again with back-off (DiskBackoff),
+    ///      and nothing is prepared meanwhile. An unusable state.json/sent.json is fatal (CorruptStateException).
     ///   2. IoT Hub: heartbeat at every (re)connect and every HeartbeatMinutes, then waiting entries, grouped by type,
-    ///      never more than one message per IotIntervalMs (at least 5000 ms).
+    ///      never more than one message per IotIntervalMs (at least 5000 ms), also across a restart (the first message
+    ///      goes out IotIntervalMs after start).
+    ///   While sent.json cannot be saved, nothing is sent (tried again with back-off), so a crash meanwhile repeats at
+    ///   most the one message or row whose confirmation was not saved.
     ///   3. Rows: one per RowIntervalMs, oldest first; a row whose part has a newer row waiting is skipped;
     ///      a row OptiCloud refuses three times in a row with the same answer goes to dead.jsonl.
     /// </summary>
     sealed class SenderEngine
     {
         static readonly int[] Backoff = { 5, 10, 20, 40, 80, 120 };
+        /// <summary>Seconds between tries when the sender's own files cannot be written or read (10 s .. 5 min).</summary>
+        public static readonly int[] DiskBackoff = { 10, 20, 40, 80, 160, 300 };
         public const int MaxPending = 20000;
         const int PrepareEverySeconds = 10;
 
@@ -33,9 +40,9 @@ namespace OptipeopleKmw.Sender
         public long Commit;
 
         DateTime _nextGen = DateTime.MinValue, _nextIot = DateTime.MinValue, _nextRow = DateTime.MinValue;
-        DateTime _lastHeartbeat = DateTime.MinValue, _lastSave = DateTime.MinValue;
-        bool _heartbeatOnConnect;
-        int _iotFails, _rowFails, _genFails, _sameRowError;
+        DateTime _lastHeartbeat = DateTime.MinValue, _lastSave = DateTime.MinValue, _nextSentFlush = DateTime.MinValue;
+        bool _heartbeatOnConnect, _started, _reloadNeeded;
+        int _iotFails, _rowFails, _genFails, _sameRowError, _reloadFails, _sentFails;
         string _lastRowError;
         Dictionary<string, Dictionary<string, object>> _collectorParts;
         DateTime _collectorPartsRead = DateTime.MinValue;
@@ -59,21 +66,80 @@ namespace OptipeopleKmw.Sender
             get { return Cfg.HoldAfter == DateTime.MaxValue ? DateTimeOffset.MaxValue : Times.FromLocal(Cfg.HoldAfter); }
         }
 
-        /// <summary>Loads state.json and the outbox (or starts fresh). Called at start and after a failed prepare step.</summary>
+        /// <summary>
+        /// Loads state.json and the outbox (or starts fresh). Called at start and after a failed prepare step.
+        /// All or nothing: the new model, tail and outbox are built first and only then replace the current ones, so a
+        /// failure leaves the engine as it was. IOException etc.: the files cannot be read right now (try again later).
+        /// CorruptStateException: state.json or sent.json is unusable; never answered by starting over from seq 0.
+        /// </summary>
         public void Open()
         {
             Directory.CreateDirectory(Cfg.StateDir);
-            Gen = NewGenerator(Cfg);
-            Gen.Lookup = CollectorPart;
-            Tail = new EventTail(Cfg.EventsDir);
-            Commit = 0;
+            Generator gen = NewGenerator(Cfg);
+            gen.Lookup = CollectorPart;
+            var tail = new EventTail(Cfg.EventsDir);
+            long commit = 0;
             if (File.Exists(Cfg.StateFile))
-                Commit = StateStore.Load(File.ReadAllText(Cfg.StateFile, Io.Utf8), Gen, Tail);
-            Box = new Outbox(Cfg);
-            Box.Load(Commit);
+            {
+                string text = File.ReadAllText(Cfg.StateFile, Io.Utf8);
+                commit = StateStore.Load(text, gen, tail);
+            }
+            var box = new Outbox(Cfg);
+            // Confirmations this engine already has in memory count even if sent.json is behind them.
+            box.Load(commit, Box == null ? 0 : Box.SentIot, Box == null ? 0 : Box.SentRow);
             // Seq never goes back, even if units were dropped from the outbox.
-            Gen.Seq = Math.Max(Gen.Seq, Math.Max(Box.SentIot, Box.SentRow));
-            if (Box.Dropped > 0) Log.Write("Outbox: " + Box.Dropped + " unit(s) without a saved state were dropped; their events are prepared again.");
+            gen.Seq = Math.Max(gen.Seq, Math.Max(box.SentIot, box.SentRow));
+            // A clock offset measured after the last save is not lost by a reload.
+            if (Gen != null && Gen.PcOffsetMeasuredUtc > gen.PcOffsetMeasuredUtc)
+            {
+                gen.PcOffsetSec = Gen.PcOffsetSec;
+                gen.PcOffsetMeasuredUtc = Gen.PcOffsetMeasuredUtc;
+            }
+
+            Gen = gen;
+            Tail = tail;
+            Box = box;
+            Commit = commit;
+            _reloadNeeded = false;
+            if (box.Dropped > 0) Log.Write("Outbox: " + box.Dropped + " unit(s) without a saved state were dropped; their events are prepared again.");
+        }
+
+        /// <summary>Open() after a failed prepare step. False (and the next try scheduled) when the files cannot be read now.</summary>
+        bool TryReload(DateTime n)
+        {
+            try
+            {
+                Open();
+                if (_reloadFails > 0) Log.Write("Saved state reloaded after " + _reloadFails + " failed tr(ies).");
+                _reloadFails = 0;
+                return true;
+            }
+            catch (CorruptStateException) { throw; }
+            catch (Exception ex)
+            {
+                int wait = DiskBackoff[Math.Min(_reloadFails, DiskBackoff.Length - 1)];
+                if (_reloadFails++ < 3 || _reloadFails % 20 == 0)
+                    Log.Write("Reloading the saved state failed: " + ex.Message + " - nothing is prepared until it works; trying again in " + wait + " s");
+                _nextGen = n.AddSeconds(wait);
+                return false;
+            }
+        }
+
+        /// <summary>True when sent.json holds every confirmation; otherwise tries to save it (with back-off) and sending waits.</summary>
+        bool SentSaved(DateTime n)
+        {
+            if (!Box.SentDirty) return true;
+            if (n < _nextSentFlush) return false;
+            if (Box.FlushSent())
+            {
+                if (_sentFails > 0) Log.Write("sent.json saved again; sending goes on.");
+                _sentFails = 0;
+                return true;
+            }
+            int wait = DiskBackoff[Math.Min(_sentFails, DiskBackoff.Length - 1)];
+            if (_sentFails++ < 3 || _sentFails % 20 == 0) Log.Write("Saving sent.json failed: " + Box.SentError + " - sending paused, trying again in " + wait + " s");
+            _nextSentFlush = n.AddSeconds(wait);
+            return false;
         }
 
         public static Generator NewGenerator(SenderConfig cfg)
@@ -123,12 +189,18 @@ namespace OptipeopleKmw.Sender
         public int Step(DateTimeOffset now)
         {
             DateTime n = now.UtcDateTime;
+            if (!_started)
+            {
+                // A restart must not put two IoT messages less than IotIntervalMs apart (the old process may just have sent one).
+                _started = true;
+                _nextIot = n.AddMilliseconds(Cfg.IotIntervalMs);
+            }
 
             // 0. Clocks: PC vs OptiCloud at start and hourly (applied to what is prepared from now on); PLC offset when it changes.
             CheckClocks(n);
 
             // 1. Prepare
-            if (n >= _nextGen)
+            if (n >= _nextGen && (!_reloadNeeded || TryReload(n)))
             {
                 try
                 {
@@ -136,20 +208,25 @@ namespace OptipeopleKmw.Sender
                     _nextGen = more ? n : n.AddSeconds(PrepareEverySeconds);
                     _genFails = 0;
                 }
+                catch (CorruptStateException) { throw; }
                 catch (Exception ex)
                 {
-                    if (_genFails++ < 3 || _genFails % 100 == 0) Log.Write("Preparing failed: " + ex.Message + " - reloading the saved state");
-                    _nextGen = n.AddSeconds(30);
-                    try { Open(); } catch (Exception ex2) { Log.Write("Reloading failed: " + ex2.Message); }
+                    // The model in memory is now ahead of what was saved: reload it before preparing again.
+                    int wait = DiskBackoff[Math.Min(_genFails, DiskBackoff.Length - 1)];
+                    if (_genFails++ < 3 || _genFails % 20 == 0) Log.Write("Preparing failed: " + ex.Message + " - reloading the saved state; next try in " + wait + " s");
+                    _reloadNeeded = true;
+                    if (TryReload(n)) _nextGen = n.AddSeconds(wait);
                 }
             }
 
-            // 2. IoT Hub
-            if (n >= _nextIot) SendIot(n);
+            if (SentSaved(n))
+            {
+                // 2. IoT Hub
+                if (n >= _nextIot) SendIot(n);
 
-            // 3. Rows
-            if (n >= _nextRow && Box.Rows.Count > 0) SendRow(n);
-
+                // 3. Rows
+                if (n >= _nextRow && Box.Rows.Count > 0 && !Box.SentDirty) SendRow(n);
+            }
 
             return Box.Pending > 0 ? 50 : 1000;
         }
@@ -204,7 +281,7 @@ namespace OptipeopleKmw.Sender
                 if (!_hub.Connected) return;
                 if (heartbeatDue)
                 {
-                    _hub.Publish(Envelope.Heartbeat(Cfg.DeviceId, n));
+                    _hub.Publish(Envelope.Heartbeat(Cfg.DeviceId, SendTime(n)));
                     _heartbeatOnConnect = false;
                     _lastHeartbeat = n;
                     Heartbeats++;
@@ -213,9 +290,10 @@ namespace OptipeopleKmw.Sender
                 else if (Box.Iot.Count > 0)
                 {
                     int count = Envelope.GroupSize(Box.Iot, Cfg.MaxEntriesPerMessage);
-                    _hub.Publish(Envelope.Build(Cfg.DeviceId, Box.Iot, count, n));
-                    Box.MarkSent(Unit.Iot, Box.Iot[count - 1].Seq);
+                    _hub.Publish(Envelope.Build(Cfg.DeviceId, Box.Iot, count, SendTime(n)));
+                    long last = Box.Iot[count - 1].Seq;
                     Box.Iot.RemoveRange(0, count);
+                    Box.MarkSent(Unit.Iot, last); // never throws; a failed save of sent.json pauses sending (SentSaved)
                     IotMessages++;
                     _nextIot = n.AddMilliseconds(Cfg.IotIntervalMs);
                 }
@@ -232,6 +310,9 @@ namespace OptipeopleKmw.Sender
             }
         }
 
+        /// <summary>The PC clock corrected by the measured offset (as every other time sent).</summary>
+        DateTime SendTime(DateTime n) { return Gen == null ? n : n.AddSeconds(Gen.Corr); }
+
         string TableId(string table)
         {
             return table == Unit.BufferTable ? Cfg.BufferTableId : Cfg.PartsTableId;
@@ -240,12 +321,12 @@ namespace OptipeopleKmw.Sender
         void SendRow(DateTime n)
         {
             // Rows superseded by a newer row of the same key are dropped without sending (each row is complete).
-            while (Box.Rows.Count > 0 && Box.Superseded(Box.Rows[0]))
+            while (Box.Rows.Count > 0 && !Box.SentDirty && Box.Superseded(Box.Rows[0]))
             {
                 Box.RowDone();
                 Superseded++;
             }
-            if (Box.Rows.Count == 0) return;
+            if (Box.Rows.Count == 0 || Box.SentDirty) return;
 
             Unit u = Box.Rows[0];
             string error;
@@ -274,7 +355,14 @@ namespace OptipeopleKmw.Sender
                     File.AppendAllText(Cfg.DeadFile, "{\"error\":" + Json.Str(error) + ",\"table\":" + Json.Str(u.Table) +
                                                      ",\"row\":" + u.Body + "}\n", Io.Utf8);
                 }
-                catch (Exception) { }
+                catch (Exception ex)
+                {
+                    // Keep the row (it is not lost): the next refusal tries dead.jsonl again.
+                    int dw = DiskBackoff[Math.Min(_rowFails, DiskBackoff.Length - 1)];
+                    if (_rowFails++ < 3 || _rowFails % 20 == 0) Log.Write("Writing dead.jsonl failed: " + ex.Message + " - trying the row again in " + dw + " s");
+                    _nextRow = n.AddSeconds(dw);
+                    return;
+                }
                 Log.Write("Row set aside after 3 refusals (see dead.jsonl): " + error);
                 Box.RowDone();
                 Dead++;
@@ -322,7 +410,7 @@ namespace OptipeopleKmw.Sender
                             " s (median of " + offs.Count + ")" + (applied ? "; added to every time sent" : "; within " + Cfg.ClockCorrectMinSeconds + " s, not corrected");
             Log.Write(LastClockLine);
             // Keep it across restarts (state.json is consistent: the model is the one of the last successful prepare step).
-            if (_genFails == 0)
+            if (_genFails == 0 && !_reloadNeeded)
             {
                 try { StateStore.Save(Cfg, Gen, Tail, Commit); } catch (Exception ex) { Log.Write("Saving the clock offset failed: " + ex.Message); }
             }
@@ -333,7 +421,7 @@ namespace OptipeopleKmw.Sender
         public void SaveQuietly()
         {
             // Only a model that came out of a successful prepare step is saved.
-            try { if (Gen != null && _genFails == 0) StateStore.Save(Cfg, Gen, Tail, Commit); } catch (Exception) { }
+            try { if (Gen != null && _genFails == 0 && !_reloadNeeded) StateStore.Save(Cfg, Gen, Tail, Commit); } catch (Exception) { }
         }
 
         public string Status()

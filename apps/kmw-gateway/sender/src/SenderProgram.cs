@@ -164,7 +164,19 @@ namespace OptipeopleKmw.Sender
                 using (var hub = new IotHubClient(cfg.HubHost, cfg.DeviceId, cfg.DeviceKey))
                 {
                     var engine = new SenderEngine(cfg, hub, new HttpRowPoster(cfg.ExternalBaseUrl, cfg.AccessCode), new HttpServerClock(cfg.ExternalBaseUrl));
-                    engine.Open();
+                    // Files held by antivirus/backup for a moment: try again with back-off. An unusable state.json or
+                    // sent.json (CorruptStateException) is fatal: never start over from the first event silently.
+                    for (int tries = 0; ; tries++)
+                    {
+                        try { engine.Open(); break; }
+                        catch (CorruptStateException) { throw; }
+                        catch (Exception ex)
+                        {
+                            int wait = SenderEngine.DiskBackoff[Math.Min(tries, SenderEngine.DiskBackoff.Length - 1)];
+                            Log.Write("Loading the saved state failed: " + ex.Message + " - trying again in " + wait + " s");
+                            if (stop.WaitOne(wait * 1000)) { Log.Write("KMW sender stopped."); return 0; }
+                        }
+                    }
                     Log.Write("KMW sender started (" + (Environment.UserInteractive ? "console" : "service") + "), device " + cfg.DeviceId +
                               ", collector data " + cfg.CollectorDataDir + ", state folder " + cfg.StateDir +
                               (cfg.HoldAfter != DateTime.MaxValue ? ", holding after " + Times.Local(cfg.HoldAfter) : "") +

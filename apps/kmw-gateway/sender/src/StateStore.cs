@@ -11,6 +11,17 @@ namespace OptipeopleKmw.Sender
     /// whole part model and counters, so a restart continues without reading old event files again.
     /// Written atomically after every prepare step that produced something.
     /// </summary>
+    /// <summary>
+    /// The sender's own state file cannot be used (not a transient read error). Fatal on purpose: starting over from
+    /// the first event instead would drop or repeat counts. A person fixes or removes the file (see README).
+    /// </summary>
+    sealed class CorruptStateException : Exception
+    {
+        public CorruptStateException(string file, string detail)
+            : base(file + " in the sender's state folder is unreadable (" + detail + "). The sender stops instead of starting over from the " +
+                   "first event (that would drop or repeat counts). Restore or remove the file (see sender README, Files).") { }
+    }
+
     static class StateStore
     {
         public const int Version = 1;
@@ -25,6 +36,9 @@ namespace OptipeopleKmw.Sender
             w.Name("file"); if (tail.File == null) w.Null(); else w.Val(tail.File);
             w.Prop("offset", tail.Offset);
             w.Prop("lastSeq", tail.LastSeq);
+            w.Name("earlier").Obj();
+            foreach (KeyValuePair<string, long> kv in tail.Earlier) w.Prop(kv.Key, kv.Value);
+            w.EndObj();
             w.EndObj();
 
             w.Prop("seq", g.Seq);
@@ -105,18 +119,34 @@ namespace OptipeopleKmw.Sender
             else w.Val(Times.Full(t.Value));
         }
 
-        /// <summary>Fills a fresh generator and tail from state.json text; returns the commit number.</summary>
+        /// <summary>
+        /// Fills a fresh generator and tail from state.json text; returns the commit number. Throws CorruptStateException
+        /// when the text is not a usable state.json (the caller must not continue from the start instead).
+        /// </summary>
         public static long Load(string text, Generator g, EventTail tail)
+        {
+            try { return LoadInner(text, g, tail); }
+            catch (CorruptStateException) { throw; }
+            catch (Exception ex) { throw new CorruptStateException("state.json", ex.Message); }
+        }
+
+        static long LoadInner(string text, Generator g, EventTail tail)
         {
             var js = new JavaScriptSerializer();
             js.MaxJsonLength = int.MaxValue;
             var d = js.Deserialize<Dictionary<string, object>>(text);
-            if (Json.GetInt(d, "version", 0) != Version) throw new InvalidOperationException("state.json has an unknown version");
+            if (d == null) throw new CorruptStateException("state.json", "empty");
+            if (Json.GetInt(d, "version", 0) != Version) throw new CorruptStateException("state.json", "unknown version " + Json.GetInt(d, "version", 0));
             long commit = Json.GetLong(d, "commit", 0);
             var t = Json.GetObj(d, "tail");
+            if (t == null) throw new CorruptStateException("state.json", "no tail position");
             tail.File = Json.GetStr(t, "file");
             tail.Offset = Json.GetLong(t, "offset", 0);
             tail.LastSeq = Json.GetLong(t, "lastSeq", 0);
+            var early = Json.GetObj(t, "earlier");
+            if (early != null)
+                foreach (KeyValuePair<string, object> kv in early)
+                    tail.Earlier[kv.Key] = Convert.ToInt64(kv.Value, CultureInfo.InvariantCulture);
 
             g.Seq = Json.GetLong(d, "seq", 0);
             g.PcOffsetSec = ReadOffset(d);

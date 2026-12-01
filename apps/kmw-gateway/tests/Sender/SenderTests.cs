@@ -11,7 +11,7 @@ namespace OptipeopleKmw.Sender.Tests
     /// Self-tests of the KMW sender. No network: the IoT Hub and the External API are fakes, the clock is fake,
     /// every file lives in a fresh temp folder. Exit code = number of failed checks.
     /// </summary>
-    static class TestProgram
+    static partial class TestProgram
     {
         static int _failed, _passed;
         static string _root;
@@ -30,6 +30,11 @@ namespace OptipeopleKmw.Sender.Tests
             Run("backfill: events before BackfillFrom send nothing, then one sync row", TestBackfill);
             Run("clock: PC offset measured (median of 3), added to every time sent, kept over a restart", TestClock);
             Run("misc: HTTP classification, config floor, element barcode, part type", TestMisc);
+            Run("disk: sent/state/outbox held for a while, back-off, nothing lost or doubled, crash repeats at most one", TestDiskFaults);
+            Run("corrupt state.json: Open is all-or-nothing, fails clearly, no replay from seq 0", TestCorruptState);
+            Run("tail: PC clock set back across midnight, earlier day files watched, merged by seq", TestTailClockBack);
+            Run("tail: torn last line (collector crash) skipped once, logged, later lines read", TestTornLine);
+            Run("pacing: IoT >= 5 s across a quick restart", TestRestartPacing);
             Console.WriteLine();
             Console.WriteLine(_passed + " check(s) passed, " + _failed + " failed. Files: " + _root);
             if (_failed == 0) { try { Directory.Delete(_root, true); } catch (Exception) { } }
@@ -774,6 +779,7 @@ namespace OptipeopleKmw.Sender.Tests
             eng.Open();
             Drive(eng, clock, clock.Now.AddMinutes(10), 100, null, c, null);
             Eq(3, sc.Calls, "three readings at start, none again within the hour");
+            CheckEnvelopeTimes(hub, 240.2);
             Check(eng.LastClockLine != null && eng.LastClockLine.StartsWith("WARNING") && eng.LastClockLine.Contains("240.2"), "warning logged: " + eng.LastClockLine);
 
             Dictionary<string, object> a = LastRow(PostedUnits(poster), A);

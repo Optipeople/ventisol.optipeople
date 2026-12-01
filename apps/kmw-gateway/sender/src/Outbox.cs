@@ -26,25 +26,43 @@ namespace OptipeopleKmw.Sender
         public long SentIot, SentRow;
         public long Commit, Seq;
         public int Dropped;
+        /// <summary>
+        /// sent.json is behind the in-memory SentIot/SentRow (its last write failed). The engine sends nothing more until
+        /// FlushSent succeeds, so a crash meanwhile repeats at most the one message/row whose confirmation was not saved.
+        /// </summary>
+        public bool SentDirty;
+        public string SentError;
 
         public Outbox(SenderConfig cfg) { _cfg = cfg; }
 
         public int Pending { get { return Iot.Count + Rows.Count; } }
 
-        /// <summary>Loads sent.json and outbox.jsonl, keeping only units of commits up to stateCommit.</summary>
-        public void Load(long stateCommit)
+        /// <summary>
+        /// Loads sent.json and outbox.jsonl, keeping only units of commits up to stateCommit. minSentIot/minSentRow are the
+        /// confirmations a running engine already has in memory (sent.json may be behind them after a failed write).
+        /// A file that cannot be read right now throws IOException (try again later); unusable content throws CorruptStateException.
+        /// </summary>
+        public void Load(long stateCommit, long minSentIot, long minSentRow)
         {
             var js = new JavaScriptSerializer();
             js.MaxJsonLength = int.MaxValue;
             if (File.Exists(_cfg.SentFile))
             {
+                string text = File.ReadAllText(_cfg.SentFile, Io.Utf8);
                 try
                 {
-                    var d = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(_cfg.SentFile, Io.Utf8));
+                    var d = js.Deserialize<Dictionary<string, object>>(text);
+                    if (d == null) throw new InvalidDataException("empty");
                     SentIot = Json.GetLong(d, "iot", 0);
                     SentRow = Json.GetLong(d, "row", 0);
                 }
-                catch (Exception ex) { throw new InvalidOperationException("sent.json is unreadable; not sending, to avoid sending twice: " + ex.Message); }
+                catch (Exception ex) { throw new CorruptStateException("sent.json", ex.Message + "; not sending, to avoid sending twice"); }
+            }
+            if (minSentIot > SentIot || minSentRow > SentRow)
+            {
+                SentIot = Math.Max(SentIot, minSentIot);
+                SentRow = Math.Max(SentRow, minSentRow);
+                SentDirty = true;
             }
             Commit = stateCommit;
             if (!File.Exists(_cfg.OutboxFile)) return;
@@ -110,11 +128,31 @@ namespace OptipeopleKmw.Sender
             return "{\"commit\":" + commit.ToString(CultureInfo.InvariantCulture) + ",\"seq\":" + seq.ToString(CultureInfo.InvariantCulture) + "}";
         }
 
+        /// <summary>Records a confirmation in memory and saves sent.json. Never throws: a failed save leaves SentDirty set.</summary>
         public void MarkSent(string ch, long seq)
         {
             if (ch == Unit.Iot) SentIot = seq; else SentRow = seq;
-            Io.WriteAtomic(_cfg.SentFile, "{\"iot\":" + SentIot.ToString(CultureInfo.InvariantCulture) +
-                                          ",\"row\":" + SentRow.ToString(CultureInfo.InvariantCulture) + "}");
+            SentDirty = true;
+            FlushSent();
+        }
+
+        /// <summary>Saves sent.json when it is behind memory. False (with SentError) when the write failed.</summary>
+        public bool FlushSent()
+        {
+            if (!SentDirty) return true;
+            try
+            {
+                Io.WriteAtomic(_cfg.SentFile, "{\"iot\":" + SentIot.ToString(CultureInfo.InvariantCulture) +
+                                              ",\"row\":" + SentRow.ToString(CultureInfo.InvariantCulture) + "}");
+                SentDirty = false;
+                SentError = null;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                SentError = ex.Message;
+                return false;
+            }
         }
 
         /// <summary>True when a later row with the same key is waiting, so this one need not be sent.</summary>

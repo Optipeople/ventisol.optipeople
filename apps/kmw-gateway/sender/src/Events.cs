@@ -105,17 +105,31 @@ namespace OptipeopleKmw.Sender
     /// remembers file + byte offset + last seq, takes only complete lines (a line still being written is read next time),
     /// skips anything with a seq it has already had, and moves to the next day's file once the current one is read
     /// to its end after the next file was seen to exist.
+    ///
+    /// The collector picks the file by the PC date at append time, so a PC clock set back across midnight makes it
+    /// append to a day file the tail has already left. The last KeepEarlier files left (and a day file that appears
+    /// before the current one while running) therefore stay watched: their growth is read too, and everything read in
+    /// one go is merged by seq. The current file's length is taken before the earlier files' lengths, so every lower seq
+    /// the collector wrote before an event of the current file is already inside what is read of the earlier files.
+    /// An unreadable line (e.g. the torn last line of a collector that crashed mid-write; the collector starts a new
+    /// line after it) is logged and skipped once.
     /// </summary>
     sealed class EventTail
     {
+        public const int KeepEarlier = 3;
         readonly string _dir;
         readonly JavaScriptSerializer _js = new JavaScriptSerializer();
         public string File;     // file name only, e.g. 2026-12-01.jsonl; null = not started
         public long Offset;
         public long LastSeq;
         public int BadLines;
+        /// <summary>Last unreadable line skipped: "file@offset: text" (tests read it).</summary>
+        public string LastBadLine;
+        /// <summary>Day files before the current one that are still watched: name -> byte offset read up to (saved in state.json).</summary>
+        public readonly SortedDictionary<string, long> Earlier = new SortedDictionary<string, long>(StringComparer.Ordinal);
         /// <summary>Most bytes read from a file in one go (tests make it small).</summary>
         public long ChunkBytes = 16L * 1024 * 1024;
+        HashSet<string> _known;
 
         public EventTail(string eventsDir)
         {
@@ -138,8 +152,26 @@ namespace OptipeopleKmw.Sender
             return list;
         }
 
+        sealed class Line
+        {
+            public long Start, End;
+            public KEvent E;     // null: blank or unreadable
+            public string Bad;   // the unreadable text, null otherwise
+            public bool Done;
+            public int Order;
+        }
+
+        sealed class Source
+        {
+            public string Name;
+            public long From, ReadTo; // ReadTo = end of the last complete line read
+            public bool Partial;      // more bytes after the chunk read
+            public bool LongLine;     // a chunk without any line end (never with real events)
+            public readonly List<Line> Lines = new List<Line>();
+        }
+
         /// <summary>
-        /// Returns up to max new events in order. Stops before the first event later than holdAfter (it stays unread).
+        /// Returns up to max new events in seq order. Stops before the first event later than holdAfter (it stays unread).
         /// The position advances past what is returned; the caller saves it (with its own state) after processing.
         /// </summary>
         public List<KEvent> ReadNew(int max, DateTimeOffset holdAfter, out bool more)
@@ -148,6 +180,7 @@ namespace OptipeopleKmw.Sender
             var result = new List<KEvent>();
             List<string> files = DayFiles(_dir); // listed BEFORE reading, see class comment
             if (files.Count == 0) return result;
+            Track(files);
             if (File == null || files.IndexOf(File) < 0)
             {
                 // Not started, or the file was removed by retention: the next one after it.
@@ -160,35 +193,96 @@ namespace OptipeopleKmw.Sender
 
             while (true)
             {
-                bool held, partial;
-                ReadFile(result, max, holdAfter, out held, out partial);
+                // The current file first, then the earlier ones (see class comment).
+                var sources = new List<Source>();
+                sources.Add(Read(File, Offset));
+                foreach (KeyValuePair<string, long> kv in Earlier) sources.Add(Read(kv.Key, kv.Value));
+
+                var events = new List<Line>();
+                int order = 0;
+                foreach (Source s in sources)
+                    foreach (Line l in s.Lines)
+                    {
+                        l.Order = order++;
+                        if (l.E != null) events.Add(l);
+                    }
+                events.Sort(delegate(Line a, Line b) { int c = a.E.Seq.CompareTo(b.E.Seq); return c != 0 ? c : a.Order.CompareTo(b.Order); });
+
+                bool held = false, full = false;
+                foreach (Line l in events)
+                {
+                    if (l.E.Seq <= LastSeq) { l.Done = true; continue; } // had already
+                    if (result.Count >= max) { full = true; break; }
+                    if (l.E.T > holdAfter) { held = true; break; }
+                    result.Add(l.E);
+                    LastSeq = l.E.Seq;
+                    l.Done = true;
+                }
+
+                bool partial = false;
+                foreach (Source s in sources)
+                {
+                    long to = s.ReadTo;
+                    foreach (Line l in s.Lines) if (l.E != null && !l.Done) { to = l.Start; break; }
+                    foreach (Line l in s.Lines) if (l.Bad != null && l.End <= to) SkipBad(s.Name, l);
+                    if (s.Name == File) Offset = to; else Earlier[s.Name] = to;
+                    if (s.Partial && to == s.ReadTo) partial = true;
+                    if (s.LongLine) held = true; // stop rather than skip ahead
+                }
+                if (full) { more = true; return result; }
                 if (held) return result;
-                if (result.Count >= max) { more = true; return result; }
-                if (partial) continue; // the file had more than one chunk: read on in the same file
+                if (partial) continue; // a file had more than one chunk: read on
                 int i = files.IndexOf(File);
                 if (i < 0 || i + 1 >= files.Count) return result;
+                // The current file is read to its end and the next exists: move on, keep watching the one left.
+                Earlier[File] = Offset;
+                while (Earlier.Count > KeepEarlier) { foreach (string k in Earlier.Keys) { Earlier.Remove(k); break; } }
                 File = files[i + 1];
                 Offset = 0;
+                Earlier.Remove(File);
             }
         }
 
-        void ReadFile(List<KEvent> into, int max, DateTimeOffset holdAfter, out bool held, out bool partial)
+        /// <summary>Drops watched files removed by retention; a day file that appears before the current one while running is watched from its start.</summary>
+        void Track(List<string> files)
         {
-            held = false;
-            partial = false;
-            string path = Path.Combine(_dir, File);
+            var gone = new List<string>();
+            foreach (string k in Earlier.Keys) if (files.IndexOf(k) < 0) gone.Add(k);
+            foreach (string k in gone) Earlier.Remove(k);
+            if (_known == null) { _known = new HashSet<string>(files, StringComparer.Ordinal); return; } // first listing: taken as it is
+            foreach (string f in files)
+            {
+                if (!_known.Add(f) || File == null || string.CompareOrdinal(f, File) >= 0 || Earlier.ContainsKey(f)) continue;
+                Earlier[f] = 0;
+                Log.Write("Event file " + f + " appeared before the current file " + File + " (PC clock set back?); it is read too.");
+            }
+        }
+
+        void SkipBad(string file, Line l)
+        {
+            BadLines++;
+            string text = l.Bad.Length > 120 ? l.Bad.Substring(0, 120) + "..." : l.Bad;
+            LastBadLine = file + "@" + l.Start.ToString(CultureInfo.InvariantCulture) + ": " + text;
+            if (BadLines <= 20 || BadLines % 100 == 0)
+                Log.Write("Event file " + file + ": unreadable line at byte " + l.Start.ToString(CultureInfo.InvariantCulture) + " skipped (" + text + ")");
+        }
+
+        Source Read(string name, long offset)
+        {
+            var s = new Source { Name = name, From = offset, ReadTo = offset };
+            string path = Path.Combine(_dir, name);
             byte[] buf;
             try
             {
                 using (FileStream fs = Io.OpenShared(path))
                 {
                     long len = fs.Length;
-                    if (Offset > len) Offset = 0; // file was replaced: read again, seq filter drops what was had
-                    if (Offset == len) return;
-                    long n = Math.Min(len - Offset, ChunkBytes);
-                    partial = n < len - Offset;
+                    if (offset > len) { offset = 0; s.From = 0; s.ReadTo = 0; } // file was replaced: read again, seq filter drops what was had
+                    if (offset == len) return s;
+                    long n = Math.Min(len - offset, ChunkBytes);
+                    s.Partial = n < len - offset;
                     buf = new byte[n];
-                    fs.Seek(Offset, SeekOrigin.Begin);
+                    fs.Seek(offset, SeekOrigin.Begin);
                     int got = 0;
                     while (got < n)
                     {
@@ -199,31 +293,28 @@ namespace OptipeopleKmw.Sender
                     if (got < n) Array.Resize(ref buf, got);
                 }
             }
-            catch (FileNotFoundException) { return; }
-            catch (DirectoryNotFoundException) { return; }
+            catch (FileNotFoundException) { return s; }
+            catch (DirectoryNotFoundException) { return s; }
 
             int start = 0;
-            if (Offset == 0 && buf.Length >= 3 && buf[0] == 0xEF && buf[1] == 0xBB && buf[2] == 0xBF) start = 3;
-            while (into.Count < max)
+            if (offset == 0 && buf.Length >= 3 && buf[0] == 0xEF && buf[1] == 0xBB && buf[2] == 0xBF) start = 3;
+            while (true)
             {
                 int nl = Array.IndexOf(buf, (byte)'\n', start);
                 if (nl < 0) break; // incomplete last line: next time
                 string line = Encoding.UTF8.GetString(buf, start, nl - start).Trim();
+                var l = new Line { Start = offset + start, End = offset + nl + 1 };
                 if (line.Length > 0)
                 {
-                    KEvent e = KEvent.Parse(_js, line);
-                    if (e == null) BadLines++;
-                    else if (e.Seq > LastSeq)
-                    {
-                        if (e.T > holdAfter) { held = true; break; }
-                        into.Add(e);
-                        LastSeq = e.Seq;
-                    }
+                    l.E = KEvent.Parse(_js, line);
+                    if (l.E == null) l.Bad = line;
                 }
+                s.Lines.Add(l);
                 start = nl + 1;
             }
-            if (partial && start == 0 && !held) held = true; // one line longer than a chunk (never with real events): stop rather than skip ahead
-            Offset += start;
+            s.ReadTo = offset + start;
+            if (s.Partial && s.Lines.Count == 0) s.LongLine = true;
+            return s;
         }
     }
 }
