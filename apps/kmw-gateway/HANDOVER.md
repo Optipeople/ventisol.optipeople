@@ -115,7 +115,7 @@ Console runs (for tests; never two collectors at once, and not while the service
     bin\OptipeopleKmwCollector.exe --run-for=600        (also --once)
     sender\bin\OptipeopleKmwSender.exe --dry-run        prepare into sender\data\dryrun\, send nothing
     sender\bin\OptipeopleKmwSender.exe --run-for=600    real send if SendEnabled=true
-    tools\UaProbe.exe opc.tcp://192.168.177.31:4840 --file tools\nodes.txt   read-only probe
+    tools\UaProbe\bin\UaProbe.exe opc.tcp://192.168.177.31:4840 --file tools\UaProbe\nodes.txt   read-only probe
 
 Settings are in the two `.exe.config` files, read at start (a change needs a restart of that program or
 service by the user). `SendEnabled` is the master switch for sending.
