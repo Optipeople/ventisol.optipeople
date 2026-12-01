@@ -26,6 +26,26 @@
             <Setter Property="BorderThickness" Value="0,0,0,1" />
             <Setter Property="Padding" Value="0,13" />
         </Style>
+        <!-- A row that can be tapped: looks like Row, dims while pressed -->
+        <Style x:Key="RowButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Style="{StaticResource Row}" Background="Transparent">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Opacity" Value="0.6" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <DockPanel Margin="36,32,36,32">
@@ -101,12 +121,13 @@
             <!-- Right margin keeps values clear of the scrollbar when the list overflows -->
             <StackPanel Margin="0,0,16,0">
                 <TextBlock Style="{StaticResource Section}" Text="SKÆRM" />
-                <Border Style="{StaticResource Row}">
+                <!-- Tap the version (or the updates row) to fetch and install the newest version now -->
+                <Button Style="{StaticResource RowButton}" Click="OnUpdateNow" ToolTip="Opdater til nyeste version nu">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Value}" FontFamily="{StaticResource Mono}" Text="{Binding Version}" />
                         <TextBlock Style="{StaticResource Left}" Text="Version" />
                     </DockPanel>
-                </Border>
+                </Button>
                 <Border Style="{StaticResource Row}">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Value}" Text="{Binding RoleText, Mode=OneTime}" />
@@ -137,12 +158,14 @@
                         <TextBlock Style="{StaticResource Left}" Text="OptiCloud" />
                     </DockPanel>
                 </Border>
-                <Border Style="{StaticResource Row}">
+                <Button Style="{StaticResource RowButton}" Click="OnUpdateNow" ToolTip="Opdater til nyeste version nu">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Value}" Text="{Binding UpdateText}" TextTrimming="CharacterEllipsis" MaxWidth="300" />
-                        <TextBlock Style="{StaticResource Left}" Text="Opdateringer" />
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Left}" Text="Opdateringer" />
+                        <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Text="&#xE72C;" Margin="10,2,0,0"
+                                   Foreground="{StaticResource Ink3}" HorizontalAlignment="Left" VerticalAlignment="Center" />
                     </DockPanel>
-                </Border>
+                </Button>
 
                 <TextBlock Style="{StaticResource Section}" Text="SCANNERE"
                            Visibility="{Binding ShowsScanners, Mode=OneTime, Converter={x:Static vm:Present.Instance}}" />

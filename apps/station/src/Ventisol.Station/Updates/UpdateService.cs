@@ -40,9 +40,25 @@ public sealed class UpdateService(string updateUrl, Func<bool> isQuiet, Action<s
     // that failed is tried again.
     Version? _seen;
     volatile bool _busy;
+    // Someone asked for the newest version now (UpdateNow): check at once and install without waiting
+    // for a quiet moment. _wake cuts the minute's wait short.
+    volatile bool _now;
+    readonly SemaphoreSlim _wake = new(0, 1);
+    volatile bool _running;
 
     // True while a check, a download or an install is under way.
     public bool IsBusy => _busy;
+
+    // Checks for a new version right away and, when there is one, installs it and restarts at once,
+    // whatever the floor is doing: the person who asked is at the screen. Does nothing in a dev run.
+    public void UpdateNow()
+    {
+        if (!_running) { SetStatus("Ikke installeret"); return; }
+        log("Updates: update now, asked for at the screen");
+        _now = true;
+        SetStatus("Søger…");
+        try { _wake.Release(); } catch (SemaphoreFullException) { }
+    }
 
     public string Status { get; private set; } = "Ikke installeret";
     public event EventHandler<string>? StatusChanged;
@@ -61,6 +77,7 @@ public sealed class UpdateService(string updateUrl, Func<bool> isQuiet, Action<s
         if (manager is not { IsInstalled: true }) { SetStatus("Ikke installeret"); return; }
 
         log($"Updates: version {manager.CurrentVersion}, checking {updateUrl} every minute");
+        _running = true;
         _ = Task.Run(() => RunAsync(manager, _cts.Token));
     }
 
@@ -88,7 +105,10 @@ public sealed class UpdateService(string updateUrl, Func<bool> isQuiet, Action<s
                 _busy = true;
                 var now = DateTimeOffset.Now;
                 Version? latest = null;
-                if (now >= nextCheck || now >= retryAt && (latest = await NewVersionOutAsync(manager, ready, ct)) is not null)
+                // Asked for at the screen: a full check now, past the minute look and any retry wait.
+                var asked = _now;
+                _now = false;
+                if (asked || now >= nextCheck || now >= retryAt && (latest = await NewVersionOutAsync(manager, ready, ct)) is not null)
                 {
                     nextCheck = now + CheckEvery;
                     var (target, failed) = await CheckAsync(manager, ct);
@@ -105,16 +125,16 @@ public sealed class UpdateService(string updateUrl, Func<bool> isQuiet, Action<s
                         if (latest is not null) _seen = latest;
                     }
                     ready = target ?? ready;
-                    if (ready is not null && !failed) SetStatus(Waiting(ready));
+                    if (ready is not null && !failed && !asked) SetStatus(Waiting(ready));
                 }
-                if (ready is not null && DateTimeOffset.Now >= installAt && CanInstallNow())
+                if (ready is not null && (asked || DateTimeOffset.Now >= installAt && CanInstallNow()))
                 {
                     // Installed: the app is closing, and stays busy until it has.
                     if (Install(manager, ready)) return;
                     installAt = DateTimeOffset.Now + InstallRetry;
                 }
                 _busy = false;
-                await Task.Delay(Poll, ct);
+                await _wake.WaitAsync(Poll, ct);
             }
         }
         catch (OperationCanceledException) { _busy = false; }
