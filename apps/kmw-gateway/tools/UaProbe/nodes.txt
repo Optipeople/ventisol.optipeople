@@ -1,0 +1,6 @@
+i=2258
+ns=3;s="DB_HMI"."Produktionsdaten"."Stueckzahl_Einzelelement_Gesamt"
+ns=3;s="DB_Logik_HMI"."Logik"."Puffer_Fuellstand"."Prozent_Belegt"
+ns=3;s="DB_Daten_Transport"."Station"."Austransport"[0]."Position"[0]."Scan_ID"
+ns=3;s="DB_Puffer_Daten"."Puffer_1"."Fach"[0]."Position"[0]."Scan_ID"
+ns=3;s="DB_Allgemein"."Betriebszeit"."Datum_Uhrzeit_DTL".YEAR

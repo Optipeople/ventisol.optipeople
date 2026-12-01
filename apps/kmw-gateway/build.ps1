@@ -52,6 +52,8 @@ if (-not $NoUa) {
     if (Build 'bin\OptipeopleKmwCollector.exe' ($common + (Files @('src\Ua\*.cs')) + $collector)) {
         CopyConfig 'OptipeopleKmwCollector' 'bin'
     }
+    # read-only OPC UA probe (tools\UaProbe\bin\UaProbe.exe)
+    Build 'tools\UaProbe\bin\UaProbe.exe' ((Files @('tools\UaProbe\*.cs')) + (Files @('src\Ua\*.cs')) + (Files @('src\Common\INodeReader.cs'))) | Out-Null
 }
 
 # ---- collector self-test (fake reader; no PLC, no src\Ua) ---------------------------------------------------
