@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { buttonClasses } from "@optipeople/ui";
 import { SectionCard } from "@optipeople/ui/blocks";
-import { CommandCardSheets } from "@/components/settings/command-cards";
+import { CommandCardsWithExtras } from "@/components/settings/extra-command-cards";
 import { PrintButton } from "@/components/settings/print-button";
 import { requireCapability } from "@/lib/auth";
 import { cardSheets, sheetLayout } from "@/lib/barcode/command-cards";
@@ -49,11 +49,10 @@ export default async function CommandCardsPage({ searchParams }: { searchParams:
           </Link>
         </div>
       </SectionCard>
-      {sheets.length === 0 ? (
-        <p className="text-[14px]">Der er ingen aktive stationer.</p>
-      ) : (
-        <CommandCardSheets sheets={sheets} />
-      )}
+      <CommandCardsWithExtras
+        sheets={sheets}
+        emptyText={sheets.length === 0 ? "Der er ingen aktive stationer." : null}
+      />
     </div>
   );
 }

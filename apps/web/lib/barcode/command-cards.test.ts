@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeValues } from "./code128";
-import { cardSheets, SESSION_CARDS, sheetLayout } from "./command-cards";
+import { cardSheets, extraCard, extraCodeError, extraSheets, SESSION_CARDS, sheetLayout } from "./command-cards";
 
 const station = (stationNo: number, name: string, sortOrder: number, active = true) => ({ stationNo, name, sortOrder, active });
 
@@ -26,5 +26,21 @@ describe("command cards", () => {
     expect(cardSheets("saet", stations)).toEqual([{ station: null, cards: SESSION_CARDS }]);
     expect(cardSheets("station", stations).map((s) => s.station)).toEqual(["Station 10", "Station 30"]);
     expect(cardSheets("station", [])).toEqual([]);
+  });
+
+  it("take extra codes Code 128 can carry, and print them three a sheet", () => {
+    expect(extraCodeError("058556050103")).toBeNull();
+    expect(extraCodeError("VS-TEST 1")).toBeNull();
+    expect(extraCodeError("  ")).not.toBeNull();
+    expect(extraCodeError("Bænk")).not.toBeNull();
+    expect(extraCodeError("x".repeat(41))).not.toBeNull();
+    expect(() => encodeValues("~ !Az09")).not.toThrow();
+
+    expect(extraCard(" 058556050103 ", "")).toEqual({ word: "058556050103", payload: "058556050103", tone: "neutral", meaning: "" });
+    expect(extraCard("VS-X", " Test ").word).toBe("Test");
+
+    const cards = ["1", "2", "3", "4"].map((p) => extraCard(p, ""));
+    expect(extraSheets(cards).map((s) => s.cards.map((c) => c.payload))).toEqual([["1", "2", "3"], ["4"]]);
+    expect(extraSheets([])).toEqual([]);
   });
 });

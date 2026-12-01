@@ -8,6 +8,7 @@ const TONES: Record<CardTone, string> = {
   green: "var(--ds-green)",
   amber: "var(--ds-orange)",
   red: "var(--ds-red)",
+  neutral: "var(--ds-grey-dark-09)",
 };
 
 /** A Code 128 barcode as an SVG: one module a unit, stretched to the width given. */
@@ -41,7 +42,9 @@ function Card({ card, station }: { card: CommandCard; station: string | null }) 
         <span>{card.meaning}</span>
       </div>
       <div
-        className="mt-1 text-[56px] leading-none font-bold tracking-[0.08em]"
+        className={`mt-1 max-w-full text-center leading-none font-bold break-all ${
+          card.word.length > 14 ? "text-[28px] tracking-[0.04em]" : "text-[56px] tracking-[0.08em]"
+        }`}
         style={{ color: TONES[card.tone], printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
       >
         {card.word}
@@ -69,8 +72,8 @@ export function CommandCardSheets({ sheets }: { sheets: CardSheet[] }) {
       {sheets.map((sheet, i) => (
         <section key={sheet.station ?? i} className="command-sheet flex flex-col gap-4">
           {sheet.station && <h2 className="text-[18px] font-semibold">{sheet.station}</h2>}
-          {sheet.cards.map((card) => (
-            <Card key={card.payload} card={card} station={sheet.station} />
+          {sheet.cards.map((card, j) => (
+            <Card key={`${j}-${card.payload}`} card={card} station={sheet.station} />
           ))}
         </section>
       ))}
