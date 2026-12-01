@@ -457,3 +457,50 @@ describe("deriveMachineStationDay", () => {
     expect(deriveMachineStationDay(SCHIRMER, "2026-03-29", spring, { now: Date.parse("2026-04-01T00:00:00Z"), calendar: ALWAYS_OPEN })?.busySeconds).toBe(23 * 3600);
   });
 });
+
+describe("a second KMW station and machines derive cannot name", () => {
+  const OLD_KMW_ID = "bdd5de36-15c9-4495-1e9e-08d85ecb8d6a";
+  // The old OptiCloud machine "KMW", added with a lower station number than KMW Svejser.
+  const OLD_KMW: MachineStation = { stationNo: 900, name: "KMW", kind: "machine", opticloudMachineId: OLD_KMW_ID };
+  const ctx = { now: at("12:00"), calendar: DEFAULT_CALENDAR };
+  const frame = (key: string, machineId: string | null) => ({
+    frameKey: key, result: "OK", welded: true, elementBarcode: el(1), orderNo: ORDER, weldStart: at("06:30"), heatSec: null,
+    pressSec: null, leftWelder: at("06:35"), waitSec: null, bufferInfeed: null, cleanerSec: null, totalSec: 300, note: null, machineId,
+  });
+
+  it("keeps KMW Svejser's frames on KMW Svejser, also a frame with no machine id", () => {
+    const events = deriveMachineEvents(
+      raw({
+        kmwFrames: [frame("F1", WELDER_ID), frame("F2", null)],
+        states: [{ machineId: OLD_KMW_ID, startAt: at("06:00"), endAt: null, state: "running" }],
+      }),
+      [OLD_KMW, ...STATIONS]
+    );
+    const byId = Object.fromEntries(events.map((e) => [e.sourceId, e]));
+    expect(byId["kf:F1"].stationNo).toBe(902);
+    expect(byId["kf:F2"].stationNo).toBe(902);
+    expect(byId[`ms:${OLD_KMW_ID}:${iso(at("06:00"))}`]).toMatchObject({ machine: "kmw_welding", stationNo: 900 });
+  });
+
+  it("counts a machine with no list rows that day by its main counter, never by another station's frames", () => {
+    const events = [
+      ev({ machine: "kmw_welding", stationNo: 900, sourceId: "ms:old", eventType: "running", eventAt: iso(at("06:00")), endedAt: iso(at("10:00")) }),
+      ev({ machine: "kmw_welding", stationNo: 900, sourceId: "ch:old:emne:6", eventType: "counter_hour", eventAt: iso(at("06:00")), endedAt: iso(at("07:00")), value: 30, payload: { counter: "Emne", rejected: 0 } }),
+      ev({ machine: "kmw_welding", stationNo: 900, sourceId: "ch:old:emne:7", eventType: "counter_hour", eventAt: iso(at("07:00")), endedAt: iso(at("08:00")), value: 18, payload: { counter: "Emne", rejected: 0 } }),
+      // KMW Svejser's frame: not the old machine's.
+      ev({ machine: "kmw_welding", stationNo: 902, sourceId: "kf:F1", eventType: "run", eventAt: iso(at("06:30")), endedAt: iso(at("06:35")), value: 300 }),
+    ];
+    const row = deriveMachineStationDay(OLD_KMW, "2026-10-21", events, ctx);
+    expect(row).toMatchObject({ stationNo: 900, countThrough: 48, elementsThrough: 0, busySeconds: 4 * 3600, timePerPieceSeconds: 300, passSecondsTotal: 4 * 3600 });
+    expect(deriveMachineStationDay(WELDER, "2026-10-21", events, ctx)).toMatchObject({ countThrough: 1, timePerPieceSeconds: 300 });
+  });
+
+  it("gives no row to a machine derive cannot name", () => {
+    const other: MachineStation = { stationNo: 905, name: "Fræser", kind: "machine", opticloudMachineId: "x" };
+    const events = [
+      ev({ stationNo: 905, sourceId: "ms:x", eventType: "running", eventAt: iso(at("06:00")) }),
+      ev({ stationNo: 905, sourceId: "kf:x", eventType: "run", eventAt: iso(at("06:30")), endedAt: iso(at("06:35")), value: 300 }),
+    ];
+    expect(deriveMachineStationDay(other, "2026-10-21", events, ctx)).toBeNull();
+  });
+});

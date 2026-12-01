@@ -394,12 +394,62 @@ export async function replaceOrderMachineEvents(
   };
 }
 
-/** Throws away core.machine_events and derives it again from every raw row. */
-export async function replaceAllMachineEvents(db: Db, stations: MachineStation[], now: number): Promise<number> {
-  const fresh = deriveMachineEvents(await loadRawMachine(db, "all"), stations);
-  await db.query("delete from core.machine_events");
-  await upsertMachineEvents(db, fresh, now);
-  return fresh.length;
+/** Days per window of the full rebuild of core.machine_events (one read and one transaction each). */
+export const MACHINE_REBUILD_WINDOW_DAYS = 7;
+
+/**
+ * The Copenhagen days the full rebuild of core.machine_events walks, in
+ * windows of MACHINE_REBUILD_WINDOW_DAYS: from the day before the first raw
+ * machine row to the day after the last (a frame's event may start before
+ * its coalesce(weld_start, left_welder), corner cleaning ends after it).
+ * Empty when no raw table holds a row. Each min/max reads one index.
+ */
+export async function machineRebuildWindows(db: Db): Promise<{ from: string; to: string }[]> {
+  const rows = await db.query<{ first: Date | null; last: Date | null }>(
+    `select least(
+              (select min(label_time) from raw.schirmer_parts),
+              (select min(coalesce(weld_start, left_welder)) from raw.kmw_frames),
+              (select min(entered_buffer) from raw.kmw_parts),
+              (select min(slot_time) from raw.kmw_buffer),
+              (select min(start_at) from raw.machine_states),
+              (select min(start_at) from raw.machine_stops),
+              (select min(hour_start) from raw.machine_counter_hours),
+              (select min(start_at) from raw.machine_runs)) as first,
+            greatest(
+              (select max(label_time) from raw.schirmer_parts),
+              (select max(coalesce(weld_start, left_welder)) from raw.kmw_frames),
+              (select max(entered_buffer) from raw.kmw_parts),
+              (select max(slot_time) from raw.kmw_buffer),
+              (select max(start_at) from raw.machine_states),
+              (select max(start_at) from raw.machine_stops),
+              (select max(hour_start) from raw.machine_counter_hours),
+              (select max(start_at) from raw.machine_runs)) as last`
+  );
+  const first = rows[0]?.first;
+  const last = rows[0]?.last;
+  if (!first || !last) return [];
+  const end = addDays(dayKey(last.getTime()), 1);
+  const windows: { from: string; to: string }[] = [];
+  for (let day = addDays(dayKey(first.getTime()), -1); day <= end; day = addDays(day, MACHINE_REBUILD_WINDOW_DAYS)) {
+    const to = addDays(day, MACHINE_REBUILD_WINDOW_DAYS - 1);
+    windows.push({ from: day, to: to < end ? to : end });
+  }
+  return windows;
+}
+
+/**
+ * The last step of the full rebuild: removes the machine events outside
+ * [from day, to day] (the windows' span), which no raw row gives any more.
+ * With no windows (no raw rows at all) every event goes.
+ */
+export async function removeMachineEventsOutside(db: Db, span: { from: string; to: string } | null): Promise<number> {
+  const gone = span
+    ? await db.query("delete from core.machine_events where event_at < $1::timestamptz or event_at >= $2::timestamptz returning 1", [
+        iso(dayStart(span.from)),
+        iso(dayEnd(span.to)),
+      ])
+    : await db.query("delete from core.machine_events returning 1");
+  return gone.length;
 }
 
 /** The route events of these orders, for deriveOrders. */
@@ -475,11 +525,13 @@ export async function replaceMachineStationDays(
     barcode: string | null;
     value: string | number | null;
     source_id: string;
+    counter: string | null;
   }>(
-    `select machine, station_no, event_type, event_at, ended_at, order_no, barcode, value, source_id
+    `select machine, station_no, event_type, event_at, ended_at, order_no, barcode, value, source_id,
+            case when event_type = 'counter_hour' then payload ->> 'counter' end as counter
        from core.machine_events
       where station_no = any($1::int[])
-        and event_type not in ('fill_level', 'counter_hour', 'stop')
+        and event_type not in ('fill_level', 'stop')
         and event_at < $3::timestamptz
         and (coalesce(ended_at, event_at) >= $2::timestamptz
              or (ended_at is null and event_type in ('run', 'running', 'stopped') and event_at >= $4::timestamptz))
@@ -500,7 +552,8 @@ export async function replaceMachineStationDays(
       batchId: null,
       value: r.value == null ? null : Number(r.value),
       sourceId: r.source_id,
-      payload: null,
+      // A counter_hour's counter: a machine with no list rows that day is counted by its main counter.
+      payload: r.counter != null ? { counter: r.counter } : null,
     };
     const list = byStation.get(r.station_no);
     const entry = { row, s: r.event_at.getTime(), e: r.ended_at?.getTime() ?? null };

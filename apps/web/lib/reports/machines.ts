@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 import type { Claims, Db } from "@/lib/db";
+import { mainCounterOf } from "@/lib/derive";
 import { dayEnd, dayStart } from "@/lib/time";
 import { getStationDetailRow } from "./stations";
 import {
@@ -53,9 +54,6 @@ export const COUNTER_LABELS: Record<string, string> = {
   emne: "Emner",
 };
 
-/** The counter a machine is charted by, in this order of preference. */
-const MAIN_COUNTERS = ["snit", "welded", "welds", "ud", "element", "emne"];
-
 export const counterLabel = (counter: string): string => COUNTER_LABELS[counter.toLowerCase()] ?? counter;
 
 const MINUTE = 60_000;
@@ -75,8 +73,12 @@ interface TimelineRaw {
 }
 
 /**
- * Running and stopped periods and stops, clipped to [from, to) and to `now`:
- * an open period ends at now (or at the end of the day, for a past day).
+ * Running and stopped periods and stops, clipped to [from, to) and to `now`.
+ * An open running or stopped period ends where the next period of the
+ * station starts (rpt.machine_timeline does so too, also for a next period
+ * outside the day), as deriveMachineStationDay does; one with no later
+ * period ends at now (or at the end of the day, for a past day). Nothing is
+ * drawn past now.
  */
 export function clipMachineTimeline(
   raw: TimelineRaw[],
@@ -87,10 +89,15 @@ export function clipMachineTimeline(
   const states: MachineStateSpan[] = [];
   const stops: MachineStop[] = [];
   const limit = Math.min(to, Math.max(from, now));
+  const periodStarts = raw
+    .filter((r) => r.eventType !== "stop")
+    .map((r) => Date.parse(r.startAt))
+    .sort((a, b) => a - b);
   for (const r of raw) {
     const start = Date.parse(r.startAt);
-    const open = r.endAt == null;
-    const rawEnd = open ? limit : Date.parse(r.endAt as string);
+    const next = r.eventType === "stop" ? undefined : periodStarts.find((s) => s > start);
+    const open = r.endAt == null && next == null;
+    const rawEnd = r.endAt != null ? Date.parse(r.endAt) : next != null ? Math.min(next, Math.max(start, now)) : limit;
     const s = Math.max(start, from);
     const e = Math.min(rawEnd, to);
     if (!(e > s)) continue;
@@ -125,9 +132,8 @@ export function counterTotals(counters: MachineCounterHour[]): { totals: Machine
     t.rejected += c.rejected;
     byCounter.set(c.counter, t);
   }
-  const names = [...byCounter.keys()];
-  const main = MAIN_COUNTERS.find((m) => names.some((n) => n.toLowerCase() === m)) ?? names.sort()[0] ?? null;
-  const mainName = main == null ? null : (names.find((n) => n.toLowerCase() === main) ?? main);
+  // The same choice as the machine station day's count (lib/derive mainCounterOf).
+  const mainName = mainCounterOf([...byCounter.keys()]);
   const totals = [...byCounter.values()].sort(
     (a, b) => Number(b.counter === mainName) - Number(a.counter === mainName) || a.counter.localeCompare(b.counter)
   );

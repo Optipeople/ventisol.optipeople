@@ -53,10 +53,12 @@ export {
 } from "./plan";
 export {
   EMPTY_RAW_MACHINE_DATA,
+  MAIN_COUNTERS,
   deriveMachineEvents,
   deriveMachineStationDay,
   machineEventsByOrder,
   machineOf,
+  mainCounterOf,
   orderMachine,
   originOf,
   type MachineEventOrigin,

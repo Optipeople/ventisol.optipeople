@@ -207,6 +207,17 @@ describe("rpt.today", () => {
     expect(today).toMatchObject({ stationsTotal: 3, machinesRunning: 1, machinesTotal: 3 });
   });
 
+  it("an open running period stops counting once a later period started", async () => {
+    // KMW Svejser: running from 10:00, never closed, stopped since 11:00.
+    await insertEvents(db, [
+      { machine: "kmw_welding", stationNo: 902, type: "running", at: at("10:00"), end: null },
+      { machine: "kmw_welding", stationNo: 902, type: "stopped", at: at("11:00"), end: null },
+    ]);
+    expect((await getTodayStrip(viewer, { now: NOW })).machinesRunning).toBe(1);
+    // Before 11:00 it ran.
+    expect((await getTodayStrip(viewer, { now: Date.parse(at("10:30")) })).machinesRunning).toBe(2);
+  });
+
   it("an open running period older than a day does not count", async () => {
     const today = await getTodayStrip(viewer, { now: NOW + 2 * 86_400_000 });
     expect(today.machinesRunning).toBe(0);
@@ -250,6 +261,22 @@ describe("getMachineDay", () => {
     ]);
     expect(d.counters).toHaveLength(3);
     expect(d.buffer).toBeNull();
+  });
+
+  it("an open period the gateway never closed ends where the next one starts, also on a later day", async () => {
+    // KMW Svejser: running from Saturday 06:00, never closed; stopped Saturday 10:00 to 11:00.
+    await insertEvents(db, [
+      { machine: "kmw_welding", stationNo: 902, type: "running", at: at("06:00", "2026-11-14"), end: null },
+      { machine: "kmw_welding", stationNo: 902, type: "stopped", at: at("10:00", "2026-11-14"), end: at("11:00", "2026-11-14") },
+    ]);
+    const d = await getMachineDay(viewer, { stationNo: 902, day: DAY, now: NOW });
+    expect(d.states.map((s) => [s.state, s.startAt, s.endAt])).toEqual([["stopped", at("06:00"), at("07:00")]]);
+    expect(d.runningSeconds).toBe(0);
+    const sat = await getMachineDay(viewer, { stationNo: 902, day: "2026-11-14", now: NOW });
+    expect(sat.states.map((s) => [s.state, s.startAt, s.endAt, s.open])).toEqual([
+      ["running", at("06:00", "2026-11-14"), at("10:00", "2026-11-14"), false],
+      ["stopped", at("10:00", "2026-11-14"), at("11:00", "2026-11-14"), false],
+    ]);
   });
 
   it("a past day ends an open period at midnight, still open", async () => {
@@ -389,6 +416,21 @@ describe("pure pieces", () => {
       { startAt: at("11:00"), endAt: at("12:00"), open: true, seconds: null, reason: "Fejl", category: null, planned: false },
     ]);
     expect(stateSeconds([], "running")).toBeNull();
+    // An open period ends where the next starts, also one outside the day; never after now.
+    const next = clipMachineTimeline(
+      [
+        { eventType: "running", startAt: at("06:00"), endAt: null, seconds: null, reason: null, category: null, planned: null },
+        { eventType: "stopped", startAt: at("09:00"), endAt: null, seconds: null, reason: null, category: null, planned: null },
+        { eventType: "running", startAt: at("13:00"), endAt: null, seconds: null, reason: null, category: null, planned: null },
+      ],
+      from,
+      to,
+      NOW
+    );
+    expect(next.states.map((s) => [s.state, s.startAt, s.endAt, s.open])).toEqual([
+      ["running", at("06:00"), at("09:00"), false],
+      ["stopped", at("09:00"), at("12:00"), false],
+    ]);
     expect(stateSeconds(states, "stopped")).toBe(0);
   });
 

@@ -281,6 +281,52 @@ describe("applyMachineChanges", () => {
     expect(full["core.station_day_facts"]).toEqual(incremental["core.station_day_facts"]);
   });
 
+  it("with a deadline, hands back what it did not get to, and the next call finishes it", async () => {
+    await applyScanChanges(changed(), NOW);
+    const all = { orderNos: [SCANNED, MACHINE_ONLY], localDays: ["2026-10-19", DAY] };
+    await applyMachineChanges(all, NOW);
+    expect((await applyMachineChanges(all, NOW)).remaining).toEqual({ orderNos: [], localDays: [] });
+    const once = await snapshot();
+    await query("delete from core.machine_events");
+    await query("delete from core.station_day_facts where station_no > 900");
+
+    // A deadline already past: one piece of work (the first window of days), the rest handed back.
+    const first = await applyMachineChanges(all, NOW, { deadline: 0 });
+    expect(first.remaining.orderNos).toEqual([SCANNED, MACHINE_ONLY]);
+    expect(first.remaining.localDays).toEqual([DAY]);
+    // Then the day, then the orders: each call gets on.
+    const second = await applyMachineChanges(first.remaining, NOW, { deadline: 0 });
+    expect(second.remaining).toEqual({ orderNos: [SCANNED, MACHINE_ONLY], localDays: [] });
+    const third = await applyMachineChanges(second.remaining, NOW, { deadline: 0 });
+    expect(third.remaining).toEqual({ orderNos: [], localDays: [] });
+    const after = await snapshot();
+    expect(after["core.machine_events"]).toEqual(once["core.machine_events"]);
+    expect(after["core.orders"]).toEqual(once["core.orders"]);
+    expect(after["core.order_steps"]).toEqual(once["core.order_steps"]);
+    expect(after["core.station_day_facts"]).toEqual(once["core.station_day_facts"]);
+  });
+
+  it("rebuildAll rebuilds the machine events a window at a time, resumable, and drops what no raw row gives", async () => {
+    await applyScanChanges(changed(), NOW);
+    await applyMachineChanges({ orderNos: [SCANNED, MACHINE_ONLY], localDays: [DAY] }, NOW);
+    const incremental = await snapshot();
+    await query(
+      `insert into core.machine_events (machine, station_no, event_type, event_at, source_id)
+       values ('schirmer', 901, 'part', '2025-01-01T08:00:00Z', 'sp:gone')`
+    );
+    const stopped = await rebuildAll(NOW, { restart: true, budgetMs: 0 });
+    expect(stopped.complete).toBe(false);
+    const progress = await query<{ detail: { machineCursor?: string } }>(
+      "select detail from app.sync_state where name = 'readmodel_rebuild'"
+    );
+    expect(progress[0].detail.machineCursor).toBe("2026-10-22");
+    const done = await rebuildAll(NOW);
+    expect(done.complete).toBe(true);
+    const full = await snapshot();
+    expect(full["core.machine_events"]).toEqual(incremental["core.machine_events"]);
+    expect(full["core.order_steps"]).toEqual(incremental["core.order_steps"]);
+  });
+
   it("the reports read an order with machine events and no scans", async () => {
     await applyMachineChanges({ orderNos: [MACHINE_ONLY], localDays: [DAY] }, NOW);
     const viewer = testClaims("viewer");

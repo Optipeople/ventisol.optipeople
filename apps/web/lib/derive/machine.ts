@@ -175,26 +175,51 @@ export function machineOf(station: Pick<MachineStation, "name" | "kind">): Machi
   return null;
 }
 
-/** The station a machine's rows go to: the one with the row's OpticCloud id, else the first of that machine. */
-function stationResolver(stations: MachineStation[]) {
+/**
+ * The station a machine's rows go to: the one with the row's OpticCloud id.
+ * A gateway list row without a known id goes to the station the list's other
+ * rows name by id (the one most of them name), else the first station of that
+ * machine. So a second station of the same name (the old OptiCloud machine
+ * "KMW" added as a station is also `kmw_welding`) never takes KMW Svejser's
+ * frames just because its station number is lower.
+ */
+function stationResolver(stations: MachineStation[], raw?: RawMachineData) {
   const byId = new Map<string, MachineStation>();
   const byMachine = new Map<MachineName, MachineStation>();
   for (const s of [...stations].sort((a, b) => a.stationNo - b.stationNo)) {
-    if (s.opticloudMachineId) byId.set(s.opticloudMachineId.toLowerCase(), s);
+    const id = s.opticloudMachineId?.trim().toLowerCase();
+    if (id) byId.set(id, s);
     const m = machineOf(s);
     if (m && !byMachine.has(m)) byMachine.set(m, s);
+  }
+  const home = new Map<MachineName, number>();
+  if (raw) {
+    const lists: [MachineName, { machineId: string | null }[]][] = [
+      ["schirmer", raw.schirmerParts],
+      ["kmw_welding", raw.kmwFrames],
+      ["buffer", [...raw.kmwParts, ...raw.kmwBuffer]],
+    ];
+    for (const [machine, rows] of lists) {
+      const votes = new Map<number, number>();
+      for (const r of rows) {
+        const s = r.machineId ? byId.get(r.machineId.trim().toLowerCase()) : undefined;
+        if (s && machineOf(s) === machine) votes.set(s.stationNo, (votes.get(s.stationNo) ?? 0) + 1);
+      }
+      const best = [...votes].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+      if (best) home.set(machine, best[0]);
+    }
   }
   return {
     /** For the gateways' lists: the machine is known from the list. */
     forList(machine: MachineName, machineId: string | null): number | null {
-      const own = machineId ? byId.get(machineId.toLowerCase()) : undefined;
+      const own = machineId ? byId.get(machineId.trim().toLowerCase()) : undefined;
       if (own) return own.stationNo;
       const listMachine = machine === "kmw_corner_cleaning" ? "kmw_welding" : machine;
-      return byMachine.get(listMachine)?.stationNo ?? null;
+      return home.get(listMachine) ?? byMachine.get(listMachine)?.stationNo ?? null;
     },
     /** For the machine API: by OptiCloud machine id only. */
     forMachineId(machineId: string): { stationNo: number; machine: MachineName } | null {
-      const s = byId.get(machineId.toLowerCase());
+      const s = byId.get(machineId.trim().toLowerCase());
       const m = s ? machineOf(s) : null;
       return s && m ? { stationNo: s.stationNo, machine: m } : null;
     },
@@ -215,7 +240,7 @@ const num = (v: number | null | undefined) => (finite(v) ? Number(v) : null);
  * Test orders (below MIN_REAL_ORDER_NO) are kept with their number.
  */
 export function deriveMachineEvents(raw: RawMachineData, stations: MachineStation[]): MachineEventRow[] {
-  const resolve = stationResolver(stations);
+  const resolve = stationResolver(stations, raw);
   const out = new Map<string, MachineEventRow>();
   const add = (row: MachineEventRow) => out.set(row.sourceId, row);
   const base = {
@@ -538,6 +563,21 @@ function clip(spans: Span[], from: number, to: number): Span[] {
 
 const length = (spans: Span[]) => sum(spans.map(([s, e]) => e - s));
 
+/** The counter a machine is counted and charted by, in this order of preference (docs/machine-data.md §1). */
+export const MAIN_COUNTERS = ["snit", "welded", "welds", "ud", "element", "emne"];
+
+/** The main counter among these names: the first of MAIN_COUNTERS, else the first by name. Null with none. */
+export function mainCounterOf(names: string[]): string | null {
+  const preferred = MAIN_COUNTERS.map((m) => names.find((n) => n.toLowerCase() === m)).find((n) => n != null);
+  return preferred ?? [...names].sort()[0] ?? null;
+}
+
+/** The counter name of a counter_hour event (payload.counter), or null. */
+function counterName(e: MachineEventRow): string | null {
+  const c = (e.payload as { counter?: unknown } | null)?.counter;
+  return typeof c === "string" && c !== "" ? c : null;
+}
+
 /**
  * One machine station, one Copenhagen day (docs/machine-data.md §5). `events`
  * are the station's machine events that touch the day (more do no harm: they
@@ -547,11 +587,18 @@ const length = (spans: Span[]) => sum(spans.map(([s, e]) => e - s));
  * levels or stops that day): delete the stored row then.
  *
  *   count_through     Schirmer: parts labelled. Welder: frames that left the
- *                     welder. Buffer: parts that left the buffer.
- *   time per piece    Schirmer: running seconds / parts (median = mean).
- *                     Welder: median total_sec. Buffer: median dwell
- *                     (buffer_minutes * 60). Machine time: the working twin
- *                     is the same figure.
+ *                     welder. Buffer: parts that left the buffer. A machine
+ *                     (not the buffer) with none of its list rows that day:
+ *                     the day's sum of its main counter (counter_hour, see
+ *                     MAIN_COUNTERS), e.g. the old OptiCloud machine "KMW",
+ *                     which is named kmw_welding but sends no frames.
+ *   time per piece    Schirmer, and a machine counted by its counter: running
+ *                     seconds / count (median = mean). Welder: median
+ *                     total_sec. Buffer: median dwell (buffer_minutes * 60).
+ *                     Machine time: the working twin is the same figure.
+ *
+ * A station derive cannot name (machineOf null) gets no row: none of its
+ * events are stored (core.machine_events holds the four names only).
  *   busy              running periods (an open one runs to the next state, or now).
  *   gaps              stopped periods inside the shifts.
  */
@@ -563,6 +610,7 @@ export function deriveMachineStationDay(
 ): StationDayFactsRow | null {
   const params = { ...DEFAULT_PARAMS, ...ctx.params };
   const machine = machineOf(station);
+  if (machine == null) return null;
   const from = dayStart(localDay);
   const to = dayEnd(localDay);
   const cutoff = Math.min(to, Math.max(from, ctx.now));
@@ -593,6 +641,8 @@ export function deriveMachineStationDay(
   let through: MachineEventRow[] = [];
   let durations: number[] = [];
   let openCount = 0;
+  /** Count from the main counter, when the machine's list gave nothing that day. */
+  let counted: number | null = null;
   const shifts = shiftBlocksOn(localDay, ctx.calendar).map(([s, e]): Span => [s, e]);
   const observedShifts = clip(shifts, from, cutoff);
   const busy = union(clip(statesInDay.filter((s) => s.type === "running").map((s) => s.span), from, cutoff));
@@ -614,6 +664,17 @@ export function deriveMachineStationDay(
       finite(e.value) ? Math.round(Number(e.value)) : seconds(t(e.endedAt as string) - t(e.eventAt))
     );
   }
+  if (machine !== "buffer" && through.length === 0) {
+    const hours = mine.filter((e) => e.eventType === "counter_hour" && inDay(t(e.eventAt)) && counterName(e) != null);
+    const main = mainCounterOf([...new Set(hours.map((e) => counterName(e) as string))]);
+    const total = sum(hours.filter((e) => counterName(e) === main && finite(e.value)).map((e) => Number(e.value)));
+    if (total > 0) {
+      counted = Math.round(total);
+      durations = busy.length > 0 ? [Math.round(length(busy) / 1000 / counted)] : [];
+    }
+  }
+  const countThrough = counted ?? through.length;
+  const byRunning = machine === "schirmer" || counted != null;
 
   // Stood still: the stopped periods inside the shifts.
   const stopped = union(clip(statesInDay.filter((s) => s.type === "stopped").map((s) => s.span), from, cutoff));
@@ -624,7 +685,7 @@ export function deriveMachineStationDay(
   const hasStates = statesInDay.length > 0;
   // Nothing through, nothing running, no standstill and nothing waiting in the
   // buffer: no row, so the day reads "Ingen data endnu", never "Normal".
-  if (through.length === 0 && busy.length === 0 && gaps.length === 0 && openCount === 0) return null;
+  if (countThrough === 0 && busy.length === 0 && gaps.length === 0 && openCount === 0) return null;
 
   // First and last machine event inside the day (not the hourly counters or the fill level).
   const instants = mine
@@ -639,7 +700,7 @@ export function deriveMachineStationDay(
     localDay,
     station: station.name,
     stationKind: station.kind,
-    countThrough: through.length,
+    countThrough,
     elementsThrough: new Set(through.map((e) => e.barcode).filter((b): b is string => b != null && b !== "")).size,
     reworkPasses: 0,
     missingScanOutCount: 0,
@@ -648,7 +709,7 @@ export function deriveMachineStationDay(
     timePerPieceSeconds: perPiece,
     timePerPieceWorkingSeconds: perPiece,
     meanPieceSeconds: mean,
-    passSecondsTotal: machine === "schirmer" ? seconds(length(busy)) : sum(durations),
+    passSecondsTotal: byRunning ? seconds(length(busy)) : sum(durations),
     availableSeconds: seconds(length(shifts)),
     observedSeconds: seconds(length(observedShifts)),
     busySeconds: seconds(length(busy)),

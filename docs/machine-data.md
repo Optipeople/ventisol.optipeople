@@ -67,7 +67,7 @@ Machine name per OptiCloud machine id: from config.stations (901 → `schirmer`,
 As built (`deriveMachineEvents`, writer `lib/readmodel/machine-write.ts`):
 
 - `duration_seconds` is set on everything with an end (runs, periods, stops, counter hours: 3600), null while open. A stop's `value` is its `duration_seconds` too.
-- `station_no`: a gateway list row goes to the station with its `machine_id`, else the first station of that machine (corner cleaning to the welder's station). A machine API row goes to the station with that OptiCloud id; a machine with no such station, or one derive cannot name (not Schirmer, KMW or buffer), writes no events.
+- `station_no`: a gateway list row goes to the station with its `machine_id`; one without a known id goes to the station the list's other rows name by id (the one most of them name), else the first station of that machine (corner cleaning to the welder's station). So a second `kmw_welding` station (the old OptiCloud machine "KMW" added as a station) never takes KMW Svejser's frames, whatever its station number: events belong to a station, and every per-station read goes by `station_no`. A machine API row goes to the station with that OptiCloud id; a machine with no such station, or one derive cannot name (not Schirmer, KMW or buffer), writes no events.
 - Which kind an event is can be read from the `source_id` prefix (`originOf`): `kf:` frames and `run:` order runs are both `run` events of a machine.
 - Rows with no usable time are skipped (a part never labelled, a frame with neither weld_start nor left_welder, a buffer part never entered).
 
@@ -103,7 +103,8 @@ As built (`orderMachine` in `lib/derive/machine.ts`, the split in `lib/derive/or
 
 `core.station_day_facts` rows for stations 901, 902, 904 per local day, same columns:
 
-- `count_through`: Schirmer parts labelled; welder frames that left the welder; buffer parts that left the buffer.
+- `count_through`: Schirmer parts labelled; welder frames that left the welder; buffer parts that left the buffer. A machine (not the buffer) with none of its list rows that day is counted by the day's sum of its main counter (`counter_hour`; the first of `snit`, `welded`, `welds`, `ud`, `element`, `emne`, else the first by name; `mainCounterOf`), and its time per piece is running seconds ÷ that count. This is how the old machine "KMW" (counter `emne`, no frames) gets its row.
+- A station derive cannot name (not Schirmer, KMW or a buffer) has no row: none of its events are stored (§3).
 - `elements_through`: distinct element barcodes in those.
 - `time_per_piece_seconds` (median) / `mean_piece_seconds`: Schirmer: running seconds ÷ parts (one value; median = mean; null with no running data). Welder: median `total_sec`. Buffer: median minutes in buffer × 60 (this is dwell, labelled "Tid i buffer" in the UI); a part with no `buffer_minutes` counts left − entered. The working twin is the same figure (machine time). `pass_seconds_total`: Schirmer its running seconds, else the sum.
 - `busy_seconds` / `busy_in_shift_seconds`: running seconds from `running` events (inside shifts for the second). A period with no end runs to the next period of the station, else to now. `idle_seconds` = observed − busy in shift; 0 on a day with no running/stopped period at all (not known). `gaps`/`longest_gap_seconds`: `stopped` periods within shifts (gaps of at least the 5 minute floor).
@@ -123,5 +124,7 @@ Status (Normal / Stod stille / Langsommere) then works through `stationStatus` a
 - Ordre detail and Gantt: steps 1 to 4 with real times; the part path per element (Schirmer label → weld → buffer → station).
 - Ledelse: bottleneck and step times include the machine steps; stop reasons per machine for the month.
 - Exports and chat tools: the same queries, plus `machine_day`, `machine_stops`, `buffer_now`.
+
+Open periods in the reports: `rpt.machine_timeline` ends an open `running`/`stopped` period where the station's next such period starts (as `deriveMachineStationDay` does), so a period the gateway never closed is not drawn over every later day; one with no later period stays open and the page ends it at now. `rpt.today` counts an open running period as running only for a day after its start and only while no later period of the station has started by `p_now`. (`supabase/migrations/20261201130000_machine_review_fixes.sql`, with the indexes for the time-window reads of raw.* and `core.machine_events (event_at)`.)
 
 Built in `supabase/migrations/20261201120000_machine_reports.sql` (`rpt.today` with `machines_running`/`machines_total`, `rpt.machine_timeline`, `rpt.machine_counters`, `rpt.machine_stops`, `rpt.buffer_now`, `rpt.buffer_fill`, `rpt.buffer_waiting`, `rpt.order_part_paths`) and `apps/web/lib/reports/machines.ts`; what each returns is in `docs/reports.md` §8. The reports read the shapes of §3 as they are: stop `reason`/`category`/`planned` and counter `counter`/`rejected` from `payload`, fill level fields from the camelCase payload keys, buffer runs open while `ended_at` is null.

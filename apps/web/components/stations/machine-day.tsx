@@ -91,8 +91,9 @@ export function StopsTable({ stops, day }: { stops: MachineStop[]; day: string }
           <DataTableHeader>Kategori</DataTableHeader>
         </DataTableHead>
         <DataTableBody>
-          {stops.map((s) => (
-            <DataTableRow key={`${s.startAt}-${s.reason}`}>
+          {/* Two stops can share start and reason: the position keeps the key unique (a static, server-sorted list). */}
+          {stops.map((s, i) => (
+            <DataTableRow key={`${i}-${s.startAt}-${s.reason}`}>
               <DataTableCell className="whitespace-nowrap tabular-nums">{time(s.startAt, day)}</DataTableCell>
               <DataTableCell className="whitespace-nowrap tabular-nums">{s.open ? "nu" : time(s.endAt, day)}</DataTableCell>
               <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
