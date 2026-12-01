@@ -147,6 +147,11 @@ public sealed class OptiCloudClient : IDisposable, IMachineOrderApi
     public Task UpdateRowAsync(Guid rowId, IReadOnlyDictionary<string, object?> values, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Put, $"api/MasterData/UpdateRow/{rowId}", new { values }, ct);
 
+    // Deletes the row for good (not to a recycle bin), so its unique values can be used again.
+    // What it does to a file in a Blob column of the row is not tried; deleting the whole list deleted them.
+    public Task DeleteRowAsync(Guid rowId, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Delete, $"api/MasterData/PermanentlyDeleteRow/{rowId}", null, ct);
+
     public async Task<CloudRow> GetRowAsync(Guid rowId, CancellationToken ct = default) =>
         Row(await GetAsync($"api/MasterData/GetRow/{rowId}", ct));
 

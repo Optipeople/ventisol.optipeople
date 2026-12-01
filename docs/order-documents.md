@@ -50,8 +50,9 @@ When an operator scans an element in, the station app can show the order's produ
 
 The list `VentisolOrderDocuments` ("Ventisol ordredokumenter") in the Ventisol account holds one row
 per PDF, so the web and tablets can show them later. It was made by hand on 2026-11-11 with the 26
-samples; the station app now makes it (and any missing column) and uploads new PDFs to it
-(`OrderDocumentUpload`, run by `CloudSync`). A PC with no documents folder set reads the PDFs from it
+samples; the station app now makes it (and any missing column) and keeps it in step with the
+documents folder: new PDFs go up, a PDF written again with new content replaces the old one, and the
+row of a PDF gone from the folder is deleted (`OrderDocumentUpload`, run by `CloudSync`). A PC with no documents folder set reads the PDFs from it
 (see Reading from OptiCloud); a PC with a folder shows them from the share.
 
 | Column | Type (`dataType`) | What |
@@ -65,18 +66,42 @@ samples; the station app now makes it (and any missing column) and uploads new P
 | `Sha256` | String (0) | hex hash of the file, to tell a changed file under the same name |
 | `Device` | String (0) | the PC that made or took the row (Windows machine name); empty on the 26 first rows |
 | `ClaimedAt` | DateTime (3) | when that PC made or took the row, UTC by OptiCloud's clock |
+| `WrittenAt` | DateTime (3) | the file's write time in the folder when it was put in the row (UTC, to the second); empty on rows from before 2026-12-01 |
 
 ### Uploading
 
 - Every PC with the documents folder set and OptiCloud set up takes part, in Scan and Viewer mode.
   It starts once the app is connected, in a loop of its own: a failure there never holds up the scans.
-- Every 5 minutes (plus up to a minute, so the PCs don't all come at once) the folder is listed
-  (a listing the scans made in the last 5 minutes is used as it is) and
+- Every minute (plus up to 15 seconds, so the PCs don't all come at once) the folder is listed
+  (a listing the scans made in the last minute is used as it is) and
   every order document not in the list goes up, newest print first, a second apart. Only files
   printed in the last 60 days (the date in the name, else the write time), so a first run doesn't
-  push years of history through, and only files written at least 2 minutes ago that start with
+  push years of history through, and only files written at least a minute ago that start with
   `%PDF-` and end with `%%EOF`: a file 3E is still writing waits for the next round.
-- While every such file is known to be in the list, nothing is asked of OptiCloud.
+- While every such file is known to be in the list as it is in the folder, and every row known is
+  still in the folder, nothing is asked of OptiCloud; the list is read again every 15 rounds all the same.
+- A file whose write time is not its row's `WrittenAt` (written again, or a row from before
+  `WrittenAt`) is read: with the same `Sha256` only `WrittenAt` is set; with other content it is
+  uploaded and put in the row in place of the old file (`File`, `SizeBytes`, `Sha256`, `WrittenAt`),
+  logged as `Ordredokumenter: <name> er ændret i mappen og lægges op igen`. This holds for every row,
+  also of files printed more than 60 days ago. The PC replacing it claims the row first (`Device`,
+  `ClaimedAt`, a few seconds' wait, read again) and the others leave a row claimed in the last
+  5 minutes alone.
+- A row whose file this PC has seen in its folder and no longer sees anywhere in it is deleted for
+  good (`PermanentlyDeleteRow`), once fresh listings have missed it for 2 minutes, logged as
+  `Ordredokumenter: <name> findes ikke længere i mappen og er slettet fra OptiCloud`. Only files seen
+  to go: a PC set to another folder, or one that can't open a subfolder the others can, never deletes
+  rows it never had, nor do rows put there by hand go. What a PC has seen is kept on disk
+  (`document-seen.json` in the app's data folder, for the folder it was seen in), so a file removed
+  while the app is stopped goes too. Rows of files removed before this came in (2026-12-01) stay.
+- Never on a listing that is not fresh (the share slow or gone), never when the folder lists no
+  files at all, and never a row made or taken after the listing. When at least 20 rows and more than
+  half the list would go at once, it waits 30 minutes instead, says so once
+  (`... filer i OptiCloud findes ikke i mappen; de slettes om 30 minutter ...`) and keeps waiting the
+  30 minutes until nothing is missing: a share half gone looks the same as files removed. A
+  subfolder that can't be read is skipped in the listing without an error, so fewer than that
+  are deleted after 2 minutes; a file that comes back after its row was deleted goes up again,
+  whatever its age.
 - The same file name in two subfolders is one row: the file written last.
 - Several PCs see the same folder, and a file stored without a row can't be deleted. So the row is
   made first, without the file but with everything else: the unique `FileName` lets one PC in, and
@@ -96,8 +121,8 @@ samples; the station app now makes it (and any missing column) and uploads new P
   (`Ordredokumenter: kan ikke lægges op til OptiCloud: ...`) and tried again next round; after a
   wrong password this loop waits an hour, as every try counts towards locking the user out. Each upload is logged
   (`Ordredokumenter: 58721_20261022.pdf er lagt i OptiCloud`). Nothing is shown on the screen.
-- Not handled: a file that changes under the same name keeps its first upload (a reprint normally
-  gets a new date and so a new name), and a file deleted from the share stays in the list.
+- Not tried against the live API: deleting a row, and what deleting a row or replacing its file
+  does to the old file in OptiCloud's storage (deleting the whole list deleted the files).
 
 ### Reading from OptiCloud
 
@@ -119,8 +144,8 @@ set up OptiCloud. `OrderDocuments.Cloud` (`CloudDocumentSource`) then finds and 
   50 MB (`MaxPdfBytes`), and is parsed like a file from the share. It is kept in memory by file name and
   `Sha256`, and saved as a copy on this PC under the made-up folder `OptiCloud`, so while OptiCloud can't
   be reached the copy answers ("Gemt kopi"); so do the copies of the BS list and the BS drawings.
-- Only what the scan PCs have uploaded can be shown: files printed in the last 60 days, a few minutes
-  after 3E wrote them (see Uploading). A scan PC reaches the share and so does not read from OptiCloud.
+- Only what the scan PCs have uploaded can be shown: files printed in the last 60 days, a minute or
+  two after 3E wrote them, and gone a few minutes after they leave the folder (see Uploading). A scan PC reaches the share and so does not read from OptiCloud.
 - The older-order rule at scan-in (`OrderHints.Exists`) needs the folder; a PC reading from OptiCloud
   refuses scans of orders below 58000 as with no folder.
 

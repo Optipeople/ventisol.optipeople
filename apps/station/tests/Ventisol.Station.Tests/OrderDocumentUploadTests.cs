@@ -133,15 +133,18 @@ public sealed class OrderDocumentUploadTests : IDisposable
     [Fact(Timeout = 10000)]
     public async Task A_file_in_the_list_is_not_uploaded_again_and_a_quiet_round_asks_nothing()
     {
-        Put("58721_20261022.pdf");
+        var path = Put("58721_20261022.pdf");
         var api = new FakeOptiCloud();
-        Existing(api, ("58721_20261022.pdf", "masterdata/x/y/z.pdf", Other));
+        // A row from before WrittenAt: the file is read once, found the same, and only WrittenAt is set.
+        var row = Existing(api, ("58721_20261022.pdf", "masterdata/x/y/z.pdf", Other)).Rows[0];
+        row["Sha256"] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
         using var client = api.Client();
         var upload = Upload(api, client);
 
         Assert.Equal(0, await upload.SyncOnceAsync());
         Assert.Empty(api.Stored);
         Assert.Single(List(api).Rows);
+        Assert.Equal("2026-10-22T09:00:00Z", (string?)row["WrittenAt"]);
 
         var asked = api.Snapshot().Count;
         Assert.Equal(0, await upload.SyncOnceAsync());
@@ -547,13 +550,217 @@ public sealed class OrderDocumentUploadTests : IDisposable
 
         Assert.Equal(1, await upload.SyncOnceAsync());
         Put("58731_20261022.pdf");
-        time.Now += TimeSpan.FromMinutes(2);
+        time.Now += TimeSpan.FromSeconds(30);
         Assert.Equal(0, await upload.SyncOnceAsync());
         Assert.Equal(1, lists);
 
-        time.Now += TimeSpan.FromMinutes(4);
+        time.Now += TimeSpan.FromMinutes(1);
         Assert.Equal(1, await upload.SyncOnceAsync());
         Assert.Equal(2, lists);
+    }
+
+    // An upload whose clock the test moves.
+    (OrderDocumentUpload Upload, Action<TimeSpan> Later) Moving(OptiCloudClient client, string? statePath = null)
+    {
+        var now = Now;
+        var upload = new OrderDocumentUpload(client, new OrderDocumentLocator(_root), FakeOptiCloud.Account, m => { lock (_log) _log.Add(m); }, Me, () => now, Fast,
+            random: () => 0.5, statePath: statePath);
+        return (upload, t => now += t);
+    }
+
+    [Fact(Timeout = 10000)]
+    public async Task A_file_gone_from_the_folder_has_its_row_deleted_after_a_while()
+    {
+        Put("58721_20261022.pdf");
+        var gone = Put("58731_20261022.pdf");
+        var api = new FakeOptiCloud();
+        using var client = api.Client();
+        var (upload, later) = Moving(client);
+        Assert.Equal(2, await upload.SyncOnceAsync());
+
+        // Away for a moment and back: nothing happens.
+        File.Move(gone, gone + ".away");
+        later(TimeSpan.FromMinutes(1));
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        File.Move(gone + ".away", gone);
+        later(TimeSpan.FromMinutes(2));
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        Assert.Equal(2, List(api).Rows.Count);
+
+        File.Delete(gone);
+        later(TimeSpan.FromMinutes(1));
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        Assert.Equal(2, List(api).Rows.Count);
+        later(TimeSpan.FromMinutes(1));
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        later(TimeSpan.FromMinutes(1));
+        Assert.Equal(1, await upload.SyncOnceAsync());
+
+        Assert.Equal("58721_20261022.pdf", (string?)Assert.Single(List(api).Rows)["FileName"]);
+        Assert.Equal(1, api.Count("PermanentlyDeleteRow"));
+        lock (_log) Assert.Contains(_log, m => m.Contains("58731_20261022.pdf findes ikke længere i mappen"));
+
+        // Then quiet again.
+        later(TimeSpan.FromMinutes(1));
+        var asked = api.Snapshot().Count;
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        Assert.Equal(asked, api.Snapshot().Count);
+    }
+
+    [Fact(Timeout = 10000)]
+    public async Task Rows_this_pc_never_saw_in_its_folder_and_an_empty_folder_delete_nothing()
+    {
+        var keep = Put("58721_20261022.pdf");
+        var api = new FakeOptiCloud();
+        // Another PC's folder, or put there by hand: not this PC's to delete.
+        Existing(api, ("50001_20250101.pdf", "masterdata/x/y/old.pdf", Other), ("noget andet.pdf", null, ""));
+        foreach (var r in List(api).Rows) api.CreatedAt[r] = Now.AddDays(-1);
+        using var client = api.Client();
+        var (upload, later) = Moving(client);
+
+        Assert.Equal(1, await upload.SyncOnceAsync());
+        later(TimeSpan.FromMinutes(5));
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        Assert.Equal(3, List(api).Rows.Count);
+        // Nor does a row it never saw make it read the list every round.
+        later(TimeSpan.FromMinutes(1));
+        var asked = api.Snapshot().Count;
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        Assert.Equal(asked, api.Snapshot().Count);
+
+        // An empty folder is not taken to mean every order is gone.
+        File.Move(keep, keep + ".away");
+        later(TimeSpan.FromMinutes(1));
+        await upload.SyncOnceAsync();
+        later(TimeSpan.FromMinutes(5));
+        await upload.SyncOnceAsync();
+        Assert.Equal(3, List(api).Rows.Count);
+    }
+
+    [Fact(Timeout = 10000)]
+    public async Task What_was_seen_is_remembered_over_a_restart_and_an_old_file_back_goes_up_again()
+    {
+        var data = TestScans.TempFolder();
+        try
+        {
+            var state = Path.Combine(data, "document-uploads.json");
+            // Printed long ago, but already in the list: it is kept up to date.
+            var old = Put("50001_20250101.pdf");
+            Put("58721_20261022.pdf");
+            var api = new FakeOptiCloud();
+            var row = Existing(api, ("50001_20250101.pdf", "masterdata/x/y/old.pdf", Other)).Rows[0];
+            row["Sha256"] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(old)));
+            api.CreatedAt[row] = Now.AddDays(-1);
+            using var client = api.Client();
+            var (first, _) = Moving(client, state);
+            Assert.Equal(1, await first.SyncOnceAsync());
+
+            // Deleted while the app was stopped.
+            var bytes = File.ReadAllBytes(old);
+            File.Delete(old);
+            var (upload, later) = Moving(client, state);
+            Assert.Equal(0, await upload.SyncOnceAsync());
+            later(TimeSpan.FromMinutes(2));
+            Assert.Equal(1, await upload.SyncOnceAsync());
+            Assert.Equal("58721_20261022.pdf", (string?)Assert.Single(List(api).Rows)["FileName"]);
+
+            // Back again: in the list again, old as it is.
+            Put("50001_20250101.pdf", bytes);
+            later(TimeSpan.FromMinutes(1));
+            Assert.Equal(1, await upload.SyncOnceAsync());
+            Assert.Equal(2, List(api).Rows.Count);
+        }
+        finally
+        {
+            try { Directory.Delete(data, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact(Timeout = 10000)]
+    public async Task Most_of_the_list_gone_at_once_waits_half_an_hour()
+    {
+        var paths = Enumerable.Range(0, 26).Select(i => Put($"5800{i:00}_20261020.pdf")).ToList();
+        var api = new FakeOptiCloud();
+        using var client = api.Client();
+        var (upload, later) = Moving(client);
+        Assert.Equal(26, await upload.SyncOnceAsync());
+
+        var bytes = File.ReadAllBytes(paths[1]);
+        foreach (var path in paths.Skip(1)) File.Delete(path);
+        later(TimeSpan.FromMinutes(1));
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        later(TimeSpan.FromMinutes(10));
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        Assert.Equal(26, List(api).Rows.Count);
+        lock (_log) Assert.Single(_log, m => m.Contains("25 af 26 filer i OptiCloud findes ikke i mappen"));
+
+        // Some come back: those still missing go on waiting the half hour.
+        foreach (var path in paths.Skip(1).Take(10)) File.WriteAllBytes(path, bytes);
+        foreach (var path in paths.Skip(1).Take(10)) File.SetLastWriteTimeUtc(path, Written);
+        later(TimeSpan.FromMinutes(5));
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        Assert.Equal(26, List(api).Rows.Count);
+
+        later(TimeSpan.FromMinutes(16));
+        Assert.Equal(15, await upload.SyncOnceAsync());
+        Assert.Equal(11, List(api).Rows.Count);
+    }
+
+    [Fact(Timeout = 10000)]
+    public async Task A_file_written_again_with_new_content_replaces_the_one_in_the_list()
+    {
+        var path = Put("58721_20261022.pdf", Pdf("first"));
+        var api = new FakeOptiCloud();
+        using var client = api.Client();
+        var (upload, later) = Moving(client);
+        Assert.Equal(1, await upload.SyncOnceAsync());
+
+        // Only touched: the content is the same, nothing goes up.
+        File.SetLastWriteTimeUtc(path, Written.AddHours(1));
+        later(TimeSpan.FromMinutes(1));
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        Assert.Single(api.Stored);
+        var row = Assert.Single(List(api).Rows);
+        Assert.Equal("2026-10-22T10:00:00Z", (string?)row["WrittenAt"]);
+
+        // Still being written: it waits.
+        later(TimeSpan.FromMinutes(1));
+        Put("58721_20261022.pdf", Pdf("second"), (Now + TimeSpan.FromMinutes(2)).UtcDateTime);
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        Assert.Single(api.Stored);
+
+        later(TimeSpan.FromMinutes(2));
+        Assert.Equal(1, await upload.SyncOnceAsync());
+        Assert.Equal(2, api.Stored.Length);
+        row = Assert.Single(List(api).Rows);
+        Assert.Equal(api.Stored[1].Reference, Reference(row));
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Pdf("second"))), (string?)row["Sha256"]);
+        Assert.Equal("2026-10-29T12:02:00Z", (string?)row["WrittenAt"]);
+        lock (_log) Assert.Contains(_log, m => m.Contains("er ændret i mappen"));
+
+        later(TimeSpan.FromMinutes(1));
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        Assert.Equal(2, api.Stored.Length);
+    }
+
+    [Fact(Timeout = 10000)]
+    public async Task A_row_another_pc_is_giving_a_new_file_is_left_to_it()
+    {
+        Put("58721_20261022.pdf", Pdf("new"));
+        var api = new FakeOptiCloud();
+        var row = Existing(api, ("58721_20261022.pdf", "masterdata/x/y/z.pdf", Other)).Rows[0];
+        row["Sha256"] = "old";
+        row["ClaimedAt"] = "2026-10-29T11:58:00Z";
+        using var client = api.Client();
+        var (upload, later) = Moving(client);
+
+        Assert.Equal(0, await upload.SyncOnceAsync());
+        Assert.Empty(api.Stored);
+
+        later(TimeSpan.FromMinutes(5));
+        Assert.Equal(1, await upload.SyncOnceAsync());
+        Assert.Equal(Me, (string?)row["Device"]);
+        Assert.Equal(api.Stored[0].Reference, Reference(row));
     }
 
     sealed class FakeTime(DateTimeOffset now) : TimeProvider

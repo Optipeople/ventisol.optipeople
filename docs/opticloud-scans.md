@@ -119,6 +119,8 @@ The station app uploads the order PDFs (`OrderDocumentUpload`) and reads them ba
   already handed out). A file uploaded but never put in a row stayed, and there is no endpoint to
   delete a file: always write the row, and never upload what may not be kept.
 - Not tried: a size limit, other file types, what deleting or updating a single row does to its file.
+  The station app deletes a row with `DELETE /api/MasterData/PermanentlyDeleteRow/{rowId}` (not
+  `DeleteRow`, so the unique `FileName` is free again at once); not tried against the live API either.
 
 ## Writing
 

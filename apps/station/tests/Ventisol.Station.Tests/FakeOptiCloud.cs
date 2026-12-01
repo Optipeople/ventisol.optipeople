@@ -181,6 +181,13 @@ public sealed class FakeOptiCloud : HttpMessageHandler
                 foreach (var p in b!["values"]!.AsObject()) row[p.Key] = p.Value?.DeepClone();
                 return Data(new { });
             }
+            case ("MasterData", "PermanentlyDeleteRow"):
+            {
+                var (t, row) = FindRow(last);
+                t.Rows.Remove(row);
+                t.Ids.Remove(row);
+                return Data(new { });
+            }
             case ("MasterData", "GetRow"):
             {
                 var (t, row) = FindRow(last);
