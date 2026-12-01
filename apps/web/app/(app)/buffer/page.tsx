@@ -90,7 +90,7 @@ export default async function BufferPage({ searchParams }: { searchParams: Promi
               hint={
                 [
                   current.capacityPercent != null ? `${current.capacityPercent} % af kapaciteten` : null,
-                  current.parts != null ? `${formatNumber(current.parts)} dele` : null,
+                  current.parts != null ? (current.parts === 1 ? "1 del" : `${formatNumber(current.parts)} dele`) : null,
                 ]
                   .filter(Boolean)
                   .join(", ") || undefined

@@ -124,7 +124,13 @@ export function CounterHours({ machine }: { machine: MachineDay }) {
   if (machine.counters.length === 0) {
     return <EmptyState>Ingen tællere denne dag.</EmptyState>;
   }
-  const hours = [...new Set(machine.counters.map((c) => c.hourStart))].sort();
+  // From the first hour that counted anything to the last: the quiet night hours say nothing.
+  const all = [...new Set(machine.counters.map((c) => c.hourStart))].sort();
+  const busy = all.filter((h) => machine.counters.some((c) => c.hourStart === h && (c.produced > 0 || c.rejected > 0)));
+  if (busy.length === 0) {
+    return <p className="text-[14px] leading-[21px] text-[var(--ds-grey-medium-05)]">Tællerne stod på 0 hele dagen.</p>;
+  }
+  const hours = all.filter((h) => h >= busy[0] && h <= busy[busy.length - 1]);
   const names = machine.counterTotals.map((t) => t.counter);
   const value = (counter: string, hour: string) =>
     machine.counters.find((c) => c.counter === counter && c.hourStart === hour)?.produced ?? 0;
