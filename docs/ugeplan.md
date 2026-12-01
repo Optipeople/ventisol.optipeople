@@ -53,6 +53,7 @@ production status and writes the workbook (`lib/weekplan/workbook.ts`). One
 | Elementer i alt | Σ Antal (one frame per position) | Σ Stück × frames (`P_Element` rows) |
 | Svejs i alt | Σ Antal × (1 + fields with a sash size) | Σ Stück × (frames + `AnzFlg`) |
 | Fragt | none | the text of the freight position (`P_Art` 3) |
+| Pakkeinfo (Kim) | "Pakke info." in the header | none (an order in both keeps the list's) |
 
 **Folie** is read from the colours: a foiled profile has a two-sided colour,
 outside/inside ("Anthrazitgrå fin struktur/hvid", "Lightgrau/hvid", in the

@@ -25,6 +25,7 @@ function productionList(orderNo: number) {
       deliveryWeek: 48,
       date: "2026-10-22",
       caseHandler: "Flemming B. Vilhelmsen",
+      packageInfo: " Lavt pakket på palle ",
     },
     positions: [
       {
@@ -115,6 +116,7 @@ describe("from the production lists", () => {
       // Two Lightgrau/hvid windows, a white door and a rail without colours.
       foil: "delvis",
       freeFields: {},
+      packageInfo: "Lavt pakket på palle",
       source: "portal",
     });
     expect(o.types).toEqual([
@@ -143,6 +145,8 @@ describe("from the production lists", () => {
       [58790, "3e"],
     ]);
     expect(merged.orders[1]).toMatchObject({ amount: 21528, hours: 7.9, batches: [260825, 260827], remark: "Kogreb knop begge sider" });
+    // 3E has no package info: the list's is kept.
+    expect(merged.orders[1].packageInfo).toBe("Lavt pakket på palle");
     expect(mergeWeekPlans(portal, null)).toBe(portal);
   });
 

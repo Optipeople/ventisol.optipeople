@@ -62,6 +62,7 @@ export function orderFromDocument(
   const header = (doc.header && typeof doc.header === "object" ? doc.header : {}) as {
     customer?: unknown;
     caseHandler?: unknown;
+    packageInfo?: unknown;
   };
   const positions = (Array.isArray(doc.positions) ? doc.positions : []) as DocPosition[];
 
@@ -110,6 +111,7 @@ export function orderFromDocument(
   const customerLines = Array.isArray(header.customer) ? header.customer : [];
   const handler = typeof header.caseHandler === "string" ? header.caseHandler : null;
   const remark = [...notes].join(". ");
+  const packageInfo = typeof header.packageInfo === "string" ? header.packageInfo.trim() : "";
   return {
     orderNo: doc.order_no,
     customer: cut(typeof customerLines[0] === "string" ? customerLines[0].trim() : "", 200),
@@ -123,6 +125,7 @@ export function orderFromDocument(
     hours: secondsByType ? Math.round((seconds / 3600) * 10) / 10 : null,
     batches: [],
     freight: null,
+    packageInfo: packageInfo ? cut(packageInfo, 500) : null,
     types: [...counts.values()],
     elements,
     welds,
@@ -181,6 +184,8 @@ export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan
       customer: m.customer || p.customer,
       // An older 3E export without colours: the list's.
       foil: m.foil ?? p.foil,
+      // 3E has no package info: the list's.
+      packageInfo: m.packageInfo ?? p.packageInfo ?? null,
       source: "begge",
     });
   }

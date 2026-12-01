@@ -89,6 +89,8 @@ export interface WeekPlanOrder {
   batches: number[];
   /** The text of the order's freight position: "Fragt / forsendelse", "Afhentning lavt pakket på palle". */
   freight: string | null;
+  /** "Pakke info." from the production list's header (lists only; the 3E file has none). */
+  packageInfo?: string | null;
   /** Frames counted by type. */
   types: TypeCount[];
   /** Σ Stück × frames. */
@@ -146,6 +148,7 @@ export const weekPlanOrderSchema = z.object({
   hours: z.number().finite().min(0).nullable(),
   batches: z.array(z.number().int()).max(100),
   freight: text(500).nullable(),
+  packageInfo: text(500).nullable().default(null),
   types: z.array(typeCount).max(ELEMENT_TYPES.length * FRAME_BASES.length),
   elements: z.number().int().min(0),
   welds: z.number().int().min(0),

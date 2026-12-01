@@ -163,6 +163,15 @@ describe("workbook", () => {
     expect(kimRow[kim[1].indexOf("Danline")]).toBe(4);
     expect(kimRow[kim[1].indexOf("FD-døre")]).toBe(1);
     expect(kimRow[kim[1].indexOf("Batch nr.")]).toBe("260825/260827");
+    expect(kim[1].indexOf("Pakkeinfo")).toBe(kim[1].indexOf("Fragt") + 1);
+
+    const listed = await weekPlanWorkbook({
+      plan: { ...plan, orders: [{ ...plan.orders[0], packageInfo: "Lavt pakket på palle" }] },
+      status,
+      generated: "Dannet",
+    });
+    const kim2 = await readSheet(listed, "Kim_Produktion");
+    expect(kim2[2][kim2[1].indexOf("Pakkeinfo")]).toBe("Lavt pakket på palle");
   });
 
   it("says what to check by hand", () => {
