@@ -189,8 +189,10 @@ buffer to stations. Movement findings rest on those two parts (n=2) and the outp
    more than 2 s. `element_complete` carries `plcTime` (raw, as read, UTC) and `time` (corrected to PC local
    time with offset).
    PC clock: 0.15–0.4 s behind internet time, but Windows time sync on the HMI PC is not working, so it is
-   unguarded. The sender logs the offset to the OptiCloud HTTP `Date` header once per hour, as a warning
-   when it exceeds 60 s.
+   unguarded. **Decision (2026-12-01): nothing is changed on the PC or PLC, clocks included.** So the sender
+   measures `pcOffsetSec` = OptiCloud HTTP `Date` − PC UTC once per hour (median of 3 requests). When
+   |offset| > 5 s it adds the offset to every timestamp it sends (IoT entries and row times). It logs the
+   offset, as a warning above 60 s, and keeps the last value in its state.json.
 8. **Read speed:** all 266 slots plus about 35 status nodes take about 0.94 s, which is at the limit. Poll the
    31 transport slots (infeed, carriage, bcarriage, stations) and the state/counter/fill nodes every
    `PollMs` (1000). Poll the 235 buffer slots every `BufferPollMs` (default 5000). Parts sit in the buffer
