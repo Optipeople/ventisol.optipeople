@@ -16,7 +16,8 @@
 // the last Sunday of March) a time is moved an hour on, as the clock was. In
 // the autumn hour that happens twice (02:00 to 03:00 on the last Sunday of
 // October) a time is read as the second one (winter time): without an offset
-// the two cannot be told apart.
+// the two cannot be told apart. Only the counters per hour, which list every
+// hour, can: when 02:00 comes twice, the first is the summer hour.
 //
 // Nothing here logs a token or calls the live API from a test: the source is
 // handed in.
@@ -325,9 +326,21 @@ export function parseRegisterStops(payload: unknown, machineId: string): { rows:
 /** ExternalExportUnitCounterPerHour: [{startTime, value, added, rejected}]. `produced` is `value`. */
 export function parseCounterHours(payload: unknown, machineId: string, counter: string): MachineCounterHourRow[] {
   const byHour = new Map<string, MachineCounterHourRow>();
+  /** Rows seen per wall clock time read as the second (winter) instant. */
+  const seen = new Map<number, number>();
   for (const h of arrayIn(payload, "items")) {
-    const start = localToInstant(field(h, "startTime"));
+    let start = localToInstant(field(h, "startTime"));
     if (start == null) continue;
+    // The autumn hour comes twice with the same wall clock (02:00 to 03:00).
+    // localToInstant reads it as the second (winter); when the answer holds
+    // it twice, the first is the summer hour, an hour earlier.
+    const n = seen.get(start) ?? 0;
+    seen.set(start, n + 1);
+    if (n === 0 && localClock(start - 3_600_000) === localClock(start)) {
+      const twice =
+        arrayIn(payload, "items").filter((o) => localToInstant(field(o, "startTime")) === start).length > 1;
+      if (twice) start -= 3_600_000;
+    }
     const row: MachineCounterHourRow = {
       machine_id: machineId,
       counter: counter.toLowerCase(),
@@ -335,7 +348,7 @@ export function parseCounterHours(payload: unknown, machineId: string, counter: 
       produced: int(field(h, "value")) ?? 0,
       rejected: int(field(h, "rejected")) ?? 0,
     };
-    // The autumn hour comes twice with the same wall clock: the later one wins.
+    // A third row for the same instant: the later one wins.
     byHour.set(row.hour_start, row);
   }
   return [...byHour.values()];
@@ -419,11 +432,23 @@ const within = (iso: string, w: { start: number; end: number }) => {
   return t >= w.start && t < w.end;
 };
 
+export type StatesSource = "event_export" | "timeline" | "mixed" | "none";
+
+export interface StatesFetch {
+  rows: MachineStateRow[];
+  /** The local days the export has rows for: there it is the truth, and timeline rows go. */
+  exportDays: string[];
+  source: StatesSource;
+  /** The timeline was needed but could not be read (the export rows are still good). */
+  timelineError?: unknown;
+}
+
 /**
  * State periods for local days `from`..`to`. GetEventExport takes `to` as a
- * whole date, so it is asked up to the day after and trimmed. When it has
- * nothing for the machine and the window holds today, the shift timeline of
- * today stands in (source 'timeline').
+ * whole date, so it is asked up to the day after and trimmed. Decided per
+ * local day: when the export has nothing for today (it lags, and just after
+ * midnight it has yesterday but not yet today), the shift timeline of today
+ * stands in for today (source 'timeline'). A throw of the export throws.
  */
 export async function fetchStates(
   source: MachineApiSource,
@@ -431,31 +456,45 @@ export async function fetchStates(
   from: string,
   to: string,
   now: number
-): Promise<{ rows: MachineStateRow[]; source: "event_export" | "timeline" | "none" }> {
+): Promise<StatesFetch> {
   const w = windowOf(from, to);
   const exported = parseEventExport(
     await get(source, `/api/DataExport/GetEventExport?${q({ machineId, from: `${from}T00:00:00`, to: addDays(to, 1) })}`),
     machineId
   ).filter((r) => within(r.start_at, w));
-  if (exported.length > 0) return { rows: exported, source: "event_export" };
+  const exportDays = [...new Set(exported.map((r) => dayKey(Date.parse(r.start_at))))].sort();
   const today = dayKey(now);
-  if (today < from || today > to) return { rows: [], source: "none" };
-  const timeline = parseShiftTimeline(
-    await get(source, `/api/RealtimeDashboard/GetShiftTimeline?${q({ machineId })}`),
-    machineId
-  ).filter((r) => within(r.start_at, w));
-  return { rows: timeline, source: timeline.length > 0 ? "timeline" : "none" };
+  const exportSource: StatesSource = exported.length > 0 ? "event_export" : "none";
+  if (today < from || today > to || exportDays.includes(today)) {
+    return { rows: exported, exportDays, source: exportSource };
+  }
+  let timeline: MachineStateRow[];
+  try {
+    timeline = parseShiftTimeline(
+      await get(source, `/api/RealtimeDashboard/GetShiftTimeline?${q({ machineId })}`),
+      machineId
+    ).filter((r) => within(r.start_at, w) && dayKey(Date.parse(r.start_at)) === today);
+  } catch (err) {
+    return { rows: exported, exportDays, source: exportSource, timelineError: err };
+  }
+  const source2: StatesSource =
+    timeline.length === 0 ? exportSource : exported.length === 0 ? "timeline" : "mixed";
+  return { rows: [...exported, ...timeline], exportDays, source: source2 };
 }
 
-/** Registered stops that started in local days `from`..`to`, every page. */
+/**
+ * Registered stops that started in local days `from`..`to`, every page.
+ * `complete` is false when the page limit cut the read short.
+ */
 export async function fetchStops(
   source: MachineApiSource,
   machineId: string,
   from: string,
   to: string
-): Promise<MachineStopRow[]> {
+): Promise<{ rows: MachineStopRow[]; complete: boolean }> {
   const w = windowOf(from, to);
   const rows: MachineStopRow[] = [];
+  let complete = false;
   for (let page = 1; page <= STOPS_MAX_PAGES; page++) {
     const parsed = parseRegisterStops(
       await get(
@@ -471,10 +510,13 @@ export async function fetchStops(
       machineId
     );
     rows.push(...parsed.rows);
-    if (parsed.rows.length === 0 || parsed.totalPage == null || page >= parsed.totalPage) break;
+    if (parsed.rows.length === 0 || parsed.totalPage == null || page >= parsed.totalPage) {
+      complete = true;
+      break;
+    }
   }
   const byId = new Map(rows.filter((r) => within(r.start_at, w)).map((r) => [r.stop_id, r]));
-  return [...byId.values()];
+  return { rows: [...byId.values()], complete };
 }
 
 /**

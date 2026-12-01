@@ -165,7 +165,7 @@ describe("machine API answers", () => {
     expect(stops.totalPage).toBe(3);
     expect(stops.rows[0]).toMatchObject({ stop_id: "s1", start_at: "2026-12-01T08:10:00.000Z", end_at: "2026-12-01T08:35:00.000Z", reason: null, is_planned: false, duration_seconds: 1500, tags: ["a"] });
 
-    // The autumn day: 02:00 twice. One row per instant.
+    // The autumn day: 02:00 twice. The first is summer time (00:00Z), the second winter (01:00Z).
     const hours = parseCounterHours(
       [
         { startTime: "2026-10-25T01:00:00", value: 3, added: 0, rejected: 1 },
@@ -178,10 +178,19 @@ describe("machine API answers", () => {
     );
     expect(hours.map((h) => [h.hour_start, h.produced])).toEqual([
       ["2026-10-24T23:00:00.000Z", 3],
+      ["2026-10-25T00:00:00.000Z", 4],
       ["2026-10-25T01:00:00.000Z", 5],
       ["2026-10-25T02:00:00.000Z", 6],
     ]);
     expect(hours[0]).toMatchObject({ counter: "snit", rejected: 1 });
+    // 02:00 only once: it cannot be told apart, and is read as winter time.
+    expect(parseCounterHours([{ startTime: "2026-10-25T02:00:00", value: 9 }], SCH, "snit").map((h) => h.hour_start)).toEqual([
+      "2026-10-25T01:00:00.000Z",
+    ]);
+    // An ordinary day is untouched.
+    expect(
+      parseCounterHours([{ startTime: "2026-12-01T02:00:00", value: 1 }, { startTime: "2026-12-01T03:00:00", value: 2 }], SCH, "snit").map((h) => h.hour_start)
+    ).toEqual(["2026-12-01T01:00:00.000Z", "2026-12-01T02:00:00.000Z"]);
 
     const runs = parseUnitInformation(
       [
@@ -596,6 +605,209 @@ describe("reconcile and backfill", () => {
     const calls = cloud.apiCalls.length;
     await sync(FIX_NOW + 180_000, { backfillFrom: "2026-10-12" });
     expect(cloud.apiCalls.length).toBe(calls);
+  });
+});
+
+describe("machine API windows, failures and removals", () => {
+  // 11:00 Copenhagen on 2026-12-03 (winter time).
+  const NOW = Date.parse("2026-12-03T10:00:00Z");
+  type Routes = {
+    events?: (p: URLSearchParams) => unknown;
+    timeline?: (p: URLSearchParams) => unknown;
+    stops?: (p: URLSearchParams) => unknown;
+    runs?: (p: URLSearchParams) => unknown;
+    counters?: (p: URLSearchParams) => unknown;
+    names?: unknown;
+  };
+  let routes: Routes;
+  const ev = (id: string, start: string, end: string | null, category = "RunTime") => ({ eventId: id, eventStart: start, eventEnd: end, eventCategory: category });
+  const stop = (id: string, start: string, end: string | null) => ({ wasteTimeEventId: id, wasteStart: start, wasteEnd: end });
+  const run = (id: string, start: string) => ({ partInformationId: id, shiftId: "s", timeStart: start, timeEnd: null, isDefaultPartInfo: false, identifierNumber: `L-${id}` });
+
+  /** Only Schirmer, every call answered by `routes` (a missing route answers empty). */
+  beforeEach(async () => {
+    await db.withService((q) => q.query("update config.stations set active = false where station_no <> 901"));
+    routes = {};
+    cloud = new FakeOptiCloud();
+    const r = (name: keyof Routes, empty: unknown) => (p: URLSearchParams) => {
+      const f = routes[name] as ((p: URLSearchParams) => unknown) | undefined;
+      return f ? f(p) : empty;
+    };
+    cloud.apiRoutes.set(`/api/Machine/GetPartCounters/${SCH}`, () => routes.names ?? [{ internalName: "Snit" }]);
+    cloud.apiRoutes.set("/api/DataExport/GetEventExport", r("events", []));
+    cloud.apiRoutes.set("/api/RealtimeDashboard/GetShiftTimeline", r("timeline", { items: [] }));
+    cloud.apiRoutes.set("/api/Report/GetRegisterStops", r("stops", { eventIndividualLogs: [], totalPage: 1 }));
+    cloud.apiRoutes.set("/api/Report/ExternalExportUnitInformation", r("runs", []));
+    cloud.apiRoutes.set("/api/Report/ExternalExportUnitCounterPerHour", r("counters", []));
+  });
+
+  /** No backfill: the day before yesterday is the first day. */
+  const run2 = (now: number, extra: Partial<Parameters<typeof runMachineSync>[0]> = {}) =>
+    runMachineSync({ now, access: cloud.access, force: true, backfillFrom: "2026-12-02", ...extra });
+  const states = () =>
+    db.withService((q) =>
+      q.query<{ start_at: Date; end_at: Date | null; source: string }>("select start_at, end_at, source from raw.machine_states order by start_at")
+    );
+  const machineMem = async () => (await state())?.detail.machines as Record<string, Record<string, unknown>>;
+
+  it("decides the timeline per day: after midnight the export's yesterday does not delete today's timeline rows", async () => {
+    // 00:30 on 2026-12-03: the export has yesterday, not yet today.
+    const now = Date.parse("2026-12-02T23:30:00Z");
+    routes.events = () => [{ machineId: SCH, events: [ev("e1", "2026-12-02T22:00:00", "2026-12-03T00:00:00")] }];
+    routes.timeline = () => ({ items: [{ timeLineType: "RunTime", start: Date.UTC(2026, 11, 3, 0, 0) / 1000, end: null }] });
+    const first = await run2(now);
+    expect(first.machines[SCH]).toMatchObject({ status: "ok", statesSource: "mixed" });
+    expect((await states()).map((s) => s.source)).toEqual(["event_export", "timeline"]);
+
+    // Five minutes later, same answers: today's timeline row stays.
+    await run2(now + 5 * 60_000);
+    expect((await states()).map((s) => s.source)).toEqual(["event_export", "timeline"]);
+
+    // The export catches up with today: the timeline row goes.
+    routes.events = () => [
+      { machineId: SCH, events: [ev("e1", "2026-12-02T22:00:00", "2026-12-03T00:00:00"), ev("e2", "2026-12-03T00:05:00", null)] },
+    ];
+    applyMachineChanges.mockClear();
+    await run2(now + 10 * 60_000);
+    expect((await states()).map((s) => s.source)).toEqual(["event_export", "event_export"]);
+    expect(applyMachineChanges.mock.calls[0][0].localDays).toContain("2026-12-03");
+  });
+
+  it("reads a state or stop still open on an earlier day again until it closes (at most 7 days back)", async () => {
+    // Open since 2026-11-29 09:00 local, and one open 10 days ago (too old).
+    await db.withService(async (q) => {
+      await q.query(
+        `insert into raw.machine_states (machine_id, start_at, end_at, state, source, synced_at) values
+           ($1, '2026-11-29T08:00:00Z', null, 'stopped', 'event_export', now()),
+           ($1, '2026-11-23T08:00:00Z', null, 'stopped', 'event_export', now())`,
+        [SCH]
+      );
+      await q.query(`insert into raw.machine_stops (stop_id, machine_id, start_at, end_at, synced_at) values ('s0', $1, '2026-11-30T08:00:00Z', null, now())`, [SCH]);
+    });
+    routes.events = () => [{ machineId: SCH, events: [ev("e0", "2026-11-29T09:00:00", "2026-12-03T07:00:00", "DownTime")] }];
+    routes.stops = () => ({ eventIndividualLogs: [stop("s0", "2026-11-30T09:00:00", "2026-11-30T10:00:00")], totalPage: 1 });
+    await run2(NOW, { backfillFrom: "2026-11-01" });
+    expect(cloud.apiCallsTo("/api/DataExport/GetEventExport")[0].get("from")).toBe("2026-11-29T00:00:00");
+    expect(cloud.apiCallsTo("/api/Report/GetRegisterStops")[0].get("DateStart")).toBe("2026-11-29T00:00:00");
+    // Counters and runs keep to yesterday and today (the backfill's calls come after).
+    expect(cloud.apiCallsTo("/api/Report/ExternalExportUnitInformation")[0].get("from")).toBe("2026-12-02T00:00:00");
+    expect(cloud.apiCallsTo("/api/Report/ExternalExportUnitCounterPerHour").slice(0, 2).map((p) => p.get("from"))).toEqual([
+      "2026-12-02T00:00:00",
+      "2026-12-03T00:00:00",
+    ]);
+    const closed = await db.withService((q) =>
+      q.query<{ end_at: Date | null }>("select end_at from raw.machine_states where start_at = '2026-11-29T08:00:00Z'")
+    );
+    expect(closed[0].end_at?.toISOString()).toBe("2026-12-03T06:00:00.000Z");
+    const s0 = await db.withService((q) => q.query<{ end_at: Date | null }>("select end_at from raw.machine_stops where stop_id = 's0'"));
+    expect(s0[0].end_at?.toISOString()).toBe("2026-11-30T09:00:00.000Z");
+
+    // Closed: the next read is yesterday and today again (the 10 days old one is past the cap).
+    cloud.apiCalls = [];
+    await run2(NOW + 5 * 60_000, { backfillFrom: "2026-11-01" });
+    expect(cloud.apiCallsTo("/api/DataExport/GetEventExport").find((p) => p.get("from") === "2026-12-02T00:00:00")).toBeDefined();
+  });
+
+  it("stores what the other calls brought when one fails for good, and the backfill goes on", async () => {
+    cloud.apiRoutes.delete("/api/DataExport/GetEventExport");
+    routes.stops = () => ({ eventIndividualLogs: [stop("s1", "2026-12-03T08:00:00", "2026-12-03T08:10:00")], totalPage: 1 });
+    routes.counters = (p) => [{ startTime: `${p.get("from")!.slice(0, 10)}T06:00:00`, value: 7 }];
+    const result = await run2(NOW, { backfillFrom: "2026-11-29" });
+    expect(result.status).toBe("error");
+    expect(result.machines[SCH]).toMatchObject({ status: "error", stops: 1 });
+    expect(result.machines[SCH].error).toMatch(/states: .*404/);
+    expect(await count("raw.machine_stops")).toBe(1);
+    expect(await count("raw.machine_counter_hours")).toBeGreaterThan(0);
+    const mem = (await machineMem())[SCH];
+    expect(mem.errors).toEqual({ states: expect.stringMatching(/404/) });
+    // The backfill went on: 2026-11-29 to 2026-12-01.
+    expect(mem.backfillThrough).toBe("2026-12-01");
+    expect((await state())?.lastError).toMatch(/Schirmer: states: .*404/);
+  });
+
+  it("holds the backfill back while a failure may pass by itself", async () => {
+    cloud.apiRoutes.set("/api/DataExport/GetEventExport", () => {
+      throw new Error("OptiCloud /api/DataExport/GetEventExport failed: 503.");
+    });
+    await run2(NOW, { backfillFrom: "2026-11-29" });
+    const mem = (await machineMem())[SCH];
+    expect(mem.backfillThrough).toBeUndefined();
+    expect(mem.fetchedAt).toBeUndefined();
+    expect(mem.errors).toEqual({ states: expect.stringMatching(/503/) });
+  });
+
+  it("deletes rows OptiCloud no longer has, only where the call answered", async () => {
+    routes.events = () => [
+      { machineId: SCH, events: [ev("e1", "2026-12-02T07:00:00", "2026-12-02T08:00:00"), ev("e2", "2026-12-03T07:00:00", "2026-12-03T08:00:00"), ev("e3", "2026-12-03T09:00:00", null)] },
+    ];
+    routes.stops = () => ({ eventIndividualLogs: [stop("s1", "2026-12-02T07:10:00", "2026-12-02T07:20:00"), stop("s2", "2026-12-03T07:10:00", "2026-12-03T07:20:00")], totalPage: 1 });
+    routes.runs = () => [run("r1", "2026-12-02T07:00:00"), run("r2", "2026-12-03T07:00:00")];
+    await run2(NOW);
+    expect([await count("raw.machine_states"), await count("raw.machine_stops"), await count("raw.machine_runs")]).toEqual([3, 2, 2]);
+
+    // A stop and a run of yesterday and the 07:00 state of today are gone in OptiCloud.
+    routes.events = () => [{ machineId: SCH, events: [ev("e1", "2026-12-02T07:00:00", "2026-12-02T08:00:00"), ev("e3", "2026-12-03T09:00:00", null)] }];
+    routes.stops = () => ({ eventIndividualLogs: [stop("s2", "2026-12-03T07:10:00", "2026-12-03T07:20:00")], totalPage: 1 });
+    routes.runs = () => [run("r2", "2026-12-03T07:00:00")];
+    applyMachineChanges.mockClear();
+    const second = await run2(NOW + 5 * 60_000);
+    expect(second.machines[SCH].removed).toBe(3);
+    expect([await count("raw.machine_states"), await count("raw.machine_stops"), await count("raw.machine_runs")]).toEqual([2, 1, 1]);
+    expect(applyMachineChanges.mock.calls[0][0].localDays).toEqual(["2026-12-02", "2026-12-03"]);
+
+    // A call that fails deletes nothing; an export with nothing for a day leaves that day alone.
+    routes.stops = () => {
+      throw new Error("OptiCloud /api/Report/GetRegisterStops failed: 500.");
+    };
+    routes.events = () => [{ machineId: SCH, events: [ev("e3", "2026-12-03T09:00:00", null)] }];
+    routes.runs = () => {
+      throw new Error("OptiCloud /api/Report/ExternalExportUnitInformation failed: 400.");
+    };
+    await run2(NOW + 10 * 60_000);
+    expect([await count("raw.machine_states"), await count("raw.machine_stops"), await count("raw.machine_runs")]).toEqual([2, 1, 1]);
+  });
+
+  it("keeps at most 4 counter calls in flight", async () => {
+    routes.names = [{ internalName: "a" }, { internalName: "b" }, { internalName: "c" }, { internalName: "d" }];
+    let inFlight = 0;
+    let most = 0;
+    routes.counters = async () => {
+      inFlight++;
+      most = Math.max(most, inFlight);
+      await new Promise((r) => setTimeout(r, 2));
+      inFlight--;
+      return [];
+    };
+    await runMachineReconcile({ now: NOW, access: cloud.access, backfillFrom: "2026-11-27" });
+    // 4 counters × 7 days in the reconcile (the backfill after it adds its own).
+    expect(cloud.apiCallsTo("/api/Report/ExternalExportUnitCounterPerHour").length).toBeGreaterThanOrEqual(28);
+    expect(most).toBe(4);
+  });
+});
+
+describe("frames without a weld start", () => {
+  const NOW = Date.parse("2026-12-01T12:00:00Z");
+  it("a deep run reads the tail where they sort, until a page holds none", async () => {
+    await db.withService((q) => q.query("update config.stations set active = false"));
+    cloud = new FakeOptiCloud();
+    cloud.pageSize = 5;
+    const frames: MasterDataRow[] = Array.from({ length: 30 }, (_, i) => ({
+      id: `f${i}`,
+      values: { frameKey: `f${i}`, orderNo: 58600, weldStart: new Date(NOW - (30 - i) * HOUR).toISOString().slice(0, 19) },
+    }));
+    frames.push({ id: "n1", values: { frameKey: "n1", orderNo: 58600, note: "" } }, { id: "n2", values: { frameKey: "n2", orderNo: 58601 } });
+    cloud.machineLists.VentisolKmwFrames = frames;
+    await runMachineSync({ now: NOW, access: cloud.access, deep: true, backfillFrom: "2026-11-01" });
+    expect(await count("raw.kmw_frames")).toBe(32);
+
+    frames[30].values.note = "Afvist";
+    const shallow = await runMachineSync({ now: NOW + 60_000, access: cloud.access, deep: false, backfillFrom: "2026-11-01" });
+    expect(shallow.lists.VentisolKmwFrames.changed).toBe(0);
+    cloud.pageCalls = [];
+    const deep = await runMachineSync({ now: NOW + 120_000, access: cloud.access, deep: true, backfillFrom: "2026-11-01" });
+    expect(deep.lists.VentisolKmwFrames.changed).toBe(1);
+    // Pages 1 and 2 (the stop rule), then 7 (the frames without time) and 6 (none: the end).
+    expect(cloud.listPagesRead("VentisolKmwFrames")).toEqual([1, 2, 7, 6]);
   });
 });
 

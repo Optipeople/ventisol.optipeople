@@ -8,7 +8,11 @@
 //                every config.stations row of kind machine/buffer with an
 //                OptiCloud machine id, into raw.machine_states / machine_stops /
 //                machine_counter_hours / machine_runs. Per machine at most every
-//                MACHINE_INTERVAL_MS, for today and yesterday (local days).
+//                MACHINE_INTERVAL_MS, for today and yesterday (local days);
+//                states and stops from the oldest still open row (at most 7
+//                days back). Each call stands alone (a failed one is filed per
+//                endpoint), and what a call no longer returns in a window it
+//                answered in full is deleted.
 //
 // LISTS
 //
@@ -57,6 +61,7 @@ import {
   fetchStops,
   hasMachineApi,
   type MachineApiSource,
+  type StatesSource,
   windowOf,
 } from "./machine-api";
 import { getOptiCloud, type OptiCloudSource, type ServiceAccess } from "./opticloud-service";
@@ -128,6 +133,12 @@ export interface ListSpec extends TableSpec {
    * read in stored order (newest last) instead, from the last page backwards.
    */
   storedOrder?: boolean;
+  /**
+   * The time column can be empty. OptiCloud (SQL Server) sorts empty values
+   * last in a newest-first read, where the stop rule never gets: a deep run
+   * also reads the last pages, backwards, while they hold rows without a time.
+   */
+  nullableTime?: boolean;
 }
 
 const PG: Record<Kind, string> = {
@@ -174,6 +185,8 @@ export const KMW_FRAMES: ListSpec = {
   keys: ["frame_key"],
   orderBy: "WeldStart",
   timeColumn: "weld_start",
+  // A frame that never welded has no WeldStart (docs/machine-data.md §3).
+  nullableTime: true,
   orderColumn: "order_no",
   dayColumns: ["weld_start", "left_welder", "buffer_infeed"],
   columns: [
@@ -716,6 +729,21 @@ export async function syncList(
       backfillPage = backfillPage == null ? walk.nextPage : Math.min(backfillPage, walk.nextPage);
     }
 
+    // Rows without a time sort last: a deep run reads the tail, backwards,
+    // while its pages hold such rows.
+    if (spec.nullableTime && options.deep && !unordered && walk.totalPage != null) {
+      for (let page = walk.totalPage; page > walk.pagesRead && result.pagesRead < maxPages && Date.now() < deadline; page--) {
+        const { rows } = await load(page);
+        result.pagesRead++;
+        const timeless = rows.some((row) => {
+          const r = toRawListRow(spec, row);
+          return r != null && r[spec.timeColumn] == null;
+        });
+        await take(rows, false);
+        if (!timeless) break;
+      }
+    }
+
     // An unfinished first read goes on, one page before where it stopped.
     if (!unordered && backfillPage != null && walk.reason !== "budget" && Date.now() < deadline) {
       const rest = await walkPages({
@@ -771,7 +799,12 @@ export interface MachineMemory {
   statesSource?: string;
   status?: JobStatus;
   error?: string | null;
+  /** Per endpoint, the error of the last read where that call failed. */
+  errors?: Partial<Record<MachineEndpoint, string>> | null;
 }
+
+/** The calls of one machine read, each stored or failed on its own. */
+export type MachineEndpoint = "states" | "timeline" | "stops" | "runs" | "counters";
 
 export interface MachineFetchResult {
   states: number;
@@ -780,15 +813,77 @@ export interface MachineFetchResult {
   runs: number;
   inserted: number;
   changed: number;
-  statesSource: "event_export" | "timeline" | "none";
+  /** Rows deleted because OptiCloud no longer has them. */
+  removed: number;
+  statesSource: StatesSource;
+  /** Per endpoint, the error of a call that failed. What the others brought is stored. */
+  errors: Partial<Record<MachineEndpoint, string>>;
+  /** The status of the failures, null when none. */
+  failure: JobStatus | null;
+  /** A failure that may pass by itself (unreachable, login, 5xx, 429): the days are read again. */
+  transient: boolean;
 }
 
 /** How long the counter names of a machine are kept before they are asked again. */
 const COUNTER_NAMES_TTL_MS = 3_600_000;
+/** Counter calls (counters × days) in flight at once per machine. */
+export const COUNTER_CONCURRENCY = 4;
+/** An open state or stop is read again until it closes, at most this many days back (today included). */
+export const OPEN_ROW_MAX_DAYS = 7;
+
+/** A failure worth trying again soon; a 4xx or an error in the answer is not (it will not pass by itself). */
+export function isTransient(err: unknown): boolean {
+  if (failureStatus(err) !== "error") return true;
+  const message = err instanceof Error ? err.message : String(err);
+  return /failed: (5\d\d|408|429)\b|could not be reached|not JSON/i.test(message);
+}
+
+/** `fn` over `items`, at most `limit` at a time, each settled on its own, in the order of `items`. */
+export async function mapSettled<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
+  const out: PromiseSettledResult<R>[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      try {
+        out[i] = { status: "fulfilled", value: await fn(items[i]) };
+      } catch (reason) {
+        out[i] = { status: "rejected", reason };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+const settle = <T>(p: Promise<T>): Promise<PromiseSettledResult<T>> =>
+  p.then(
+    (value) => ({ status: "fulfilled", value }) as const,
+    (reason) => ({ status: "rejected", reason }) as const
+  );
+
+/** Deletes rows and adds the Copenhagen days of their start and end to `touched`. */
+async function deleteMissing(
+  db: Db,
+  sql: string,
+  params: unknown[],
+  touched: Touched
+): Promise<number> {
+  const gone = await db.query<{ start_at: Date | string; end_at: Date | string | null }>(sql, params);
+  for (const g of gone) {
+    touched.localDays.add(dayKey(new Date(g.start_at).getTime()));
+    if (g.end_at != null) touched.localDays.add(dayKey(new Date(g.end_at).getTime()));
+  }
+  return gone.length;
+}
 
 /**
- * Reads local days `from`..`to` of one machine and stores them. Throws on an
- * API failure (the caller files it per machine).
+ * Reads local days `from`..`to` of one machine and stores them. States and
+ * stops are read from `openFrom` when it is earlier (an open row is read
+ * again until it closes). Each call stands alone: a failed one is in
+ * `errors` and what the others brought is stored. Rows OptiCloud no longer
+ * has in a window it answered in full are deleted. Throws only when the
+ * database does.
  */
 export async function syncMachineDays(
   source: MachineApiSource,
@@ -797,40 +892,89 @@ export async function syncMachineDays(
   to: string,
   counters: string[],
   now: number,
-  touched: Touched
+  touched: Touched,
+  options: { openFrom?: string } = {}
 ): Promise<MachineFetchResult> {
   const days: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
-  const [states, stops, runs, counterDays] = await Promise.all([
-    fetchStates(source, machineId, from, to, now),
-    fetchStops(source, machineId, from, to),
-    fetchRuns(source, machineId, from, to),
-    Promise.all(counters.flatMap((counter) => days.map((day) => fetchCounterDay(source, machineId, counter, day, now)))),
+  const openFrom = options.openFrom != null && options.openFrom < from ? options.openFrom : from;
+  const counterJobs = counters.flatMap((counter) => days.map((day) => ({ counter, day })));
+  const [statesR, stopsR, runsR, counterR] = await Promise.all([
+    settle(fetchStates(source, machineId, openFrom, to, now)),
+    settle(fetchStops(source, machineId, openFrom, to)),
+    settle(fetchRuns(source, machineId, from, to)),
+    mapSettled(counterJobs, COUNTER_CONCURRENCY, (j) => fetchCounterDay(source, machineId, j.counter, j.day, now)),
   ]);
-  const hours = counterDays.flat();
+
+  const errors: Partial<Record<MachineEndpoint, string>> = {};
+  const failed: unknown[] = [];
+  const fail = (endpoint: MachineEndpoint, err: unknown, suffix = "") => {
+    errors[endpoint] = `${errorText(err)}${suffix}`;
+    failed.push(err);
+  };
+  if (statesR.status === "rejected") fail("states", statesR.reason);
+  else if (statesR.value.timelineError !== undefined) fail("timeline", statesR.value.timelineError);
+  if (stopsR.status === "rejected") fail("stops", stopsR.reason);
+  if (runsR.status === "rejected") fail("runs", runsR.reason);
+  const counterFailures = counterR.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (counterFailures.length > 0) {
+    fail("counters", counterFailures[0].reason, counterFailures.length > 1 ? ` (${counterFailures.length} of ${counterR.length} calls)` : "");
+    failed.push(...counterFailures.slice(1).map((r) => r.reason));
+  }
+
+  const states = statesR.status === "fulfilled" ? statesR.value : null;
+  const stops = stopsR.status === "fulfilled" ? stopsR.value : null;
+  const runs = runsR.status === "fulfilled" ? runsR.value : null;
+  const hours = counterR.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
 
   const outcome = await withService(async (db) => {
     const all = emptyTouched();
     let inserted = 0;
     let changed = 0;
-    if (states.source === "event_export") {
-      // The export replaces what the timeline stood in for.
-      const w = windowOf(from, to);
-      const gone = await db.query<{ start_at: Date | string; end_at: Date | string | null }>(
+    let removed = 0;
+    if (states && states.exportDays.length > 0) {
+      // On the days the export has, it is the truth: the timeline rows that
+      // stood in go, and so do export rows it no longer has. Days it has
+      // nothing for (it lags) are left alone.
+      removed += await deleteMissing(
+        db,
         `delete from raw.machine_states
-          where machine_id = $1 and source = 'timeline' and start_at >= $2::timestamptz and start_at < $3::timestamptz
+          where machine_id = $1
+            and (start_at at time zone 'Europe/Copenhagen')::date = any($2::date[])
+            and (source = 'timeline' or not (start_at = any($3::timestamptz[])))
           returning start_at, end_at`,
-        [machineId, new Date(w.start).toISOString(), new Date(w.end).toISOString()]
+        [machineId, states.exportDays, states.rows.filter((r) => r.source === "event_export").map((r) => r.start_at)],
+        all
       );
-      for (const g of gone) {
-        all.localDays.add(dayKey(new Date(g.start_at).getTime()));
-        changed++;
-      }
+    }
+    if (stops && stops.complete) {
+      const w = windowOf(openFrom, to);
+      removed += await deleteMissing(
+        db,
+        `delete from raw.machine_stops
+          where machine_id = $1 and start_at >= $2::timestamptz and start_at < $3::timestamptz
+            and not (stop_id = any($4::text[]))
+          returning start_at, end_at`,
+        [machineId, new Date(w.start).toISOString(), new Date(w.end).toISOString(), stops.rows.map((r) => r.stop_id)],
+        all
+      );
+    }
+    if (runs) {
+      const w = windowOf(from, to);
+      removed += await deleteMissing(
+        db,
+        `delete from raw.machine_runs
+          where machine_id = $1 and start_at >= $2::timestamptz and start_at < $3::timestamptz
+            and not (run_key = any($4::text[]))
+          returning start_at, end_at`,
+        [machineId, new Date(w.start).toISOString(), new Date(w.end).toISOString(), runs.map((r) => r.run_key)],
+        all
+      );
     }
     for (const [spec, rows] of [
-      [STATES_SPEC, states.rows],
-      [STOPS_SPEC, stops],
-      [RUNS_SPEC, runs],
+      [STATES_SPEC, states?.rows ?? []],
+      [STOPS_SPEC, stops?.rows ?? []],
+      [RUNS_SPEC, runs ?? []],
       [COUNTERS_SPEC, hours],
     ] as const) {
       const o = await upsertRows(db, spec, rows as unknown as RawRow[], now);
@@ -839,18 +983,45 @@ export async function syncMachineDays(
       changed += o.changed;
     }
     await queueTouched(db, all);
-    return { all, inserted, changed };
+    return { all, inserted, changed, removed };
   });
   merge(touched, outcome.all);
+  const statuses = failed.map(failureStatus);
   return {
-    states: states.rows.length,
-    stops: stops.length,
+    states: states?.rows.length ?? 0,
+    stops: stops?.rows.length ?? 0,
     counterHours: hours.length,
-    runs: runs.length,
+    runs: runs?.length ?? 0,
     inserted: outcome.inserted,
-    changed: outcome.changed,
-    statesSource: states.source,
+    changed: outcome.changed + outcome.removed,
+    removed: outcome.removed,
+    statesSource: states?.source ?? "none",
+    errors,
+    failure: failed.length === 0 ? null : statuses.includes("error") ? "error" : statuses[0],
+    transient: failed.some(isTransient),
   };
+}
+
+/**
+ * The first local day of the oldest state (from the export) or stop of a
+ * machine that is still open, at most OPEN_ROW_MAX_DAYS back. Null when none.
+ */
+export async function oldestOpenDay(machineId: string, now: number): Promise<string | null> {
+  const floor = dayStart(addDays(dayKey(now), -(OPEN_ROW_MAX_DAYS - 1)));
+  const rows = await withService((db) =>
+    db.query<{ oldest: Date | string | null }>(
+      `select min(start_at) as oldest from (
+         select start_at from raw.machine_states
+          where machine_id = $1 and source = 'event_export' and end_at is null and start_at >= $2::timestamptz
+         union all
+         select start_at from raw.machine_stops
+          where machine_id = $1 and end_at is null and start_at >= $2::timestamptz
+       ) open`,
+      [machineId, new Date(floor).toISOString()]
+    )
+  );
+  const oldest = rows[0]?.oldest;
+  return oldest == null ? null : dayKey(new Date(oldest).getTime());
 }
 
 async function countersOf(source: MachineApiSource, machineId: string, memory: MachineMemory, now: number): Promise<string[]> {
@@ -962,6 +1133,8 @@ export async function runMachineSync(options: MachineSyncOptions): Promise<Machi
   });
   const today = dayKey(now);
   const yesterday = addDays(today, -1);
+  /** Machines whose read this run failed in a way that may pass. */
+  const transientNow = new Set<string>();
   for (const station of stations) {
     const id = station.machineId;
     const mem: MachineMemory = { ...(machineMemory[id] ?? {}) };
@@ -979,31 +1152,53 @@ export async function runMachineSync(options: MachineSyncOptions): Promise<Machi
     }
     try {
       const counters = await countersOf(source, id, mem, now);
-      const from = options.reconcileDays != null ? addDays(today, -(options.reconcileDays - 1)) : yesterday;
-      const fetched = await syncMachineDays(source, id, from < backfillFrom ? backfillFrom : from, today, counters, now, touched);
-      result.machines[id] = { status: "ok", ...fetched };
+      const wanted = options.reconcileDays != null ? addDays(today, -(options.reconcileDays - 1)) : yesterday;
+      const from = wanted < backfillFrom ? backfillFrom : wanted;
+      // A state or stop still open on an earlier day is read again until it closes.
+      const open = await oldestOpenDay(id, now);
+      const openFrom = open != null && open < from ? (open < backfillFrom ? backfillFrom : open) : undefined;
+      const fetched = await syncMachineDays(source, id, from, today, counters, now, touched, { openFrom });
       result.inserted += fetched.inserted;
       result.changed += fetched.changed;
-      mem.fetchedAt = new Date(now).toISOString();
+      if (!fetched.transient) mem.fetchedAt = new Date(now).toISOString();
+      if (fetched.transient) transientNow.add(id);
       mem.statesSource = fetched.statesSource;
-      mem.status = "ok";
-      mem.error = null;
+      if (fetched.failure == null) {
+        result.machines[id] = { status: "ok", ...fetched };
+        mem.status = "ok";
+        mem.error = null;
+        mem.errors = null;
+      } else {
+        const text = Object.entries(fetched.errors)
+          .map(([endpoint, e]) => `${endpoint}: ${e}`)
+          .join("; ");
+        result.machines[id] = { ...fetched, status: fetched.failure, error: text };
+        mem.status = fetched.failure;
+        mem.error = text;
+        mem.errors = fetched.errors;
+        errors.push(`${station.name}: ${text}`);
+        failures.push(fetched.failure);
+      }
     } catch (err) {
       const status = failureStatus(err);
       result.machines[id] = { status, error: errorText(err) };
       mem.status = status;
       mem.error = errorText(err);
+      transientNow.add(id);
       errors.push(`${station.name}: ${errorText(err)}`);
       failures.push(status);
     }
   }
 
-  // Backfill of the machine API, oldest days first, with the time left.
+  // Backfill of the machine API, oldest days first, with the time left. A
+  // machine whose read just failed in a way that may pass waits; a failure
+  // that will not pass (a 404 of one call) does not hold the days up: what
+  // the other calls bring is stored and the backfill goes on.
   if (hasMachineApi(source)) {
     for (const station of stations) {
       const id = station.machineId;
       const mem = machineMemory[id];
-      if (!mem || mem.status !== "ok") continue;
+      if (!mem || mem.status === undefined || transientNow.has(id)) continue;
       const lastNeeded = addDays(yesterday, -1);
       const through = mem.backfillThrough ?? addDays(backfillFrom, -1);
       if (through >= lastNeeded || Date.now() >= deadline) continue;
@@ -1012,9 +1207,16 @@ export async function runMachineSync(options: MachineSyncOptions): Promise<Machi
       if (to > lastNeeded) to = lastNeeded;
       try {
         const fetched = await syncMachineDays(source, id, from, to, mem.counters ?? [], now, touched);
-        mem.backfillThrough = to;
+        if (!fetched.transient) mem.backfillThrough = to;
         result.inserted += fetched.inserted;
         result.changed += fetched.changed;
+        if (fetched.failure != null) {
+          const text = Object.entries(fetched.errors)
+            .map(([endpoint, e]) => `${endpoint}: ${e}`)
+            .join("; ");
+          errors.push(`${station.name} (backfill ${from}..${to}): ${text}`);
+          failures.push(fetched.failure);
+        }
       } catch (err) {
         errors.push(`${station.name} (backfill ${from}..${to}): ${errorText(err)}`);
         failures.push(failureStatus(err));
