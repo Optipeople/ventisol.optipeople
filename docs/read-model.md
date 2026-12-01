@@ -85,7 +85,9 @@ One row per order. `core.order_facts` of the first plan is merged into it: both 
 
 ### Start
 
-`start_at` is the order's first scan (or the estimated start of its first pass, when that is earlier). `start_source` is `first_scan`. When the Schirmer and KMW connectors exist, the start moves back to the first machine event and `start_source` becomes `machine`.
+`start_at` is the order's first scan (or the estimated start of its first pass, when that is earlier), `start_source = 'first_scan'`. When the order has machine events (Schirmer labels, KMW runs, buffer parts; `docs/machine-data.md` §4) and the first is at or before that, the start moves back to it and `start_source = 'machine'`.
+
+An order with machine events and no scan yet has a row too: in progress, no elements, `current_step` the machine step it is in, `first_scan_at`/`last_scan_at` its first and last machine event. Order numbers below 1000 are machine test data and never make an order.
 
 ### Packed
 
@@ -130,15 +132,15 @@ Always seven rows per order, in this order:
 
 | seq | step | Label | Kind | Source today |
 |---|---|---|---|---|
-| 1 | `schirmer` | Schirmer | work | `none`, or `assumed` when `schirmerAssumedSeconds` is set |
-| 2 | `wait_kmw` | Venter før KMW | wait | `none` |
-| 3 | `kmw` | KMW-anlægget | work | `none` |
-| 4 | `buffer` | Buffer | wait | `none` |
+| 1 | `schirmer` | Schirmer | work | `machine`; without data `none`, or `assumed` when `schirmerAssumedSeconds` is set |
+| 2 | `wait_kmw` | Venter før KMW | wait | `machine`, else `none` |
+| 3 | `kmw` | KMW-anlægget | work | `machine`, else `none` |
+| 4 | `buffer` | Buffer | wait | `machine`, else `none` |
 | 5 | `assembly` | Montage | work | `scans` |
 | 6 | `wait_packing` | Venter før pakning | wait | `scans` |
 | 7 | `packing` | Pakning | work | `scans` |
 
-- Steps 1 to 4 have no data until the machine connectors exist (plan §7). Their durations are null. An assumed Schirmer time is marked `source = 'assumed'` (show as "antaget") and has `counts_in_lead = false`: **the measured lead time never contains an assumed number.** The UI may show steps 2 to 4 as one span "Før montage".
+- Steps 1 to 4 come from the order's machine events (`docs/machine-data.md` §4): `source = 'machine'`, `counts_in_lead = true`. Without them their durations are null and `counts_in_lead = false`. An assumed Schirmer time is marked `source = 'assumed'` (show as "antaget") and has `counts_in_lead = false`: **the measured lead time never contains an assumed number.** A measured Schirmer step replaces the assumed one. The UI may show steps 2 to 4 as one span "Før montage".
 - **The steps with `counts_in_lead` add up to the order's lead time** (to `elapsed_seconds` while in progress), on both clocks, to the second. Seconds are rounded so the parts keep the sum (`roundParts`).
 
 ### How the time is split
@@ -147,13 +149,18 @@ Every instant between start and packed goes to exactly one step:
 
 1. An element of the order is at an assembly station: **Montage**, as work.
 2. Else an element is at the packing station: **Pakning**, as work.
-3. Else nothing on the order is being worked on. If assembly work still lies ahead, it is **Montage**, as waiting. Otherwise it is **Venter før pakning**.
+3. Else a frame of the order is in a KMW welding or corner cleaning run: **KMW-anlægget**, as work.
+4. Else it lies between the order's first and last Schirmer label: **Schirmer**.
+5. Else a part of the order is in the buffer: **Buffer**.
+6. Else nothing on the order is being worked on. Before the order's first scan: the machine step it waits in (Venter før KMW until the first weld, KMW waiting until the last KMW run ended, then Buffer). From the first scan on: if assembly work still lies ahead, it is **Montage**, as waiting. Otherwise it is **Venter før pakning**.
+
+Without machine events rules 3 to 5 never apply and the order starts at its first scan, so the split is the scan-only one.
 
 So:
 
 - **Check-outs** have no length of their own, but loading an order's windows is work: the span from the order's first check-out to its last counts as an element at the packing station (rule 2), so it is **Pakning** work wherever no element is at an assembly station. With one check-out there is no span. Without this rule all of it would read as Venter før pakning.
 - **Overlap:** when the first elements are being packed while the last is still being assembled, that time is Montage. Assembly wins. Reason: one rule, and the order is not "in packing" while it still needs assembly. Packing gets the packing time that assembly did not take.
-- Idle time between two elements in assembly is waiting *inside* Montage (`wait_seconds` on the assembly row). It is not called Buffer: the buffer is a machine step with no data yet.
+- Idle time between two elements in assembly is waiting *inside* Montage (`wait_seconds` on the assembly row). It is Buffer only while a part of the order is in the KMW buffer (rule 5).
 - "Assembly work still lies ahead" means: a later assembly pass exists, or (for an order in progress) not every expected element has been through assembly. An element that reached packing counts as through assembly, also when an assembly scan was missed.
 - Because steps can interleave, `duration_seconds` is the time counted to the step and can be less than `end_at - start_at`. A Gantt should draw `start_at` to `end_at` and print `duration_seconds`.
 - A step not reached yet has null durations. `is_open` marks the step the order is in now.
@@ -198,9 +205,11 @@ Nothing that depends on a setting is stored. `stationStatus(facts, normalSeconds
   4. **Normal**.
 - No facts row (a machine with no connector): "Ingen data endnu".
 
-## 8. Empty for now
+## 8. Machine events, and what is empty for now
 
-`core.batches`, `core.batch_elements` and `core.machine_events` exist with their access rules and are empty. They are shaped for plan §7: a batch with its elements, and one row per machine event or run (Schirmer start and stop, KMW welding, corner cleaning, buffer in, out and fill level) with a `source_id` so a re-sent event is recognised. Connector work fills them; then `deriveOrders` gets the machine events as one more input and fills steps 1 to 4.
+`core.machine_events` is derived from the raw machine tables (`docs/machine-data.md` §3) by `deriveMachineEvents`, one row per event with a unique `source_id`. It is rebuildable like the rest of core. `deriveOrders` takes an order's route events (`ctx.machineEvents`) and fills steps 1 to 4 (§4, §5 above); `deriveMachineStationDay` makes the machine stations' rows in `core.station_day_facts` (`docs/machine-data.md` §5).
+
+`core.batches` and `core.batch_elements` exist with their access rules and are empty, until Ventisol says where batch data comes from.
 
 ## 9. Keeping `core.*` right (for the writer in `lib/sync`)
 
@@ -218,8 +227,9 @@ On every run, after new rows have landed in `raw.scans`:
 Also:
 
 - **Nightly reconcile** (plan §3.4): a scan row that changed or vanished in OptiCloud is handled like a new one: pass the old and the new version to `affectedBy`.
-- **Full rebuild**: truncate `core.orders` (cascades) and `core.station_day_facts`, derive every order, then every station day found by `stationDaysTouched` over all rows. Needed after a change of calendar, of `staleOpenSeconds`, `packedQuietSeconds`, the on-time parameters or the gap floor, of a station's "Max i gang", of `parallel_split`, and of a calculated time while the split weighs by them.
-- **`DERIVE_VERSION`** (`lib/readmodel/index.ts`): bump it with any change to the derive rules. `continueRebuild` compares it with the last rebuild's and starts a full rebuild on the next sync run (it was bumped for Session counting and for the checklist on 2026-11-30; now `2026-11-30-checklist-step`).
+- **Machine data** (`applyMachineChanges` in `lib/readmodel/machines.ts`, called by the sync on every run with the orders and Copenhagen days whose raw machine rows changed): replace `core.machine_events` of those days (by `event_at`) and the route events of those orders from raw.*; rebuild every real order whose route events changed (and those named) by the order rebuild above, so steps 5 to 7 stay right; then the machine station days of those days, of the days the changed events lie on, and today. With nothing changed it only refreshes today's machine station days. Machine stations have no passes: every station-day rebuild hands them to `deriveMachineStationDay`.
+- **Full rebuild**: derive `core.machine_events` again from raw.*, then every order (scanned, or with machine events), then every station day found by `stationDaysTouched` over all rows, from the first pass or machine event, machine stations included. Needed after a change of calendar, of `staleOpenSeconds`, `packedQuietSeconds`, the on-time parameters or the gap floor, of a station's "Max i gang", of `parallel_split`, and of a calculated time while the split weighs by them.
+- **`DERIVE_VERSION`** (`lib/readmodel/index.ts`): bump it with any change to the derive rules. `continueRebuild` compares it with the last rebuild's and starts a full rebuild on the next sync run (it was bumped for Session counting and for the checklist on 2026-11-30, and for machine data on 2026-12-01; now `2026-12-01-machine-data`).
 - Step 8 counts by visit, so it also loads the other passes of the visits on the day, also from other days.
 - Step 8 also makes the split time (§2, Split time) of the passes it reads, and brings the touch times of their orders in line.
 - Typical times for the forecast: the median piece time per station over the last weeks, from `core.station_intervals`, a piece being a visit (its passes summed, as `count_through`), and the normal times per element type.

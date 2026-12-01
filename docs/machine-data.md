@@ -53,7 +53,7 @@ Rebuildable from raw.* like the rest of core. `source_id` is unique, so a rebuil
 | machine | event_type | From | event_at / ended_at | order_no, barcode | value | batch_id / payload | source_id |
 |---|---|---|---|---|---|---|---|
 | `schirmer` | `part` | schirmer_parts | label_time / null | order_no, element_barcode | length_mm | payload {lot, barNo, partNo, commission} | `sp:<part_id>` |
-| `schirmer` | `run` | machine_runs | start_at / end_at | order_no null (the lot is in payload) | produced of `snit` | payload {lot, counters} | `run:<run_key>` |
+| `schirmer` (or the run's machine) | `run` | machine_runs | start_at / end_at | order_no null (the lot is in payload) | produced of `snit` (another machine: its first counter) | payload {lot, counters} | `run:<run_key>` |
 | `kmw_welding` | `run` | kmw_frames | weld_start (or left_welder − total_sec) / left_welder | order_no, element_barcode | total_sec | payload {result, welded, heatSec, pressSec, waitSec, note} | `kf:<frame_key>` |
 | `kmw_corner_cleaning` | `run` | kmw_frames where cleaner_sec | left_welder / buffer_infeed | order_no, element_barcode | cleaner_sec | | `kc:<frame_key>` |
 | `buffer` | `run` | kmw_parts where entered_buffer | entered_buffer / left_buffer (null while in buffer) | order_no, element_barcode | buffer_minutes | payload {station, status, path, partType} | `kp:<part_key>` |
@@ -63,6 +63,13 @@ Rebuildable from raw.* like the rest of core. `source_id` is unique, so a rebuil
 | any | `counter_hour` | machine_counter_hours | hour_start / +1h | | produced | payload {counter, rejected} | `ch:<machine_id>:<counter>:<iso hour>` |
 
 Machine name per OptiCloud machine id: from config.stations (901 → `schirmer`, 902 → `kmw_welding`, 904 → `buffer`; another `machine` row → by its name, KMW → `kmw_welding`).
+
+As built (`deriveMachineEvents`, writer `lib/readmodel/machine-write.ts`):
+
+- `duration_seconds` is set on everything with an end (runs, periods, stops, counter hours: 3600), null while open. A stop's `value` is its `duration_seconds` too.
+- `station_no`: a gateway list row goes to the station with its `machine_id`, else the first station of that machine (corner cleaning to the welder's station). A machine API row goes to the station with that OptiCloud id; a machine with no such station, or one derive cannot name (not Schirmer, KMW or buffer), writes no events.
+- Which kind an event is can be read from the `source_id` prefix (`originOf`): `kf:` frames and `run:` order runs are both `run` events of a machine.
+- Rows with no usable time are skipped (a part never labelled, a frame with neither weld_start nor left_welder, a buffer part never entered).
 
 Test data: order numbers below 1000 (e.g. order 2 on the buffer) are kept in machine_events but are not attached to orders.
 
@@ -74,7 +81,7 @@ Per order, from its machine events (matched on `order_no`):
 |---|---|---|---|---|
 | `schirmer` | first `schirmer part` label_time | last label_time | end − start | `machine` |
 | `wait_kmw` | schirmer end | first `kmw_welding run` start | end − start | `machine` |
-| `kmw` | first welding start | last corner cleaning end (else last welding end) | sum of run durations, capped at end − start | `machine` |
+| `kmw` | first welding start | last corner cleaning end (else last welding end) | time inside a welding or corner cleaning run (overlapping runs once) | `machine` |
 | `buffer` | first `buffer run` start | last left_buffer (null while any part is still in) | end − start | `machine` |
 
 - A step with no events keeps today's behaviour: `none`, or `assumed` for Schirmer when the setting is set. **A measured Schirmer step replaces the assumed one.**
@@ -82,17 +89,29 @@ Per order, from its machine events (matched on `order_no`):
 - Working-seconds twins are computed with the work calendar like every other step.
 - An order with machine events but no scans yet gets a `core.orders` row (status in progress) so it shows on Ordrer as "i gang, før montage".
 
+As built (`orderMachine` in `lib/derive/machine.ts`, the split in `lib/derive/order.ts`):
+
+- **The steps still add up to the lead time.** The table gives each step's `start_at` and `end_at`; its `duration_seconds` is the time the split counts to it (`docs/read-model.md` §5), so overlapping steps never count an instant twice. Every instant from the order's start to packed goes to one step: an element at assembly (Montage), else at packing (Pakning), else a frame in a KMW welding or corner cleaning run (KMW, work), else between the first and last Schirmer label (Schirmer), else a part in the buffer (Buffer). Otherwise, before the first scan, the machine step the order waits in: Venter før KMW until the first weld, KMW (waiting) until the KMW end, then Buffer (with neither KMW nor buffer data: Venter før KMW). From the first scan on, the scan rules as before. In the plain sequence (Schirmer, wait, KMW, buffer, assembly) each step's duration is exactly its end − start.
+- `kmw`: `work_seconds` is the time in a run, `wait_seconds` the rest of the step. `schirmer` is all work; `wait_kmw` and `buffer` all wait. `touch_seconds` of steps 1 to 4 is null.
+- `wait_kmw` needs both Schirmer and KMW data; when the first weld is before the last label its `end_at` is the last label (the step is 0 long). A step that gets time from the split without its own data (Venter før KMW with only Schirmer data so far) is `machine` too, from the split's first to its last instant.
+- Order `work_seconds` counts Montage, Pakning, KMW runs and the Schirmer span.
+- `start_source = 'machine'` when the first machine event is at or before the first scan; a machine event that comes after the first scan (a part cut again) leaves the start alone.
+- An order with no scan yet: `first_scan_at`/`last_scan_at` are its first and last machine event (so the lists and the clock refresh, which go by `last_scan_at`, see it), no elements or passes, `current_step` the machine step it is in now (`buffer` while a part waits there), and no forecast unless it has a 3E document.
+- Only route events count: Schirmer `part`, and `run` of `kmw_welding`, `kmw_corner_cleaning`, `buffer`. A buffer part still in counts in the Buffer step up to now.
+
 ## 5. Station days for machines
 
 `core.station_day_facts` rows for stations 901, 902, 904 per local day, same columns:
 
 - `count_through`: Schirmer parts labelled; welder frames that left the welder; buffer parts that left the buffer.
 - `elements_through`: distinct element barcodes in those.
-- `time_per_piece_seconds` (median) / `mean_piece_seconds`: Schirmer: running seconds ÷ parts (one value; median = mean). Welder: median `total_sec`. Buffer: median minutes in buffer × 60 (this is dwell, labelled "Tid i buffer" in the UI).
-- `busy_seconds` / `busy_in_shift_seconds`: running seconds from `running` events (inside shifts for the second). `idle_seconds` = observed − busy. `gaps`/`longest_gap_seconds`: `stopped` periods within shifts.
-- `first_scan_at`/`last_scan_at`: first and last machine event of the day.
+- `time_per_piece_seconds` (median) / `mean_piece_seconds`: Schirmer: running seconds ÷ parts (one value; median = mean; null with no running data). Welder: median `total_sec`. Buffer: median minutes in buffer × 60 (this is dwell, labelled "Tid i buffer" in the UI); a part with no `buffer_minutes` counts left − entered. The working twin is the same figure (machine time). `pass_seconds_total`: Schirmer its running seconds, else the sum.
+- `busy_seconds` / `busy_in_shift_seconds`: running seconds from `running` events (inside shifts for the second). A period with no end runs to the next period of the station, else to now. `idle_seconds` = observed − busy in shift; 0 on a day with no running/stopped period at all (not known). `gaps`/`longest_gap_seconds`: `stopped` periods within shifts (gaps of at least the 5 minute floor).
+- `open_count`: buffer parts still in (entered, not left). `rework_passes`, `missing_scan_out_count`, `auto_stopped_count`, `paused_seconds` 0; `longest_wait_before_*` null.
+- `first_scan_at`/`last_scan_at`: first and last machine event of the day (not the hourly counters or fill levels).
 - `by_element_type`: `[]` for now.
-- Rebuilt for every day in `localDays` from `applyMachineChanges`, and for today on every run.
+- A day with no event of the station has no row.
+- Rebuilt for every day in `localDays` from `applyMachineChanges`, the days the changed events lie on, and today on every run. Every other path that rebuilds station days (the scan run's clock days, `rebuildAll`) hands machine stations to the same code (`replaceStationDays` dispatches them).
 
 Status (Normal / Stod stille / Langsommere) then works through `stationStatus` as for any station.
 
