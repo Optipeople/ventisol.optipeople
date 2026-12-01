@@ -252,7 +252,6 @@ function productionSheet(plan: WeekPlan, status: Map<number, ProductionStatus>):
       },
     },
     { header: "Fragt", width: 20, value: (o) => text(o.freight) },
-    { header: "Pakkeinfo", width: 20, value: (o) => text(o.packageInfo, { wrap: true }) },
     { header: "Batch nr.", width: 15, value: (o) => text(o.batches.join("/")) },
     { header: "Folie", width: 8, value: (o) => text(o.foilApproved || o.foil === "folie" ? "x" : o.foil === "delvis" ? "delvis" : null) },
     group("SV - SJV", "sv"),
@@ -264,6 +263,7 @@ function productionSheet(plan: WeekPlan, status: Map<number, ProductionStatus>):
     { header: "Påklæ", width: 7, value: () => null },
     group("Scanvogn", "scan"),
     { header: "Total antal", width: 8, value: (o) => int(o.elements), sum: true },
+    { header: "Pakkeinfo", width: 20, value: (o) => text(o.packageInfo, { wrap: true }) },
     {
       header: "Info",
       width: 34,
