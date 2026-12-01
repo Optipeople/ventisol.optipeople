@@ -41,6 +41,8 @@ const ACTION_LABELS: Readonly<Record<string, string>> = {
   "closed_day.update": "Lukkedag ændret",
   "closed_day.delete": "Lukkedag fjernet",
   "setting.update": "Indstilling ændret",
+  "command_card_barcode.create": "Stregkode tilføjet til kommandokort",
+  "command_card_barcode.delete": "Stregkode fjernet fra kommandokort",
 };
 
 const actionLabel = (action: string) => ACTION_LABELS[action] ?? action;

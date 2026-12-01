@@ -7,8 +7,10 @@
 // typed result with a Danish message and never throw for a user error.
 
 import { revalidatePath } from "next/cache";
-import { getPortalAccess } from "@/lib/auth";
-import type { Claims } from "@/lib/db";
+import { getPortalAccess, getSession } from "@/lib/auth";
+import { addExtraBarcode, removeExtraBarcode, type WriteResult } from "@/lib/barcode/extra-barcodes";
+import { withUser, type Claims } from "@/lib/db";
+import { audit } from "@/lib/portal/audit";
 import {
   onCalculatedTimesChanged,
   onCalendarChanged,
@@ -295,4 +297,44 @@ export async function requestRebuildAction(): Promise<ActionResult> {
       "Genopbygningen fejlede. Se fejlen i tabellen."
     )
   );
+}
+
+// --- Kommandokort ---
+
+/** The list's answer as a result, the write noted in the audit log when it went well. */
+async function barcodeWritten(
+  claims: Claims,
+  result: WriteResult,
+  action: string,
+  detail: Record<string, unknown>
+): Promise<ActionResult> {
+  if (!result.ok) return fail(result.error, result.field ? { [result.field]: result.error } : undefined);
+  // The code is in OptiCloud already: a failed log row must not make it look unsaved (and be added twice).
+  try {
+    await withUser(claims, (db) => audit(db, action, null, detail));
+  } catch (error) {
+    console.error("Kommandokort: the audit log row was not written:", error);
+  }
+  return OK;
+}
+
+export async function addExtraBarcodeAction(payload: unknown, word: unknown): Promise<ActionResult> {
+  return run("settings.view", "settings", async (claims) => {
+    const input = { payload: typeof payload === "string" ? payload : "", word: typeof word === "string" ? word : "" };
+    const session = await getSession();
+    const by = session.status === "ok" ? (session.user.name ?? session.user.email) : claims.optiUserId;
+    return barcodeWritten(claims, await addExtraBarcode(input, by), "command_card_barcode.create", {
+      code: input.payload.trim(),
+      text: input.word.trim(),
+    });
+  });
+}
+
+export async function removeExtraBarcodeAction(id: unknown, code: unknown): Promise<ActionResult> {
+  return run("settings.view", "settings", async (claims) => {
+    if (typeof id !== "string" || id === "") return fail("Stregkoden findes ikke længere. Genindlæs siden.");
+    return barcodeWritten(claims, await removeExtraBarcode(id), "command_card_barcode.delete", {
+      code: typeof code === "string" ? code : null,
+    });
+  });
 }

@@ -79,6 +79,31 @@ export interface OptiCloudSource {
   partialDocumentList?: boolean;
 }
 
+/** A column to add to a list. Types as OptiCloud numbers them: 0 text, 3 date and time. */
+export interface ListColumn {
+  name: string;
+  friendlyName: string;
+  dataType: 0 | 1 | 2 | 3 | 4 | 5;
+  isRequired?: boolean;
+}
+
+/** Writing to OptiCloud's lists (MasterData tables) as the service account. */
+export interface OptiCloudLists extends OptiCloudSource {
+  /** The names of the list's columns. */
+  getColumns(tableId: string): Promise<string[]>;
+  /** Makes a list in the account and gives its id. */
+  createTable(name: string, friendlyName: string, description: string): Promise<string>;
+  addColumn(tableId: string, column: ListColumn): Promise<void>;
+  /** Adds a row and gives its id, when the answer has one. */
+  createRow(tableId: string, values: Record<string, unknown>): Promise<string | null>;
+  /** Deletes the row for good (not to a recycle bin). */
+  deleteRow(rowId: string): Promise<void>;
+}
+
+export type ListsAccess =
+  | { status: "ok"; lists: OptiCloudLists }
+  | Exclude<ServiceAccess, { status: "ok" }>;
+
 export type ServiceAccess =
   | { status: "ok"; source: OptiCloudSource }
   | { status: "not_configured"; missing: string[] }
@@ -312,16 +337,28 @@ interface PagedRows {
   totalPage?: number | null;
 }
 
-function createClient(config: ServiceConfig, firstToken: string, now: number): OptiCloudSource {
+function createClient(config: ServiceConfig, firstToken: string, now: number): OptiCloudLists {
   let token = firstToken;
 
-  /** One GET with the token. A 401 gets one new token and one more try. */
-  async function send(path: string, accept: string, timeoutMs: number): Promise<Response> {
+  /** One request with the token (a GET unless `method` says). A 401 gets one new token and one more try. */
+  async function send(
+    path: string,
+    accept: string,
+    timeoutMs: number,
+    method: "GET" | "POST" | "DELETE" = "GET",
+    body?: unknown
+  ): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
       let res: Response;
       try {
         res = await fetch(`${API_URL}${path}`, {
-          headers: { Authorization: `Bearer ${token}`, Accept: accept },
+          method,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: accept,
+            ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
           cache: "no-store",
           signal: AbortSignal.timeout(timeoutMs),
         });
@@ -343,8 +380,8 @@ function createClient(config: ServiceConfig, firstToken: string, now: number): O
     }
   }
 
-  async function getJson<T>(path: string): Promise<T> {
-    const res = await send(path, "application/json", JSON_TIMEOUT_MS);
+  async function getJson<T>(path: string, method: "GET" | "POST" | "DELETE" = "GET", payload?: unknown): Promise<T> {
+    const res = await send(path, "application/json", JSON_TIMEOUT_MS, method, payload);
     let body: Envelope<T>;
     try {
       body = JSON.parse(await res.text()) as Envelope<T>;
@@ -412,6 +449,55 @@ function createClient(config: ServiceConfig, firstToken: string, now: number): O
       if (bytes.byteLength > maxBytes) throw new BlobTooLargeError(bytes.byteLength);
       return bytes;
     },
+
+    async getColumns(tableId) {
+      const data = await getJson<unknown>(`/api/MasterData/GetColumns/${encodeURIComponent(tableId)}`);
+      // A plain list, or one wrapped. Anything else must not read as "no columns", which would add them all again.
+      const wrapped =
+        data && typeof data === "object" && !Array.isArray(data)
+          ? ["columns", "items", "rows", "data", "result"].map((k) => (data as Record<string, unknown>)[k]).find(Array.isArray)
+          : undefined;
+      const list = Array.isArray(data) ? data : wrapped;
+      if (!Array.isArray(list)) throw new Error("OptiCloud GetColumns returned no list of columns.");
+      return (list as { name?: unknown }[])
+        .map((c) => c?.name)
+        .filter((name): name is string => typeof name === "string" && name.length > 0);
+    },
+
+    async createTable(name, friendlyName, description) {
+      const data = await getJson<{ id?: unknown } | null>(
+        `/api/MasterData/CreateTable/${encodeURIComponent(config.accountId)}`,
+        "POST",
+        { name, friendlyName, description }
+      );
+      if (typeof data?.id !== "string") throw new Error("OptiCloud CreateTable gave no id.");
+      memory().tables.set(`${config.accountId}|${name.toLowerCase()}`, { id: data.id, at: Date.now() });
+      return data.id;
+    },
+
+    async addColumn(tableId, column) {
+      await getJson<unknown>(`/api/MasterData/AddColumn/${encodeURIComponent(tableId)}`, "POST", {
+        name: column.name,
+        friendlyName: column.friendlyName,
+        dataType: column.dataType,
+        isRequired: column.isRequired ?? false,
+        isUnique: false,
+        isKey: false,
+      });
+    },
+
+    async createRow(tableId, values) {
+      const data = await getJson<{ id?: unknown } | null>(
+        `/api/MasterData/CreateRow/${encodeURIComponent(tableId)}`,
+        "POST",
+        { values }
+      );
+      return typeof data?.id === "string" ? data.id : null;
+    },
+
+    async deleteRow(rowId) {
+      await getJson<unknown>(`/api/MasterData/PermanentlyDeleteRow/${encodeURIComponent(rowId)}`, "DELETE");
+    },
   };
 }
 
@@ -421,15 +507,25 @@ function createClient(config: ServiceConfig, firstToken: string, now: number): O
  * OptiCloud down. In fixture mode the "OptiCloud" is the fixture rows.
  */
 export async function getOptiCloud(now: number): Promise<ServiceAccess> {
+  const access = await getOptiCloudLists(now);
+  return access.status === "ok" ? { status: "ok", source: access.lists } : access;
+}
+
+/**
+ * The same, for writing to lists. In fixture mode the fixture source with
+ * lists of its own in memory, so a list can be tried without OptiCloud.
+ */
+export async function getOptiCloudLists(now: number): Promise<ListsAccess> {
   if (fixturesEnabled()) {
     const { fixtureSource } = await import("./fixture-source");
-    return { status: "ok", source: fixtureSource(now) };
+    const { withFixtureLists } = await import("./fixture-lists");
+    return { status: "ok", lists: withFixtureLists(fixtureSource(now)) };
   }
   const env = serviceConfig();
   if (!env.ok) return { status: "not_configured", missing: env.missing };
   try {
     const token = await acquireToken(env.config, now, null);
-    return { status: "ok", source: createClient(env.config, token, now) };
+    return { status: "ok", lists: createClient(env.config, token, now) };
   } catch (err) {
     if (err instanceof ServiceLoginError) return { status: "login_backoff", retryAt: err.retryAt };
     if (err instanceof ServiceUnavailableError) return { status: "unavailable", message: err.message };

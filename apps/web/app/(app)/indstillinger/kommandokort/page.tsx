@@ -6,6 +6,7 @@ import { CommandCardsWithExtras } from "@/components/settings/extra-command-card
 import { PrintButton } from "@/components/settings/print-button";
 import { requireCapability } from "@/lib/auth";
 import { cardSheets, sheetLayout } from "@/lib/barcode/command-cards";
+import { listExtraBarcodes } from "@/lib/barcode/extra-barcodes";
 import { listStations } from "@/lib/settings/stations";
 
 export const metadata: Metadata = { title: "Kommandokort" };
@@ -23,6 +24,7 @@ export default async function CommandCardsPage({ searchParams }: { searchParams:
   const ctx = await requireCapability(layout === "station" ? `${PATH}?ark=station` : PATH, "settings.view");
   const stations = layout === "station" ? await listStations(ctx.claims) : [];
   const sheets = cardSheets(layout, stations);
+  const extras = await listExtraBarcodes();
 
   return (
     <div className="flex flex-col gap-6">
@@ -52,6 +54,8 @@ export default async function CommandCardsPage({ searchParams }: { searchParams:
       <CommandCardsWithExtras
         sheets={sheets}
         emptyText={sheets.length === 0 ? "Der er ingen aktive stationer." : null}
+        codes={extras.ok ? extras.codes : []}
+        loadError={extras.ok ? null : extras.error}
       />
     </div>
   );
