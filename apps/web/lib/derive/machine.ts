@@ -541,8 +541,10 @@ const length = (spans: Span[]) => sum(spans.map(([s, e]) => e - s));
 /**
  * One machine station, one Copenhagen day (docs/machine-data.md §5). `events`
  * are the station's machine events that touch the day (more do no harm: they
- * are filtered here). Null when no event of the station touches the day:
- * delete the stored row then.
+ * are filtered here). Null when no event of the station touches the day, or
+ * when nothing went through, the machine did not run, stood still for no
+ * stretch in the shifts and no part waits in it (only hourly counters, fill
+ * levels or stops that day): delete the stored row then.
  *
  *   count_through     Schirmer: parts labelled. Welder: frames that left the
  *                     welder. Buffer: parts that left the buffer.
@@ -620,6 +622,9 @@ export function deriveMachineStationDay(
     .filter(([s, e]) => e - s >= params.gapFloorSeconds * 1000)
     .map(([s, e]) => ({ startAt: iso(s), endAt: iso(e), seconds: seconds(e - s) }));
   const hasStates = statesInDay.length > 0;
+  // Nothing through, nothing running, no standstill and nothing waiting in the
+  // buffer: no row, so the day reads "Ingen data endnu", never "Normal".
+  if (through.length === 0 && busy.length === 0 && gaps.length === 0 && openCount === 0) return null;
 
   // First and last machine event inside the day (not the hourly counters or the fill level).
   const instants = mine

@@ -42,13 +42,16 @@ import { flushScanChanges, runScanSync, type ScanSyncResult } from "./scans";
 import {
   acquireLease,
   clearDeadLetters,
+  deletePrivate,
   dropPending,
   errorText,
+  getPrivate,
   JOBS,
   PRIVATE,
   readPending,
   readState,
   releaseLease,
+  setPrivate,
   writeState,
 } from "./state";
 // Registers the fixture seed (does nothing outside fixture mode).
@@ -252,6 +255,9 @@ export async function runRebuild(options: { now: number }): Promise<RebuildRunRe
       const queued = await withService(async (db) => ({
         scans: (await readPending(db, PRIVATE.pendingScans)).length,
         orders: (await readPending(db, PRIVATE.pendingOrders)).length,
+        // rebuildAll derives core.machine_events, the orders and the machine
+        // station days from raw.* too, so the machine queue is covered.
+        machines: (await getPrivate<MachineQueue>(db, PRIVATE.pendingMachines))?.value ?? null,
       }));
       try {
         const rebuilt = await rebuildAll(now, { restart: true });
@@ -284,10 +290,23 @@ export async function runRebuild(options: { now: number }): Promise<RebuildRunRe
   }
 }
 
-async function dropCovered(queued: { scans: number; orders: number }): Promise<void> {
+interface MachineQueue {
+  orderNos?: number[];
+  localDays?: string[];
+}
+
+async function dropCovered(queued: { scans: number; orders: number; machines: MachineQueue | null }): Promise<void> {
   await withService(async (db) => {
     await dropPending(db, PRIVATE.pendingScans, queued.scans);
     await dropPending(db, PRIVATE.pendingOrders, queued.orders);
+    // The machine queue: only what was there before the rebuild goes.
+    if (queued.machines) {
+      const current = (await getPrivate<MachineQueue>(db, PRIVATE.pendingMachines))?.value;
+      const orderNos = (current?.orderNos ?? []).filter((o) => !(queued.machines?.orderNos ?? []).includes(o));
+      const localDays = (current?.localDays ?? []).filter((d) => !(queued.machines?.localDays ?? []).includes(d));
+      if (orderNos.length === 0 && localDays.length === 0) await deletePrivate(db, PRIVATE.pendingMachines);
+      else await setPrivate(db, PRIVATE.pendingMachines, { orderNos, localDays });
+    }
     await clearDeadLetters(db, null);
   });
 }

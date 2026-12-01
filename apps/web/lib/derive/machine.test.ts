@@ -428,6 +428,22 @@ describe("deriveMachineStationDay", () => {
     expect(deriveMachineStationDay(WELDER, "2026-10-21", other, ctx)).toBeNull();
   });
 
+  it("is null for a day with no part through, no running time and no standstill, never Normal", () => {
+    const quiet = [
+      ev({ sourceId: "ch:x", eventType: "counter_hour", eventAt: iso(at("07:00")), endedAt: iso(at("08:00")), value: 0 }),
+      // Stopped, but outside the shift: no gap.
+      ev({ sourceId: "ms:a", eventType: "stopped", eventAt: iso(at("15:00", "2026-10-20")), endedAt: iso(at("05:00")) }),
+    ];
+    expect(deriveMachineStationDay(SCHIRMER, "2026-10-21", quiet, ctx)).toBeNull();
+    // Stopped through the shift: a row, with the standstill.
+    const stopped = [ev({ sourceId: "ms:b", eventType: "stopped", eventAt: iso(at("06:00")) })];
+    expect(deriveMachineStationDay(SCHIRMER, "2026-10-21", stopped, ctx)).toMatchObject({
+      countThrough: 0,
+      busySeconds: 0,
+      gaps: [{ startAt: iso(at("06:00")), endAt: iso(at("12:00")), seconds: 6 * 3600 }],
+    });
+  });
+
   it("counts a 25 hour day as 25 hours (the clock change in October)", () => {
     // 2026-10-25 is a Sunday: the clocks go back at 03:00.
     const events = [

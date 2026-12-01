@@ -110,7 +110,7 @@ As built (`orderMachine` in `lib/derive/machine.ts`, the split in `lib/derive/or
 - `open_count`: buffer parts still in (entered, not left). `rework_passes`, `missing_scan_out_count`, `auto_stopped_count`, `paused_seconds` 0; `longest_wait_before_*` null.
 - `first_scan_at`/`last_scan_at`: first and last machine event of the day (not the hourly counters or fill levels).
 - `by_element_type`: `[]` for now.
-- A day with no event of the station has no row.
+- A day with no event of the station has no row, and nor has a day where nothing went through, the machine did not run, there was no stopped stretch in the shifts and no part waits in the buffer (only counters, fill levels or stops): it reads "Ingen data endnu", never "Normal".
 - Rebuilt for every day in `localDays` from `applyMachineChanges`, the days the changed events lie on, and today on every run. Every other path that rebuilds station days (the scan run's clock days, `rebuildAll`) hands machine stations to the same code (`replaceStationDays` dispatches them).
 
 Status (Normal / Stod stille / Langsommere) then works through `stationStatus` as for any station.
