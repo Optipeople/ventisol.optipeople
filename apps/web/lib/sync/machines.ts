@@ -519,7 +519,7 @@ export type MachineApplyOutcome =
  * Hands "pending:machines" to applyMachineChanges. The queue is dropped only
  * when it returned; a throw is returned as an outcome, never thrown.
  */
-export async function flushMachineChanges(now: number): Promise<MachineApplyOutcome> {
+export async function flushMachineChanges(now: number, deadline?: number): Promise<MachineApplyOutcome> {
   const pending = await withService((db) =>
     getPrivate<{ orderNos?: number[]; localDays?: string[] }>(db, PRIVATE.pendingMachines)
   );
@@ -528,19 +528,24 @@ export async function flushMachineChanges(now: number): Promise<MachineApplyOutc
   if (orderNos.length === 0 && localDays.length === 0) {
     // Nothing changed, but today's machine station days move with the clock.
     try {
-      await applyMachineChanges({ orderNos: [], localDays: [] }, now);
+      await applyMachineChanges({ orderNos: [], localDays: [] }, now, { deadline });
       return { status: "none" };
     } catch (error) {
       return { status: "error", error: error instanceof Error ? error.message : String(error) };
     }
   }
   try {
-    const result = await applyMachineChanges({ orderNos, localDays }, now);
-    // Only what was handed over goes: rows queued meanwhile stay.
+    const result = await applyMachineChanges({ orderNos, localDays }, now, { deadline });
+    // What was handed over goes, except what the budget left (result.remaining);
+    // rows queued meanwhile stay.
+    const leftOrders = result?.remaining?.orderNos ?? [];
+    const leftDays = result?.remaining?.localDays ?? [];
     await withService(async (db) => {
       const now2 = (await getPrivate<{ orderNos?: number[]; localDays?: string[] }>(db, PRIVATE.pendingMachines))?.value;
-      const restOrders = (now2?.orderNos ?? []).filter((o) => !orderNos.includes(o));
-      const restDays = (now2?.localDays ?? []).filter((d) => !localDays.includes(d));
+      const restOrders = [
+        ...new Set([...(now2?.orderNos ?? []).filter((o) => !orderNos.includes(o)), ...leftOrders]),
+      ].sort((a, b) => a - b);
+      const restDays = [...new Set([...(now2?.localDays ?? []).filter((d) => !localDays.includes(d)), ...leftDays])].sort();
       if (restOrders.length === 0 && restDays.length === 0) await deletePrivate(db, PRIVATE.pendingMachines);
       else await setPrivate(db, PRIVATE.pendingMachines, { orderNos: restOrders, localDays: restDays });
     });
@@ -1225,7 +1230,8 @@ export async function runMachineSync(options: MachineSyncOptions): Promise<Machi
   }
 
   // Hand over everything queued (also what an earlier run could not).
-  result.apply = await flushMachineChanges(now);
+  // At least a few seconds for the read model, so the queue always gets shorter.
+  result.apply = await flushMachineChanges(now, Math.max(deadline, Date.now() + 5_000));
 
   if (failures.length > 0) {
     result.status = failures.find((s) => s !== "error") ?? "error";

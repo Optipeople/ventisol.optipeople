@@ -2,13 +2,21 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { createTestDb, type TestDb } from "@/lib/db/testing";
 import type { MachineChanges } from "@/lib/readmodel/machines";
 
-const applyMachineChanges = vi.fn(async (changes: MachineChanges, now: number) => {
-  void changes;
-  void now;
-  return { orders: 1, stationDays: 1 };
-});
+const applyMachineChanges = vi.fn(
+  async (changes: MachineChanges, now: number, options?: { deadline?: number }): Promise<{
+    orders: number;
+    stationDays: number;
+    remaining?: { orderNos: number[]; localDays: string[] };
+  }> => {
+    void changes;
+    void now;
+    void options;
+    return { orders: 1, stationDays: 1 };
+  }
+);
 vi.mock("@/lib/readmodel/machines", () => ({
-  applyMachineChanges: (changes: MachineChanges, now: number) => applyMachineChanges(changes, now),
+  applyMachineChanges: (changes: MachineChanges, now: number, options?: { deadline?: number }) =>
+    applyMachineChanges(changes, now, options),
 }));
 
 import type { MasterDataRow } from "@/lib/scans";
@@ -329,6 +337,20 @@ describe("runMachineSync", () => {
     expect(row?.lastError).toBeNull();
     expect(row?.rowsTotal).toBe(60 + 15 + 31 + 144);
     expect(row?.detail).toMatchObject({ status: "ok", configured: true, applyError: null });
+  });
+
+  it("passes a deadline to the read model and keeps what it left for the next run", async () => {
+    applyMachineChanges.mockImplementationOnce(async () => ({
+      orders: 1,
+      stationDays: 1,
+      remaining: { orderNos: [58590], localDays: ["2026-10-21"] },
+    }));
+    await sync();
+    expect(applyMachineChanges.mock.calls[0][2]?.deadline).toBeTypeOf("number");
+    expect(await pending()).toMatchObject({ value: { orderNos: [58590], localDays: ["2026-10-21"] } });
+    await sync(FIX_NOW + 60_000);
+    expect(applyMachineChanges.mock.calls[1][0]).toMatchObject({ orderNos: [58590], localDays: ["2026-10-21"] });
+    expect(await pending()).toBeNull();
   });
 
   it("is idempotent: a second read of the same data changes nothing and hands nothing over", async () => {
