@@ -30,6 +30,7 @@ import {
   fromDb,
   type ReportContext,
 } from "./shared";
+import { partPathsOn } from "./machines";
 import type {
   AllOrderRow,
   AllOrderStatus,
@@ -659,6 +660,7 @@ export async function getOrderDetail(claims: Claims, params: z.input<typeof orde
       ...parts,
       notesHeadline: notesHeadline(parts.notes),
       documents: await documentsOn(db, p.orderNo),
+      partPaths: await partPathsOn(db, p.orderNo, p.now),
     };
   });
 }
@@ -728,6 +730,7 @@ export async function getOrderRoute(claims: Claims, params: z.input<typeof order
       steps: parts.steps,
       notes: parts.notes,
       notesHeadline: notesHeadline(parts.notes),
+      partPaths: await partPathsOn(db, p.orderNo, p.now),
     };
   });
 }

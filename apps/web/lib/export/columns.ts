@@ -7,6 +7,7 @@
 import type { REPORT_QUERIES, ReportQueryName } from "@/lib/reports";
 import type {
   BaselineSuggestionRow,
+  BufferOrder,
   CalcVsMeasuredRow,
   CapacityDay,
   FinishedOrderRow,
@@ -15,6 +16,8 @@ import type {
   IncompletePackedOrder,
   KpiSet,
   LeadTimePoint,
+  MachineDay,
+  MachineStopReason,
   MissingScanOut,
   OrderStep,
   OrderStatusSummary,
@@ -183,6 +186,47 @@ const leadTimeColumns: ExportColumn<LeadTimePoint>[] = [
   col("Ventetid", "duration", (r) => r.wait.seconds),
 ];
 
+/** One line of a machine's day: a running or stopped period, or a registered stop. */
+interface MachineDayRow {
+  machine: string;
+  what: string;
+  startAt: string;
+  endAt: string | null;
+  seconds: number | null;
+  reason: string | null;
+  category: string | null;
+  planned: boolean | null;
+}
+
+const STATE_LABEL = { running: "Kører", stopped: "Stod stille" } as const;
+
+export function machineDayRows(d: MachineDay): MachineDayRow[] {
+  const machine = d.station.name;
+  const lines: MachineDayRow[] = [
+    ...d.states.map((s) => ({
+      machine,
+      what: STATE_LABEL[s.state],
+      startAt: s.startAt,
+      endAt: s.open ? null : s.endAt,
+      seconds: s.seconds,
+      reason: null,
+      category: null,
+      planned: null,
+    })),
+    ...d.stops.map((s) => ({
+      machine,
+      what: "Stop",
+      startAt: s.startAt,
+      endAt: s.open ? null : s.endAt,
+      seconds: s.seconds,
+      reason: s.reason,
+      category: s.category,
+      planned: s.planned,
+    })),
+  ];
+  return lines.sort((a, b) => a.startAt.localeCompare(b.startAt) || a.what.localeCompare(b.what));
+}
+
 // ---------------------------------------------------------------------------
 // The definitions, one per registered query
 // ---------------------------------------------------------------------------
@@ -324,6 +368,8 @@ export const REPORT_EXPORTS: Record<ReportQueryName, AnyExportDefinition> = {
       col("Elementer pakket", "int", (r) => r.elementsPacked),
       col("Stationer i gang", "int", (r) => r.stationsRunning),
       col("Stationer i alt", "int", (r) => r.stationsTotal),
+      col("Maskiner kører", "int", (r) => r.machinesRunning),
+      col("Maskiner i alt", "int", (r) => r.machinesTotal),
     ],
   }),
 
@@ -357,6 +403,59 @@ export const REPORT_EXPORTS: Record<ReportQueryName, AnyExportDefinition> = {
     file: "stationer-periode",
     rows: (r) => r.rows,
     columns: stationColumns,
+  }),
+
+  machine_day: define<"machine_day", MachineDayRow>({
+    title: "Maskinens dag",
+    sheet: "Maskine",
+    file: "maskine-dag",
+    rows: machineDayRows,
+    columns: [
+      col("Maskine", "text", (r) => r.machine, 16),
+      col("Hvad", "text", (r) => r.what, 14),
+      col("Fra", "datetime", (r) => r.startAt),
+      col("Til", "datetime", (r) => r.endAt),
+      col("Varighed", "duration", (r) => r.seconds),
+      col("Årsag", "text", (r) => r.reason, 24),
+      col("Kategori", "text", (r) => r.category, 16),
+      col("Planlagt", "bool", (r) => r.planned),
+    ],
+  }),
+
+  machine_stops: define<"machine_stops", MachineStopReason>({
+    title: "Maskinstop pr. årsag",
+    sheet: "Maskinstop",
+    file: "maskinstop",
+    rows: (r) => r.stations.flatMap((s) => s.reasons),
+    columns: [
+      col("Nr.", "int", (r) => r.stationNo, 6),
+      col("Maskine", "text", (r) => r.name, 16),
+      col("Årsag", "text", (r) => r.reason, 24),
+      col("Kategori", "text", (r) => r.category, 16),
+      col("Planlagt", "bool", (r) => r.planned),
+      col("Stop", "int", (r) => r.stops),
+      col("Tid i alt", "duration", (r) => r.seconds),
+      col("Længste", "duration", (r) => r.longestSeconds),
+    ],
+  }),
+
+  buffer_now: define<"buffer_now", BufferOrder>({
+    title: "Ordrer i bufferen",
+    sheet: "Buffer",
+    file: "buffer",
+    rows: (r) => r.waiting,
+    columns: [
+      col("Ordre", "int", (r) => r.orderNo, 10),
+      col("Kunde", "text", (r) => r.customer, 24),
+      col("Sag", "text", (r) => r.caseName, 24),
+      col("Lev. uge", "text", (r) => deliveryWeek(r.deliveryYear, r.deliveryWeek), 13),
+      col("Dele", "int", (r) => r.parts),
+      col("Elementer", "int", (r) => r.elements),
+      col("I bufferen siden", "datetime", (r) => r.firstInAt),
+      col("Ventet", "duration", (r) => r.waitingSeconds),
+      col("Dele over 4 t", "int", (r) => r.partsOver4h),
+      col("Dele over 24 t", "int", (r) => r.partsOver24h),
+    ],
   }),
 
   calc_vs_measured: define<"calc_vs_measured", CalcVsMeasuredRow>({

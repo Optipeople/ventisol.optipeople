@@ -39,6 +39,14 @@ import {
   summaryParams,
   todayParams,
 } from "./overview";
+import {
+  bufferNowParams,
+  getBufferNow,
+  getMachineDay,
+  getMachineStops,
+  machineDayParams,
+  machineStopsParams,
+} from "./machines";
 import { periodSchema, requireCapability } from "./shared";
 import { getStationDay, getStationPerformance, listStations, stationDayParams, stationPeriodParams } from "./stations";
 
@@ -72,6 +80,7 @@ export {
   getManagementNotes,
   saveManagementNotes,
 } from "./management";
+export { getMachineDay, getMachineStops, getBufferNow, getBufferDay, counterLabel, COUNTER_LABELS } from "./machines";
 export {
   listMissingScanOuts,
   listIncompletePackedOrders,
@@ -177,6 +186,24 @@ export const REPORT_QUERIES = {
     capability: "reports.view",
     schema: stationPeriodParams,
     run: getStationPerformance,
+  }),
+  machine_day: query({
+    description: "One machine or the buffer on one day: running and stopped, stops with reasons, hourly counters.",
+    capability: "reports.view",
+    schema: machineDayParams,
+    run: getMachineDay,
+  }),
+  machine_stops: query({
+    description: "Machine stops per machine and reason over a period.",
+    capability: "reports.view",
+    schema: machineStopsParams,
+    run: getMachineStops,
+  }),
+  buffer_now: query({
+    description: "The buffer before assembly now: fill level against capacity, parts over 4 h and 24 h, orders waiting longest.",
+    capability: "reports.view",
+    schema: bufferNowParams,
+    run: getBufferNow,
   }),
   calc_vs_measured: query({
     description: "Calculated time against measured time per station and element type.",

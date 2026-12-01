@@ -187,6 +187,10 @@ export interface TodayStrip {
   stationsRunning: number;
   /** Active assembly and packing stations. */
   stationsTotal: number;
+  /** Machine and buffer stations with a running period around now (docs/machine-data.md). */
+  machinesRunning: number;
+  /** Active machine and buffer stations. */
+  machinesTotal: number;
 }
 
 export interface KpiSummary {
@@ -607,6 +611,8 @@ export interface OrderDetail {
   /** "Her gik det galt", "Hold øje med" or "Ingen afvigelser". */
   notesHeadline: string;
   documents: OrderDocumentInfo[];
+  /** The way of each element through the machines before the stations; empty without machine data. */
+  partPaths: OrderPartPath[];
 }
 
 export interface OrderStatusSummary {
@@ -659,6 +665,8 @@ export interface OrderRoute {
   steps: OrderStep[];
   notes: DeviationNote[];
   notesHeadline: string;
+  /** The way of each element through the machines; empty without machine data. */
+  partPaths: OrderPartPath[];
 }
 
 // ---------------------------------------------------------------------------
@@ -739,6 +747,8 @@ export interface MonthReport {
   calcVsMeasured: CalcVsMeasured;
   notes: ManagementNotes;
   missingScanOuts: number;
+  /** Stop reasons per machine in the month. Missing in snapshots frozen before the machines came. */
+  machineStops?: MachineStopsReport;
 }
 
 export interface MonthReportResult {
@@ -891,4 +901,195 @@ export interface StaffingAnalysis {
   period: Period;
   /** What is known: output per station per day. */
   days: StaffingDay[];
+}
+
+// ---------------------------------------------------------------------------
+// Machines and the buffer (docs/machine-data.md, docs/reports.md §9)
+// ---------------------------------------------------------------------------
+
+/** A running or stopped period of a machine, clipped to the day (and to now while open). */
+export interface MachineStateSpan {
+  state: "running" | "stopped";
+  startAt: Iso;
+  endAt: Iso;
+  /** Still running or stopped at `now`. */
+  open: boolean;
+  seconds: number;
+}
+
+/** A registered stop with its reason, clipped to the day. */
+export interface MachineStop {
+  startAt: Iso;
+  endAt: Iso;
+  open: boolean;
+  /** The stop's own duration as OptiCloud registered it; null while open. */
+  seconds: number | null;
+  /** "Ikke registreret" when the operator gave none. */
+  reason: string;
+  category: string | null;
+  planned: boolean;
+}
+
+/** One counter in one hour. */
+export interface MachineCounterHour {
+  counter: string;
+  /** Danish name of the counter. */
+  label: string;
+  hourStart: Iso;
+  produced: number;
+  rejected: number;
+}
+
+export interface MachineCounterTotal {
+  counter: string;
+  label: string;
+  produced: number;
+  rejected: number;
+}
+
+/** Stops of one reason at one machine over a period. */
+export interface MachineStopReason {
+  stationNo: number;
+  name: string;
+  reason: string;
+  category: string | null;
+  planned: boolean;
+  stops: number;
+  seconds: number;
+  longestSeconds: number | null;
+}
+
+export interface MachineStopsByStation {
+  stationNo: number;
+  name: string;
+  kind: string;
+  stops: number;
+  seconds: number;
+  /** The longest first. */
+  reasons: MachineStopReason[];
+}
+
+export interface MachineStopsReport {
+  period: Period;
+  stops: number;
+  seconds: number;
+  stations: MachineStopsByStation[];
+}
+
+/** One machine or the buffer on one day. */
+export interface MachineDay {
+  clock: Clock;
+  day: Day;
+  /** The station row of the day (rpt.station_day), as on Stationer. */
+  station: StationRow;
+  /** Running and stopped periods, oldest first. */
+  states: MachineStateSpan[];
+  /** Null without state data. */
+  runningSeconds: number | null;
+  stoppedSeconds: number | null;
+  /** Registered stops, oldest first. */
+  stops: MachineStop[];
+  /** The day's stops per reason, the longest first. */
+  stopReasons: MachineStopReason[];
+  /** Hourly counters, by counter and hour. */
+  counters: MachineCounterHour[];
+  /** The day's sum per counter, the main counter first. */
+  counterTotals: MachineCounterTotal[];
+  /** The counter the page charts: Schirmer snit, KMW welded, buffer ud. Null without counters. */
+  mainCounter: string | null;
+  /** The buffer station only. */
+  buffer: BufferDay | null;
+}
+
+/** The buffer's state in one 5-minute slot (list VentisolKmwBuffer). */
+export interface BufferFillPoint {
+  at: Iso;
+  percentOccupied: number | null;
+  parts: number | null;
+  elements: number | null;
+  orders: number | null;
+  oldestPartMinutes: number | null;
+  partsOver4h: number | null;
+  partsOver24h: number | null;
+}
+
+/** The buffer over one day against its capacity. */
+export interface BufferDay {
+  day: Day;
+  /** config.settings buffer_capacity, in elements. */
+  capacity: number | null;
+  fill: BufferFillPoint[];
+  peakElements: number | null;
+  peakPercent: number | null;
+  averagePercent: number | null;
+}
+
+/** An order with parts in the buffer now. */
+export interface BufferOrder {
+  orderNo: number;
+  customer: string | null;
+  caseName: string | null;
+  deliveryYear: number | null;
+  deliveryWeek: number | null;
+  dueAt: Iso | null;
+  parts: number;
+  elements: number;
+  firstInAt: Iso;
+  /** Since the first part of the order entered the buffer. */
+  waitingSeconds: number;
+  partsOver4h: number;
+  partsOver24h: number;
+}
+
+/** The buffer now: the newest fill level and the orders waiting longest. */
+export interface BufferNow {
+  /** False: no fill level and no part in the buffer yet ("Ingen data endnu"). */
+  hasData: boolean;
+  stationNo: number | null;
+  stationName: string | null;
+  /** config.settings buffer_capacity, in elements. */
+  capacity: number | null;
+  /** The slot of the newest fill level. */
+  at: Iso | null;
+  percentOccupied: number | null;
+  /** Elements in the buffer against the capacity, in percent. */
+  capacityPercent: number | null;
+  freeCompartments: number | null;
+  parts: number | null;
+  elements: number | null;
+  orders: number | null;
+  oldestPartMinutes: number | null;
+  oldestOrderNo: number | null;
+  partsOver4h: number | null;
+  partsOver24h: number | null;
+  /** The orders waiting longest, oldest first. */
+  waiting: BufferOrder[];
+  /** Orders in the buffer, before the list was cut. */
+  waitingTotal: number;
+}
+
+/** One element's way through the machines before the stations. */
+export interface OrderPartPath {
+  barcode: string;
+  position: number | null;
+  subPosition: number | null;
+  piece: number | null;
+  elementTypeName: string | null;
+  schirmerParts: number;
+  labelledFirstAt: Iso | null;
+  labelledLastAt: Iso | null;
+  weldStartAt: Iso | null;
+  weldEndAt: Iso | null;
+  weldSeconds: number | null;
+  cleanedAt: Iso | null;
+  bufferInAt: Iso | null;
+  /** Null while a part is still in the buffer. */
+  bufferOutAt: Iso | null;
+  bufferParts: number;
+  bufferOpen: number;
+  /** From buffer in to buffer out (or to now while in). */
+  bufferSeconds: number | null;
+  stationAt: Iso | null;
+  stationNo: number | null;
+  stationName: string | null;
 }

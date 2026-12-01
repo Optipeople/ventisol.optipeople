@@ -45,6 +45,9 @@ import {
   type StationRow,
   type TodayStrip,
   type BaselineSuggestion,
+  type BufferNow,
+  type MachineDay,
+  type MachineStopsReport,
 } from "@/lib/reports";
 import { compactResult } from "./compact";
 import type { ChatTool, ToolResult, ToolView, ViewColumn } from "./types";
@@ -425,6 +428,9 @@ export const REPORT_TOOL_DEFS: Record<ReportQueryName, ReportToolDef<z.ZodObject
           { label: "I risiko", value: formatNumber(t.ordersAtRisk) },
           { label: "Pakket i dag", value: formatNumber(t.ordersPackedToday) },
           { label: "Stationer i gang", value: `${formatNumber(t.stationsRunning)} af ${formatNumber(t.stationsTotal)}` },
+          ...(t.machinesTotal > 0
+            ? [{ label: "Maskiner kører", value: `${formatNumber(t.machinesRunning)} af ${formatNumber(t.machinesTotal)}` }]
+            : []),
         ],
       },
     ],
@@ -464,6 +470,118 @@ export const REPORT_TOOL_DEFS: Record<ReportQueryName, ReportToolDef<z.ZodObject
     views: (r) => [table(`Stationer ${r.period.from} til ${r.period.to}`, stationColumns, stationRows(r.rows))],
     stations: true,
     href: () => "/stationer",
+  }),
+
+  machine_day: def<MachineDay>()({
+    description:
+      "Én maskine eller bufferen før montage på én dag (Schirmer 901, KMW Svejser 902, KMW Buffer 904; se stations for numrene): stationens tal, hvornår den kørte og stod stille, stop med årsager, tællere pr. time og for bufferen fyldningen over dagen mod kapaciteten. Tid pr. stk. på bufferen er tid i bufferen pr. del.",
+    inputSchema: z.object({ stationNo, day: day("Dagen"), clock: period.clock }),
+    views: (d) => [
+      {
+        kind: "kpis",
+        title: `${d.station.name} ${d.day}`,
+        items: [
+          { label: "Gennem", value: formatNumber(d.station.countThrough) },
+          {
+            label: d.station.kind === "buffer" ? "Tid i buffer" : "Tid pr. stk.",
+            value: formatMinutes(d.station.timePerPiece.seconds),
+          },
+          { label: "Kørte", value: formatDuration(d.runningSeconds) },
+          { label: "Stod stille", value: formatDuration(d.stoppedSeconds) },
+        ],
+      },
+      ...(d.stopReasons.length > 0
+        ? [
+            {
+              kind: "bars" as const,
+              title: "Stop pr. årsag",
+              items: d.stopReasons.map((r) => ({ label: r.reason, value: r.seconds, display: formatDuration(r.seconds) })),
+            },
+          ]
+        : []),
+      ...(d.counterTotals.length > 0
+        ? [
+            table(
+              "Tællere",
+              [
+                { key: "counter", label: "Tæller" },
+                { key: "produced", label: "I alt", align: "right" },
+              ],
+              d.counterTotals.map((c) => ({ counter: c.label, produced: formatNumber(c.produced) }))
+            ),
+          ]
+        : []),
+    ],
+    href: (i) => `/stationer/${i.stationNo}?day=${i.day}`,
+  }),
+
+  machine_stops: def<MachineStopsReport>()({
+    description:
+      "Maskinstop over en periode pr. maskine og årsag (registreret i OptiCloud): antal stop, tid i alt og det længste. 'Ikke registreret' betyder at operatøren ikke valgte en årsag. Alle maskiner, eller én med stationNo.",
+    inputSchema: z.object({ from: period.from, to: period.to, stationNo: stationNo.optional() }),
+    views: (r) => [
+      table(
+        `Maskinstop ${r.period.from} til ${r.period.to}`,
+        [
+          { key: "machine", label: "Maskine" },
+          { key: "reason", label: "Årsag" },
+          { key: "stops", label: "Stop", align: "right" },
+          { key: "time", label: "Tid", align: "right" },
+        ],
+        r.stations.flatMap((s) =>
+          s.reasons.map((x) => ({
+            machine: s.name,
+            reason: x.reason,
+            stops: formatNumber(x.stops),
+            time: formatDuration(x.seconds),
+          }))
+        )
+      ),
+    ],
+    href: () => "/stationer",
+  }),
+
+  buffer_now: def<BufferNow>()({
+    description:
+      "Bufferen før montage (KMW Buffer) lige nu: hvor fyldt den er i procent og mod kapaciteten i elementer, dele over 4 og 24 timer, den ældste del og de ordrer der har ventet længst. Brug den til 'hvad ligger i bufferen' og 'hvad venter vi på'.",
+    inputSchema: z.object({
+      limit: z.number().int().min(1).max(50).optional().describe("Højst så mange ordrer. Standard 20."),
+    }),
+    views: (b) =>
+      b.hasData
+        ? [
+            {
+              kind: "kpis",
+              title: "Bufferen nu",
+              items: [
+                { label: "Fyldt", value: formatPercent(b.percentOccupied) },
+                {
+                  label: "Elementer",
+                  value: b.capacity != null ? `${formatNumber(b.elements)} af ${formatNumber(b.capacity)}` : formatNumber(b.elements),
+                },
+                { label: "Dele over 4 t", value: formatNumber(b.partsOver4h) },
+                { label: "Dele over 24 t", value: formatNumber(b.partsOver24h) },
+              ],
+            },
+            table(
+              "Ordrer der har ventet længst",
+              [
+                { key: "order", label: "Ordre" },
+                { key: "customer", label: "Kunde" },
+                { key: "parts", label: "Dele", align: "right" },
+                { key: "waiting", label: "Ventet", align: "right" },
+              ],
+              b.waiting.map((o) => ({
+                order: String(o.orderNo),
+                customer: text(o.customer),
+                parts: formatNumber(o.parts),
+                waiting: formatDuration(o.waitingSeconds),
+              })),
+              b.waitingTotal
+            ),
+          ]
+        : [{ kind: "note", text: "Ingen data fra bufferen endnu." }],
+    href: () => "/buffer",
   }),
 
   calc_vs_measured: def<CalcVsMeasured>()({

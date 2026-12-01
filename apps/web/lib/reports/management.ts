@@ -36,6 +36,7 @@ import {
   stationNoSchema,
   type ReportContext,
 } from "./shared";
+import { machineStopsOn } from "./machines";
 import { stationAttention, toStationRow, withPlaceholders, type StationRaw } from "./stations";
 import type {
   CalcVsMeasured,
@@ -277,6 +278,7 @@ async function computeMonthReport(db: Db, month: string, now: number, clock: Clo
     calcVsMeasured: buildCalcVsMeasured(period, raw.calcVsMeasured, ctx),
     notes: toNotes(raw.month, raw.notes),
     missingScanOuts: raw.missingScanOuts,
+    machineStops: await machineStopsOn(db, raw.from, raw.to, null),
   };
 }
 

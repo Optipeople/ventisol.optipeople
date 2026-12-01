@@ -313,6 +313,39 @@ interface DistributionRaw {
   normalSeconds: number | null;
 }
 
+/**
+ * One station's row for a day: from rpt.station_day, else (not active and no
+ * facts that day) a placeholder, with `configured: false` when the station is
+ * not in config.stations at all.
+ */
+export async function getStationDetailRow(
+  db: Db,
+  ctx: ReportContext,
+  stationNo: number,
+  day: string
+): Promise<StationRow> {
+  const dayRows = await stationDayOn(db, ctx, day);
+  const found = dayRows.find((r) => r.stationNo === stationNo);
+  if (found) return found;
+  const known = (await stationListOn(db)).find((s) => s.stationNo === stationNo);
+  const station = toStationRow(
+    placeholder(
+      known ?? {
+        stationNo,
+        name: `Station nr. ${stationNo}`,
+        kind: "assembly",
+        sortOrder: 0,
+        active: false,
+        normalTimes: [],
+        maxOpen: 1,
+      }
+    ),
+    ctx
+  );
+  if (!known) station.configured = false;
+  return station;
+}
+
 export const stationDetailParams = z.object({
   stationNo: stationNoSchema,
   day: daySchema,
@@ -335,27 +368,7 @@ export async function getStationDetail(
   const trendTo = addDays(startOfWeek(p.day), 6);
 
   return report(claims, p.clock, async (db, ctx) => {
-    const dayRows = await stationDayOn(db, ctx, p.day);
-    let station = dayRows.find((r) => r.stationNo === p.stationNo);
-    if (!station) {
-      // Not active in config.stations and no facts that day: a placeholder.
-      const known = (await stationListOn(db)).find((s) => s.stationNo === p.stationNo);
-      station = toStationRow(
-        placeholder(
-          known ?? {
-            stationNo: p.stationNo,
-            name: `Station nr. ${p.stationNo}`,
-            kind: "assembly",
-            sortOrder: 0,
-            active: false,
-            normalTimes: [],
-            maxOpen: 1,
-          }
-        ),
-        ctx
-      );
-      if (!known) station.configured = false;
-    }
+    const station = await getStationDetailRow(db, ctx, p.stationNo, p.day);
 
     const timelineRaw = await rows<TimelineRaw>(
       db,

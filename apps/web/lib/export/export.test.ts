@@ -9,7 +9,7 @@ import { createTestDb, testClaims, type TestDb } from "@/lib/db/testing";
 import { REPORT_QUERY_NAMES, type MissingScanOut, type ReportQueryName } from "@/lib/reports";
 import { IN_PROGRESS_ORDERS, NOW, seedConfig, seedOctober } from "@/lib/reports/test-support";
 import { cellText, formatHoursMinutes, xlsxCell } from "./cells";
-import { REPORT_EXPORTS, type ExportColumn } from "./columns";
+import { machineDayRows, REPORT_EXPORTS, type ExportColumn } from "./columns";
 import { handleExport } from "./handler";
 import { toPdf } from "./pdf";
 import { buildExport, EXPORT_ROW_CAP, exportFileName, exportInput, periodText } from "./run";
@@ -34,6 +34,9 @@ const PARAMS: Record<ReportQueryName, Record<string, string>> = {
   stations: {},
   station_day: { day: "2026-10-21" },
   station_performance: OCTOBER,
+  machine_day: { stationNo: "901", day: "2026-10-21" },
+  machine_stops: OCTOBER,
+  buffer_now: {},
   calc_vs_measured: OCTOBER,
   management_kpis: { month: "2026-10" },
   monthly_lead_time: { month: "2026-10" },
@@ -243,5 +246,39 @@ describe("against the report layer", () => {
     for (let i = 0; i < 31; i++) statuses.push((await handleExport(request("xlsx", "stations"), "xlsx", deps)).status);
     expect(statuses.slice(0, 30).every((s) => s === 200)).toBe(true);
     expect(statuses[30]).toBe(429);
+  });
+});
+
+describe("machine exports", () => {
+  it("machine_day lists periods and stops in time order, an open one without an end", () => {
+    const rows = machineDayRows({
+      station: { name: "Schirmer" },
+      states: [
+        { state: "running", startAt: "2026-11-16T05:00:00.000Z", endAt: "2026-11-16T07:00:00.000Z", open: false, seconds: 7200 },
+        { state: "stopped", startAt: "2026-11-16T07:00:00.000Z", endAt: "2026-11-16T11:00:00.000Z", open: true, seconds: 14400 },
+      ],
+      stops: [
+        {
+          startAt: "2026-11-16T07:00:00.000Z",
+          endAt: "2026-11-16T07:30:00.000Z",
+          open: false,
+          seconds: 1800,
+          reason: "Materialemangel",
+          category: null,
+          planned: false,
+        },
+      ],
+    } as unknown as Parameters<typeof machineDayRows>[0]);
+    expect(rows.map((r) => [r.what, r.endAt, r.seconds, r.reason])).toEqual([
+      ["Kører", "2026-11-16T07:00:00.000Z", 7200, null],
+      ["Stod stille", null, 14400, null],
+      ["Stop", "2026-11-16T07:30:00.000Z", 1800, "Materialemangel"],
+    ]);
+  });
+
+  it("names the machine columns in Danish", () => {
+    expect(REPORT_EXPORTS.machine_stops.columns.map((c) => c.header)).toContain("Årsag");
+    expect(REPORT_EXPORTS.buffer_now.columns.map((c) => c.header)).toContain("Ventet");
+    expect(REPORT_EXPORTS.today.columns.map((c) => c.header)).toContain("Maskiner kører");
   });
 });
