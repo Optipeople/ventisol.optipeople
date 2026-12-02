@@ -26,12 +26,17 @@ export function BufferFillChart({ day }: { day: BufferDay }) {
     const last = points[points.length - 1][0];
     series.push({ id: "capacity", label: "Kapacitet", unit: "stk.", points: [[first, day.capacity], [last, day.capacity]] });
   }
+  // overflow-clip: the chart's hidden table for screen readers has one row per
+  // reading (288 a day). A table ignores the 1px height of sr-only, so it
+  // stretched the page's scroll area by thousands of pixels. The tooltip stays
+  // inside the plot, so clipping the figure hides nothing visible.
   return (
     <TelemetryChart
       payload={{ series }}
       timeZone="Europe/Copenhagen"
       height={260}
       title="Bufferens fyldning over dagen"
+      className="overflow-clip"
     />
   );
 }
