@@ -59,6 +59,7 @@ Portal-owned data (`config.*`, `app.*`, `ai.*`, `rpt.snapshots`) lives only in S
 
 - Folder `supabase/migrations/` at the repo root, files `<yyyymmddhhmmss>_<name>.sql`, applied in name order. A file that has been applied to the hosted project is never edited: add a new one.
 - Hosted project: **`ventisol-portal`**, ref `cjfomgjoyshusxwjxrzp`, Frankfurt, in the Optipeople Supabase organisation.
+- **Applied on deploy.** `npm run build` starts with `apps/web/scripts/migrate.mjs`. On a Vercel production build (`VERCEL_ENV=production`) it applies every file not yet in `supabase_migrations.schema_migrations` (the Supabase CLI's table, version = the file's timestamp), each in its own transaction, before `next build`. A failing migration fails the build, so the previous deploy stays live. Preview, CI and local builds skip it; `MIGRATE=0` skips it in production, `MIGRATE=1` forces it elsewhere. It connects with `DATABASE_URL` or `POSTGRES_URL`, like the app.
 - Every table gets `enable row level security` and explicit policies in the migration that creates it. A table without policies is a bug. No grants to `anon` anywhere.
 - Schemas: `raw`, `core`, `doc`, `config`, `app`, `ai`, `rpt`. Nothing of ours in `public`.
 
