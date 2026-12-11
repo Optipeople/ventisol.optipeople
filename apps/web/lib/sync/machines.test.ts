@@ -36,11 +36,17 @@ import {
   KMW_BUFFER,
   KMW_FRAMES,
   KMW_PARTS,
+  LIST_MAX_PAGES,
+  type ListResult,
   parseUsUtcTime,
   runMachineReconcile,
   runMachineSync,
   SCHIRMER_PARTS,
+  STORED_SEARCH_DAYS,
+  STORED_SWEEP_PAGES_PER_RUN,
+  storedSearchDays,
   toRawListRow,
+  usDay,
 } from "./machines";
 import { resetServiceMemory } from "./opticloud-service";
 import { JOBS, PRIVATE, getPrivate, readState } from "./state";
@@ -519,16 +525,21 @@ const slots = (from: number, n: number): MasterDataRow[] =>
 /** Buffer rows from `from` up to and including `to`. */
 const slotsBetween = (from: string, to: string) => slots(Date.parse(from), (Date.parse(to) - Date.parse(from)) / 300_000 + 1);
 
+/** How the fake compares the buffer's Time texts: ordinal by default, culture-aware on request. */
+const ordinal = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+let bufferCompare = ordinal;
+
 /**
  * As OptiCloud does: the buffer list, asked for without a sort, comes sorted
  * by its Time as text ("12/1/…" < "12/10/…" < "12/2/…", "1/1/2027" first).
  */
 function serveBufferAsText(fake: FakeOptiCloud): void {
+  bufferCompare = ordinal;
   const load = fake.loadRowsPage.bind(fake);
   fake.loadRowsPage = async (tableId, page, query = {}) => {
     if (tableId === "table-VentisolKmwBuffer" && !query.orderBy) {
       const text = (r: MasterDataRow) => String(r.values.time);
-      fake.machineLists.VentisolKmwBuffer.sort((a, b) => (text(a) < text(b) ? -1 : text(a) > text(b) ? 1 : 0));
+      fake.machineLists.VentisolKmwBuffer.sort((a, b) => bufferCompare(text(a), text(b)));
     }
     return load(tableId, page, query);
   };
@@ -588,27 +599,29 @@ describe("list paging", () => {
     expect(deep.lists.VentisolKmwParts.pagesRead).toBe(4);
   });
 
-  it("reads the buffer unsorted: every page first, then page 1, the newest row's page and the last (its Time sorts as text)", async () => {
+  it("reads the buffer unsorted: every page on the first run, then page 1, the pages of today and yesterday and the last; the sweep hourly", async () => {
     cloud.sortsAsText.add("Time");
     const spy = vi.spyOn(cloud, "loadRowsPage");
     // 08:00 to 11:55 UTC, stored oldest first (this fake serves an unsorted list as stored).
     cloud.machineLists.VentisolKmwBuffer = slots(Date.parse("2026-12-01T08:00:00Z"), 48);
     const first = await runMachineSync({ now: NOW, access: cloud.access, backfillFrom: "2026-11-01" });
-    expect(first.lists.VentisolKmwBuffer).toMatchObject({ inserted: 48, pagesRead: 10, backfillPage: null, sweepPage: null, hotPage: 10 });
-    expect(first.lists.VentisolKmwBuffer.truncated).toBeUndefined();
+    expect(first.lists.VentisolKmwBuffer).toMatchObject({ inserted: 48, pagesRead: 10, backfillPage: null, sweepPage: null, sweptAt: new Date(NOW).toISOString() });
+    expect(first.lists.VentisolKmwBuffer.dayPages).toMatchObject({ "12/1/2026": 1 });
     expect(spy.mock.calls.filter((c) => c[0] === "table-VentisolKmwBuffer").every((c) => c[2] === undefined)).toBe(true);
 
     cloud.pageCalls = [];
     cloud.machineLists.VentisolKmwBuffer.push(...slots(Date.parse("2026-12-01T12:00:00Z"), 1));
     const second = await runMachineSync({ now: NOW + 60_000, access: cloud.access, backfillFrom: "2026-11-01" });
     expect(second.lists.VentisolKmwBuffer.inserted).toBe(1);
-    expect(cloud.listPagesRead("VentisolKmwBuffer")).toEqual([1, 9, 10]);
+    // Page 1, today's pages from where it was found (1, and on while page after page holds it), the last page; no sweep.
+    expect(cloud.listPagesRead("VentisolKmwBuffer")).toEqual([1, 2, 3, 4, 5, 6, 7, 10]);
     expect(await count("raw.kmw_buffer")).toBe(49);
 
-    // Five minutes after the sweep, the next one.
+    // An hour after the last sweep, the next one: the pages this run has not read yet (a few a run at most).
     cloud.pageCalls = [];
-    await runMachineSync({ now: NOW + 5 * 60_000, access: cloud.access, backfillFrom: "2026-11-01" });
-    expect(cloud.listPagesRead("VentisolKmwBuffer").sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    const swept = await runMachineSync({ now: NOW + 60 * 60_000, access: cloud.access, backfillFrom: "2026-11-01" });
+    expect(cloud.listPagesRead("VentisolKmwBuffer")).toEqual([1, 2, 3, 4, 5, 6, 7, 10, 8, 9]);
+    expect(swept.lists.VentisolKmwBuffer).toMatchObject({ sweepPage: null, sweptAt: new Date(NOW + 60 * 60_000).toISOString() });
   });
 
   it("continues a first read cut short by the page limit on the next runs", async () => {
@@ -635,11 +648,36 @@ describe("buffer list served sorted by its Time as text", () => {
     runMachineSync({ now, access: cloud.access, backfillFrom: "2026-11-25", ...extra });
   const newest = async () =>
     (await db.withService((q) => q.query<{ t: Date }>("select max(slot_time) as t from raw.kmw_buffer")))[0].t.toISOString();
+  const bufferMemory = async () => ((await state())?.detail.lists as Record<string, ListResult>)[BUFFER];
+  /** Sets the buffer's memory in app.sync_state, as a run of older code left it. */
+  const setMemory = (memory: Record<string, unknown>, lastDeepAt: number) =>
+    db.withService((q) =>
+      q.query(
+        `update app.sync_state
+            set detail = jsonb_set(jsonb_set(detail, '{lists,VentisolKmwBuffer}', $1::jsonb), '{lastDeepAt}', to_jsonb($2::text))
+          where name = $3`,
+        [JSON.stringify(memory), new Date(lastDeepAt).toISOString(), JOBS.machines]
+      )
+    );
 
   beforeEach(async () => {
     await db.withService((q) => q.query("update config.stations set active = false"));
     cloud = new FakeOptiCloud();
     serveBufferAsText(cloud);
+  });
+
+  it("sorts the date parts alike ordinally and by culture, and looks for today, yesterday and back to the newest row", () => {
+    const days = ["1/1/2027", "12/1/2026", "12/10/2026", "12/11/2026", "12/2/2026", "12/31/2026", "12/9/2026", "2/1/2027"];
+    expect([...days].sort()).toEqual(days);
+    expect([...days].sort((a, b) => a.localeCompare(b))).toEqual(days);
+    expect(usDay(Date.parse("2027-01-01T00:00:00Z"))).toBe("1/1/2027");
+    const now = Date.parse("2026-12-11T09:01:00Z");
+    expect(storedSearchDays(now, null)).toEqual(["12/11/2026", "12/10/2026"]);
+    expect(storedSearchDays(now, Date.parse("2026-12-09T23:55:00Z"))).toEqual(["12/11/2026", "12/10/2026", "12/9/2026"]);
+    // A row from the future counts as today; a long gap is left to the sweep.
+    expect(storedSearchDays(now, Date.parse("2026-12-25T00:00:00Z"))).toEqual(["12/11/2026", "12/10/2026"]);
+    expect(storedSearchDays(now, Date.parse("2026-11-01T00:00:00Z"))).toHaveLength(STORED_SEARCH_DAYS);
+    expect(storedSearchDays(Date.parse("2027-01-01T00:01:00Z"), null)).toEqual(["1/1/2027", "12/31/2026"]);
   });
 
   it("recovers every row after 9 Dec 23:55 on the first run after the fix, though no deep read is due", async () => {
@@ -650,15 +688,7 @@ describe("buffer list served sorted by its Time as text", () => {
 
     // Production's state: what the old code kept, and a deep read a minute ago.
     const now = Date.parse("2026-12-11T09:01:00Z");
-    await db.withService((q) =>
-      q.query(
-        `update app.sync_state
-            set detail = jsonb_set(jsonb_set(detail, '{lists,VentisolKmwBuffer}', '{"status":"ok","pagesRead":2,"rowsRead":400,"inserted":0,"changed":0,"backfillPage":null}'::jsonb),
-                                   '{lastDeepAt}', to_jsonb($1::text))
-          where name = $2`,
-        [new Date(now - 60_000).toISOString(), JOBS.machines]
-      )
-    );
+    await setMemory({ status: "ok", pagesRead: 2, rowsRead: 400, inserted: 0, changed: 0, backfillPage: null }, now - 60_000);
     cloud.machineLists[BUFFER].push(...slotsBetween("2026-12-10T00:00:00Z", "2026-12-11T09:00:00Z"));
     const r = await runAt(now);
     // As text, the new days sort in after "12/1/…": the last pages still end with 9 December.
@@ -668,44 +698,65 @@ describe("buffer list served sorted by its Time as text", () => {
     expect(await newest()).toBe("2026-12-11T09:00:00.000Z");
   });
 
-  it("finds the rows of 10 December, which sort in right after 1 December", async () => {
-    cloud.pageSize = 200;
+  it("recovers every row after 9 Dec 23:55 by the day search alone, when the list is longer than a run's page limit and no sweep is due", async () => {
+    cloud.pageSize = 100;
     cloud.machineLists[BUFFER] = slotsBetween("2026-12-01T00:00:00Z", "2026-12-09T23:55:00Z");
-    const t0 = Date.parse("2026-12-10T00:00:00Z");
-    const first = await runAt(t0);
-    expect(first.lists[BUFFER]).toMatchObject({ inserted: 9 * 288, pagesRead: 13, hotPage: 12 });
+    for (let t = Date.parse("2026-12-10T00:00:00Z"); (await count("raw.kmw_buffer")) < 9 * 288; t += 60_000) await runAt(t);
 
-    cloud.machineLists[BUFFER].push(...slotsBetween("2026-12-10T00:00:00Z", "2026-12-10T00:30:00Z"));
-    // A run between sweeps reads page 1, the 9 December pages and the last: not page 2, where they are.
+    const now = Date.parse("2026-12-11T09:01:00Z");
+    // A sweep got through a minute ago, and remembered no day pages.
+    await setMemory({ status: "ok", pagesRead: 1, rowsRead: 50, inserted: 0, changed: 0, sweepPage: null, sweptAt: new Date(now - 60_000).toISOString() }, now - 60_000);
+    cloud.machineLists[BUFFER].push(...slotsBetween("2026-12-10T00:00:00Z", "2026-12-11T09:00:00Z"));
+    expect(Math.ceil(cloud.machineLists[BUFFER].length / 100)).toBeGreaterThan(LIST_MAX_PAGES);
     cloud.pageCalls = [];
-    const between = await runAt(t0 + 60_000);
-    expect(cloud.listPagesRead(BUFFER)).toEqual([1, 11, 12, 13]);
-    expect(between.lists[BUFFER].inserted).toBe(0);
-    // The sweep five minutes after the last one gets them.
-    const swept = await runAt(t0 + 5 * 60_000);
-    expect(swept.lists[BUFFER]).toMatchObject({ inserted: 7, hotPage: 2 });
-    expect(await newest()).toBe("2026-12-10T00:30:00.000Z");
-
-    // From now on 10 December's page is read every run.
-    cloud.machineLists[BUFFER].push(...slots(Date.parse("2026-12-10T00:35:00Z"), 1));
-    const next = await runAt(t0 + 6 * 60_000);
-    expect(next.lists[BUFFER].inserted).toBe(1);
-    expect(await newest()).toBe("2026-12-10T00:35:00.000Z");
+    const r = await runAt(now);
+    expect(r.lists[BUFFER]).toMatchObject({ status: "ok", inserted: 24 * 12 + 9 * 12 + 1, sweepPage: null });
+    expect(r.lists[BUFFER].pagesRead).toBeLessThan(LIST_MAX_PAGES);
+    expect(await count("raw.kmw_buffer")).toBe(10 * 288 + 9 * 12 + 1);
   });
 
-  it("finds the rows of 1 January, which sort in before December on page 1", async () => {
+  for (const order of ["ordinal", "culture"] as const) {
+    it(`finds the rows of 10 December, which sort in right after 1 December, every run (served in ${order} order)`, async () => {
+      if (order === "culture") bufferCompare = (a, b) => a.localeCompare(b);
+      cloud.pageSize = 200;
+      cloud.machineLists[BUFFER] = slotsBetween("2026-12-01T00:00:00Z", "2026-12-09T23:55:00Z");
+      const t0 = Date.parse("2026-12-10T00:00:00Z");
+      const first = await runAt(t0);
+      expect(first.lists[BUFFER]).toMatchObject({ inserted: 9 * 288, sweepPage: null });
+
+      cloud.machineLists[BUFFER].push(...slotsBetween("2026-12-10T00:00:00Z", "2026-12-10T00:30:00Z"));
+      cloud.pageCalls = [];
+      const next = await runAt(t0 + 60_000);
+      // No sweep: page 1, where 10 December goes (page 2), the 9 December pages and the last.
+      expect(next.lists[BUFFER].inserted).toBe(7);
+      expect(cloud.listPagesRead(BUFFER)).toContain(2);
+      expect(next.lists[BUFFER].pagesRead).toBeLessThanOrEqual(6);
+      expect(next.lists[BUFFER].dayPages).toMatchObject({ "12/10/2026": 2 });
+      expect(await newest()).toBe("2026-12-10T00:30:00.000Z");
+
+      for (let i = 1; i <= 3; i++) {
+        cloud.machineLists[BUFFER].push(...slots(Date.parse("2026-12-10T00:30:00Z") + i * 300_000, 1));
+        const r = await runAt(t0 + (1 + i) * 60_000);
+        expect(r.lists[BUFFER].inserted).toBe(1);
+      }
+      expect(await newest()).toBe("2026-12-10T00:45:00.000Z");
+    });
+  }
+
+  it("finds the rows of 1 January, which sort in before December on page 1, and a late row of 31 December", async () => {
     cloud.pageSize = 50;
-    cloud.machineLists[BUFFER] = slotsBetween("2026-12-30T00:00:00Z", "2026-12-31T23:55:00Z");
+    cloud.machineLists[BUFFER] = slotsBetween("2026-12-30T00:00:00Z", "2026-12-31T23:50:00Z");
     const t0 = Date.parse("2027-01-01T00:00:00Z");
     await runAt(t0);
-    expect(await count("raw.kmw_buffer")).toBe(2 * 288);
+    expect(await count("raw.kmw_buffer")).toBe(2 * 288 - 1);
 
-    cloud.machineLists[BUFFER].push(...slotsBetween("2027-01-01T00:00:00Z", "2027-01-01T00:20:00Z"));
+    cloud.machineLists[BUFFER].push(...slotsBetween("2026-12-31T23:55:00Z", "2027-01-01T00:20:00Z"));
     cloud.pageCalls = [];
     const r = await runAt(t0 + 60_000);
     expect(String(cloud.machineLists[BUFFER][0].values.time)).toBe("1/1/2027 12:00:00 AM");
     expect(cloud.listPagesRead(BUFFER)[0]).toBe(1);
-    expect(r.lists[BUFFER]).toMatchObject({ inserted: 5, hotPage: 1 });
+    expect(r.lists[BUFFER]).toMatchObject({ inserted: 6, sweepPage: null });
+    expect(r.lists[BUFFER].dayPages).toMatchObject({ "1/1/2027": 1 });
     expect(await newest()).toBe("2027-01-01T00:20:00.000Z");
 
     cloud.machineLists[BUFFER].push(...slots(Date.parse("2027-01-01T00:25:00Z"), 1));
@@ -713,24 +764,89 @@ describe("buffer list served sorted by its Time as text", () => {
     expect(await count("raw.kmw_buffer")).toBe(2 * 288 + 6);
   });
 
-  it("flags a list longer than a run's page limit, and the next run finishes the sweep", async () => {
+  it("finds a new day's rows every run within a few pages when the list is longer than a run's page limit, sweeping only a few pages a run", async () => {
+    cloud.pageSize = 100;
+    cloud.machineLists[BUFFER] = slotsBetween("2026-12-01T00:00:00Z", "2026-12-09T23:55:00Z");
+    const total = () => Math.ceil(cloud.machineLists[BUFFER].length / 100);
+    expect(total()).toBeGreaterThan(LIST_MAX_PAGES);
+    // The first sweep takes a run's page limit a run, and goes on next run.
+    let t = Date.parse("2026-12-10T00:00:00Z");
+    const firstRun = await runAt(t);
+    expect(firstRun.lists[BUFFER]).toMatchObject({ pagesRead: LIST_MAX_PAGES, sweptAt: null });
+    expect(firstRun.lists[BUFFER].sweepPage).toBeGreaterThan(1);
+    for (let i = 0; i < 5 && (await bufferMemory()).sweptAt == null; i++) await runAt((t += 60_000));
+    expect(await count("raw.kmw_buffer")).toBe(9 * 288);
+    const sweptAt = Date.parse((await bufferMemory()).sweptAt!);
+
+    // An hour on, through the next sweep: a new row each minute, each found in the run after.
+    let slot = Date.parse("2026-12-10T00:00:00Z");
+    t = sweptAt + 60 * 60_000 - 5 * 60_000;
+    const sweepPages: (number | null | undefined)[] = [];
+    for (let i = 0; i < 12; i++) {
+      cloud.machineLists[BUFFER].push(...slots(slot, 1));
+      slot += 300_000;
+      cloud.pageCalls = [];
+      const r = await runAt((t += 60_000));
+      expect(r.lists[BUFFER]).toMatchObject({ status: "ok", inserted: 1 });
+      // Page 1, a page or two of 10 December, the 9 December pages, the last; plus a few sweep pages.
+      expect(r.lists[BUFFER].pagesRead).toBeLessThanOrEqual(9 + STORED_SWEEP_PAGES_PER_RUN);
+      expect(cloud.listPagesRead(BUFFER)).toContain(r.lists[BUFFER].dayPages!["12/10/2026"]);
+      sweepPages.push(r.lists[BUFFER].sweepPage);
+    }
+    // The sweep started and went on, a few pages a run, without holding the day search back.
+    expect(sweepPages.slice(0, 4)).toEqual([null, null, null, null]);
+    const going = sweepPages.slice(4, -1) as number[];
+    expect(going.length).toBeGreaterThan(3);
+    expect(going.every((p, i) => p > 1 && (i === 0 || p > going[i - 1]))).toBe(true);
+    // ...and got through.
+    expect(sweepPages.at(-1)).toBeNull();
+    expect(Date.parse((await bufferMemory()).sweptAt!)).toBe(t);
+    expect(await count("raw.kmw_buffer")).toBe(9 * 288 + 12);
+  });
+
+  it("is not pinned by a row from the future: the days to look for come from our clock", async () => {
+    cloud.pageSize = 100;
+    cloud.machineLists[BUFFER] = slotsBetween("2026-12-01T00:00:00Z", "2026-12-09T23:55:00Z");
+    // A gateway with its clock two weeks fast wrote one row.
+    cloud.machineLists[BUFFER].push(...slots(Date.parse("2026-12-25T10:00:00Z"), 1));
+    let t = Date.parse("2026-12-10T00:00:00Z");
+    while ((await count("raw.kmw_buffer")) < 9 * 288 + 1) await runAt((t += 60_000));
+    expect(await newest()).toBe("2026-12-25T10:00:00.000Z");
+    for (let i = 0; i < 3; i++) {
+      cloud.machineLists[BUFFER].push(...slots(Date.parse("2026-12-10T00:00:00Z") + i * 300_000, 1));
+      const r = await runAt((t += 60_000));
+      expect(r.lists[BUFFER].inserted).toBe(1);
+      expect(Object.keys(r.lists[BUFFER].dayPages ?? {})).toEqual(["12/10/2026", "12/9/2026"]);
+    }
+    expect(await count("raw.kmw_buffer")).toBe(9 * 288 + 1 + 3);
+  });
+
+  it("retries a failing page on the next runs, skips it after a few tries, and still reads the pages after it", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     cloud.pageSize = 5;
-    cloud.machineLists[BUFFER] = slots(Date.parse("2026-12-01T00:00:00Z"), 120);
+    cloud.machineLists[BUFFER] = slots(Date.parse("2026-12-01T00:00:00Z"), 60);
+    const BAD = 9;
+    const load = cloud.loadRowsPage.bind(cloud);
+    cloud.loadRowsPage = async (tableId, page, query) => {
+      if (tableId === `table-${BUFFER}` && page === BAD) throw new Error("page 9 is broken");
+      return load(tableId, page, query);
+    };
     const t0 = Date.parse("2026-12-01T12:00:00Z");
     const first = await runAt(t0);
-    expect(first.lists[BUFFER]).toMatchObject({ truncated: true, sweepPage: 21, pagesRead: 20, sweptAt: null });
-    expect(first.lists[BUFFER].warning).toMatch(/24 pages.*limit of 20 pages/);
-    expect(warn).toHaveBeenCalled();
-    expect(await count("raw.kmw_buffer")).toBe(100);
-    expect((await state())?.detail.lists).toMatchObject({ [BUFFER]: { truncated: true, sweepPage: 21 } });
+    expect(first.lists[BUFFER]).toMatchObject({ status: "ok", sweepPage: BAD, sweptAt: null, failedPages: { [BAD]: 1 } });
+    expect(first.lists[BUFFER].warning).toMatch(/page 9 failed \(try 1 of 3\)/);
+    // The pages after it in the same batch are stored.
+    expect(await count("raw.kmw_buffer")).toBeGreaterThan(8 * 5);
+    expect(await bufferMemory()).toMatchObject({ sweepPage: BAD, failedPages: { [BAD]: 1 } });
 
-    cloud.pageCalls = [];
     const second = await runAt(t0 + 60_000);
-    expect(cloud.listPagesRead(BUFFER).sort((a, b) => a - b)).toEqual([1, 21, 22, 23, 24]);
-    expect(second.lists[BUFFER]).toMatchObject({ sweepPage: null, sweptAt: new Date(t0 + 60_000).toISOString() });
-    expect(second.lists[BUFFER].truncated).toBeUndefined();
-    expect(await count("raw.kmw_buffer")).toBe(120);
+    expect(second.lists[BUFFER]).toMatchObject({ sweepPage: BAD, failedPages: { [BAD]: 2 } });
+
+    const third = await runAt(t0 + 2 * 60_000);
+    expect(third.lists[BUFFER]).toMatchObject({ status: "ok", sweepPage: null, sweptAt: new Date(t0 + 2 * 60_000).toISOString(), failedPages: null });
+    expect(third.lists[BUFFER].warning).toMatch(/page 9 failed 3 times in a row and is skipped/);
+    expect(await count("raw.kmw_buffer")).toBe(60 - 5);
+    expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
 });

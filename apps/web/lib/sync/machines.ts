@@ -30,12 +30,27 @@
 // The buffer (storedOrder) cannot be sorted: its Time is US-format text, and
 // OptiCloud serves it sorted as that text ("12/1/…" < "12/10/…" < "12/2/…",
 // "1/1/2027" first of all), so new rows land in the middle of the list or on
-// page 1, not on the last page. It is therefore swept: every page, at most
-// every STORED_SWEEP_INTERVAL_MS (and on the first run, the reconcile and
-// while a sweep is unfinished). A sweep cut short by the page limit or the
-// deadline goes on from detail.lists[name].sweepPage next run and is flagged
-// (truncated, warning). Between sweeps a run reads page 1, the page that
-// held the newest row (hotPage) and its neighbours, and the last page.
+// page 1, not on the last page. Every run therefore looks the new rows up by
+// their day: the date part of the text ("12/10/2026") of today, yesterday
+// and each day back to the newest stored row (at most STORED_SEARCH_DAYS)
+// is found by a binary search over the pages, from the page it was on last
+// run (detail.lists[name].dayPages), and every page holding it is read; a
+// day with no rows yet has the two pages it would go in between read. The
+// date parts hold only digits and "/", which sort alike whether OptiCloud
+// compares ordinally or by culture ("/" below the digits), and a day's rows
+// are contiguous whatever the order of the times within it. Page 1 and the
+// last page are read every run too. Times from the future (a gateway's clock)
+// cannot steer this: the days come from our clock.
+//
+// As a backstop the list is also swept, every page, from
+// STORED_SWEEP_INTERVAL_MS after the last sweep got through: a few pages a
+// run (STORED_SWEEP_PAGES_PER_RUN, in at most half of the run's time left),
+// going on from detail.lists[name].sweepPage. The first sweep and the
+// reconcile take as many pages as the run's limit allows. A page that fails
+// is retried next run (sweepPage goes back to it, detail.lists[name].
+// failedPages counts the tries) and skipped with a warning after
+// STORED_PAGE_TRIES, so one bad page cannot hold the pages after it back;
+// the pages that loaded are stored either way.
 //
 // A list that does not exist yet is "no_table", not an error.
 //
@@ -72,7 +87,7 @@ import {
   type StatesSource,
   windowOf,
 } from "./machine-api";
-import { getOptiCloud, type OptiCloudSource, type ServiceAccess } from "./opticloud-service";
+import { getOptiCloud, type OptiCloudSource, type ServiceAccess, type SourcePage } from "./opticloud-service";
 import { asInt, asText, failureStatus, recordNoAccess, walkPages } from "./scans";
 import {
   errorText,
@@ -100,10 +115,18 @@ export const LIST_DEEP_INTERVAL_MS = 5 * 60_000;
 export const OPEN_PART_MAX_AGE_MS = 7 * 86_400_000;
 /** Pages one list reads at most per run (500 rows each). */
 export const LIST_MAX_PAGES = 20;
-/** A storedOrder list is read in full at most this often (and a run between reads its likely newest pages). */
-export const STORED_SWEEP_INTERVAL_MS = 5 * 60_000;
+/** A storedOrder list is swept again (a backstop to the day search) this long after the last sweep got through. */
+export const STORED_SWEEP_INTERVAL_MS = 60 * 60_000;
 /** Pages a sweep asks for at once. */
 export const STORED_SWEEP_CONCURRENCY = 3;
+/** Pages a minute run gives the sweep (the first sweep and the reconcile take the run's page limit). */
+export const STORED_SWEEP_PAGES_PER_RUN = 3;
+/** Days back (today included) the day search of a storedOrder list looks for. */
+export const STORED_SEARCH_DAYS = 7;
+/** Pages either side of the page the search hit that one day's rows are followed onto (a day is under 2 pages of 500 rows). */
+export const STORED_DAY_SPREAD_PAGES = 6;
+/** Tries (one a run) a sweep gives a failing page before it skips it. */
+export const STORED_PAGE_TRIES = 3;
 /** Days the reconcile reads again. */
 export const RECONCILE_MACHINE_DAYS = 7;
 /** Days of machine API backfill per machine per run. */
@@ -589,11 +612,11 @@ export interface ListResult {
   sweepPage?: number | null;
   /** storedOrder: ISO time the last sweep got through every page. */
   sweptAt?: string | null;
-  /** storedOrder: the page the newest row was last seen on, and its time (ISO). */
-  hotPage?: number | null;
-  hotTime?: string | null;
-  /** storedOrder: this run's sweep did not get through (page limit or deadline). */
-  truncated?: boolean;
+  /** storedOrder: the first page each searched day ("12/10/2026") was found on, the next run's starting guess. */
+  dayPages?: Record<string, number> | null;
+  /** storedOrder: pages the sweep failed to read, and how often in a row. */
+  failedPages?: Record<string, number> | null;
+  /** storedOrder: pages that failed or were skipped this run. */
   warning?: string;
   error?: string;
 }
@@ -602,17 +625,22 @@ interface ListMemory {
   backfillPage?: number | null;
   sweepPage?: number | null;
   sweptAt?: string | null;
-  hotPage?: number | null;
-  hotTime?: string | null;
+  dayPages?: Record<string, number> | null;
+  failedPages?: Record<string, number> | null;
 }
 
-async function listFloor(spec: ListSpec, now: number, deep: boolean, wide: number | null): Promise<{ floor: number; empty: boolean }> {
+async function listFloor(
+  spec: ListSpec,
+  now: number,
+  deep: boolean,
+  wide: number | null
+): Promise<{ floor: number; empty: boolean; newest: number | null }> {
   return withService(async (db) => {
     const rows = await db.query<{ newest: Date | string | null; n: number | string }>(
       `select max(${qi(spec.timeColumn)}) as newest, count(*) as n from ${spec.table}`
     );
     const newest = rows[0]?.newest == null ? null : new Date(rows[0].newest).getTime();
-    if (Number(rows[0]?.n ?? 0) === 0) return { floor: Number.NEGATIVE_INFINITY, empty: true };
+    if (Number(rows[0]?.n ?? 0) === 0) return { floor: Number.NEGATIVE_INFINITY, empty: true, newest: null };
     let floor = Math.min(newest ?? now, now) - LIST_MARGIN_MS;
     if (deep) floor = Math.min(floor, now - LIST_DEEP_WINDOW_MS);
     if (wide != null) floor = Math.min(floor, now - wide);
@@ -624,7 +652,7 @@ async function listFloor(spec: ListSpec, now: number, deep: boolean, wide: numbe
       );
       if (open[0]?.oldest != null) floor = Math.min(floor, new Date(open[0].oldest).getTime() - LIST_MARGIN_MS);
     }
-    return { floor, empty: false };
+    return { floor, empty: false, newest };
   });
 }
 
@@ -654,7 +682,7 @@ export async function syncList(
   if (spec.storedOrder) {
     // Kept as they were should the run fail.
     const m = options.memory;
-    Object.assign(result, { sweepPage: m.sweepPage ?? null, sweptAt: m.sweptAt ?? null, hotPage: m.hotPage ?? null, hotTime: m.hotTime ?? null });
+    Object.assign(result, { sweepPage: m.sweepPage ?? null, sweptAt: m.sweptAt ?? null, dayPages: m.dayPages ?? null, failedPages: m.failedPages ?? null });
     backfillPage = null;
   }
   try {
@@ -662,7 +690,7 @@ export async function syncList(
     if (!tableId) return { ...result, status: "no_table", backfillPage: null };
     const load = (page: number) =>
       spec.storedOrder ? source.loadRowsPage(tableId, page) : source.loadRowsPage(tableId, page, { orderBy: spec.orderBy, ascending: false });
-    const { floor, empty } = await listFloor(spec, now, options.deep, options.wideMs ?? null);
+    const { floor, empty, newest } = await listFloor(spec, now, options.deep, options.wideMs ?? null);
     const backfillFloor = dayStart(options.backfillFrom ?? BACKFILL_FROM_DAY);
 
     let parsed = 0;
@@ -698,60 +726,17 @@ export async function syncList(
     };
 
     if (spec.storedOrder) {
-      // Sorted as text, new rows can be on any page (head of this file).
-      const first = await load(1);
-      const total = first.totalPage;
-      let hotTime = Date.parse(result.hotTime ?? "");
-      if (Number.isNaN(hotTime)) hotTime = Number.NEGATIVE_INFINITY;
-      const takePage = async (page: number, rows: MasterDataRow[]) => {
-        result.pagesRead++;
-        const outcome = await take(rows, false);
-        if (outcome.maxTime != null && outcome.maxTime >= hotTime) {
-          hotTime = outcome.maxTime;
-          result.hotPage = page;
-          result.hotTime = new Date(hotTime).toISOString();
-        }
-      };
-      const sweptAt = Date.parse(result.sweptAt ?? "");
-      const sweepDue =
-        total == null ||
-        empty ||
-        options.wideMs != null ||
-        result.sweepPage != null ||
-        Number.isNaN(sweptAt) ||
-        now - sweptAt >= STORED_SWEEP_INTERVAL_MS;
-      if (sweepDue) {
-        const start = options.wideMs != null ? 1 : Math.max(1, result.sweepPage ?? 1);
-        // Page 1 is here already; on a continued sweep it is taken too (from 1 January it holds the newest rows).
-        if (start > 1) await takePage(1, first.rows);
-        const walk = await walkPages({
-          load: (page) => (page === 1 ? Promise.resolve(first) : load(page)),
-          startPage: start,
-          maxPages: Math.max(1, maxPages - result.pagesRead),
-          deadline,
-          concurrency: STORED_SWEEP_CONCURRENCY,
-          onPage: async (page, rows) => (await takePage(page, rows), "continue"),
-        });
-        if (walk.reason === "budget") {
-          result.sweepPage = walk.nextPage;
-          result.truncated = true;
-          const why = result.pagesRead >= maxPages ? `the limit of ${maxPages} pages a run` : "the run's deadline";
-          result.warning = `${spec.list}: ${total ?? "?"} pages; the sweep stopped at ${why} and goes on from page ${walk.nextPage} next run.`;
-          console.warn(`Machine sync: ${result.warning}`);
-        } else {
-          result.sweepPage = null;
-          result.sweptAt = new Date(now).toISOString();
-        }
-      } else {
-        // Between sweeps: page 1, the newest row's page and its neighbours, the last page.
-        const hot = result.hotPage;
-        await takePage(1, first.rows);
-        const pages = new Set<number>(hot != null ? [hot - 1, hot, hot + 1, total] : [total - 1, total]);
-        for (const page of [...pages].filter((p) => p > 1 && p <= total).sort((a, b) => a - b)) {
-          if (result.pagesRead >= maxPages || Date.now() >= deadline) break;
-          await takePage(page, (await load(page)).rows);
-        }
-      }
+      await readStoredList({
+        spec,
+        load,
+        take: (rows) => take(rows, false),
+        result,
+        now,
+        deadline,
+        maxPages,
+        wide: options.wideMs != null,
+        newest,
+      });
       return { ...result, backfillPage: null };
     }
 
@@ -824,6 +809,230 @@ export async function syncList(
     result.error = errorText(err);
   }
   return { ...result, backfillPage };
+}
+
+// --- storedOrder lists (the buffer) ---
+
+const DAY_MS = 86_400_000;
+
+/** The date part of a US-format time as the gateway writes it: "12/10/2026" of "12/10/2026 1:05:00 PM". */
+function usDayOf(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const day = raw.trim().split(/\s+/)[0];
+  return /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(day) ? day : null;
+}
+
+/** The UTC day of `ms` as the gateway writes its date part ("1/1/2027"). */
+export function usDay(ms: number): string {
+  const t = new Date(ms);
+  return `${t.getUTCMonth() + 1}/${t.getUTCDate()}/${t.getUTCFullYear()}`;
+}
+
+/**
+ * The days a run looks for, today first: today, yesterday and every day back
+ * to the newest stored row (at most STORED_SEARCH_DAYS). A stored row from
+ * the future counts as today.
+ */
+export function storedSearchDays(now: number, newest: number | null): string[] {
+  const today = Math.floor(now / DAY_MS) * DAY_MS;
+  let from = newest == null ? today - DAY_MS : Math.floor(Math.min(newest, now) / DAY_MS) * DAY_MS;
+  from = Math.min(Math.max(from, today - (STORED_SEARCH_DAYS - 1) * DAY_MS), today - DAY_MS);
+  const days: string[] = [];
+  for (let t = today; t >= from; t -= DAY_MS) days.push(usDay(t));
+  return days;
+}
+
+/** Plain (ordinal) order of two date parts; they hold only digits and "/", which collations sort alike. */
+const compareDay = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The lowest and highest date part on a page, null when no row has one. */
+function dayRange(spec: ListSpec, rows: MasterDataRow[]): { min: string; max: string } | null {
+  let min: string | null = null;
+  let max: string | null = null;
+  for (const row of rows) {
+    const day = usDayOf(getValue(row.values ?? {}, spec.orderBy));
+    if (day == null) continue;
+    if (min == null || compareDay(day, min) < 0) min = day;
+    if (max == null || compareDay(day, max) > 0) max = day;
+  }
+  return min == null || max == null ? null : { min, max };
+}
+
+/**
+ * Finds the pages of one day in a list sorted by the text of its time and
+ * reads them all (`read` stores each page it loads). Starts at `hint` (where
+ * the day was last run), then searches by halves. Returns the first page of
+ * the day, or where it would go when it has no rows yet; null when a page
+ * without readable times stopped the search.
+ */
+async function findDay(
+  spec: ListSpec,
+  day: string,
+  total: number,
+  hint: number | null,
+  read: (page: number) => Promise<MasterDataRow[]>,
+  more: () => boolean
+): Promise<number | null> {
+  const range = async (page: number) => dayRange(spec, await read(page));
+  let lo = 1;
+  let hi = total;
+  let probe = hint != null && hint >= 1 && hint <= total ? hint : Math.ceil((lo + hi) / 2);
+  while (lo <= hi && more()) {
+    const r = await range(probe);
+    if (r == null) return null;
+    if (compareDay(r.max, day) < 0) lo = probe + 1;
+    else if (compareDay(r.min, day) > 0) hi = probe - 1;
+    else {
+      // The day may go on over the pages either side.
+      let first = probe;
+      let edge = r;
+      for (let n = 0; n < STORED_DAY_SPREAD_PAGES && first > 1 && edge.min === day && more(); n++) {
+        const next = await range(first - 1);
+        if (next == null || compareDay(next.max, day) < 0) break;
+        first--;
+        edge = next;
+      }
+      let last = probe;
+      edge = r;
+      for (let n = 0; n < STORED_DAY_SPREAD_PAGES && last < total && edge.max === day && more(); n++) {
+        const next = await range(++last);
+        if (next == null) break;
+        edge = next;
+      }
+      return first;
+    }
+    probe = Math.floor((lo + hi) / 2);
+  }
+  // Not there (yet): its rows would go in between pages hi and lo.
+  for (const page of [hi, lo]) if (page >= 1 && page <= total && more()) await read(page);
+  return Math.min(Math.max(lo, 1), total);
+}
+
+interface StoredContext {
+  spec: ListSpec;
+  load: (page: number) => Promise<SourcePage>;
+  take: (rows: MasterDataRow[]) => Promise<unknown>;
+  result: ListResult;
+  now: number;
+  deadline: number;
+  maxPages: number;
+  /** The reconcile: the sweep starts over from page 1. */
+  wide: boolean;
+  /** The newest stored row (ms), null when none. */
+  newest: number | null;
+}
+
+/** Reads a storedOrder list: the day search every run, the sweep when due (head of this file). Fills `result`. */
+async function readStoredList(c: StoredContext): Promise<void> {
+  const { spec, result, now, deadline, maxPages } = c;
+  const pages = new Map<number, MasterDataRow[]>();
+  const warnings: string[] = [];
+  const keep = async (page: number, rows: MasterDataRow[]) => {
+    pages.set(page, rows);
+    result.pagesRead++;
+    await c.take(rows);
+  };
+  const read = async (page: number) => {
+    const have = pages.get(page);
+    if (have) return have;
+    const { rows } = await c.load(page);
+    await keep(page, rows);
+    return rows;
+  };
+  /** A failure of OptiCloud as a whole fails the list; one of a single page is noted and passed by. */
+  const passBy = (err: unknown, what: string) => {
+    if (failureStatus(err) !== "error") throw err;
+    warnings.push(`${spec.list}: ${what}: ${errorText(err)}`);
+  };
+  const more = () => result.pagesRead < maxPages && Date.now() < deadline;
+
+  const first = await c.load(1);
+  const total = first.totalPage;
+  await keep(1, first.rows);
+
+  // 1. The days new rows go to, every run.
+  if (total != null && total > 1) {
+    const dayPages: Record<string, number> = {};
+    for (const day of storedSearchDays(now, c.newest)) {
+      try {
+        const at = await findDay(spec, day, total, result.dayPages?.[day] ?? null, read, more);
+        if (at != null) dayPages[day] = at;
+      } catch (err) {
+        passBy(err, `looking for ${day}`);
+      }
+    }
+    // Served in stored order instead, the newest rows would be last.
+    if (more()) await read(total).catch((err) => passBy(err, `page ${total}`));
+    result.dayPages = dayPages;
+  } else {
+    result.dayPages = null;
+  }
+
+  // 2. The sweep, a backstop.
+  const sweptAt = Date.parse(result.sweptAt ?? "");
+  const due = total == null || c.wide || result.sweepPage != null || Number.isNaN(sweptAt) || now - sweptAt >= STORED_SWEEP_INTERVAL_MS;
+  if (due) {
+    const full = c.wide || Number.isNaN(sweptAt);
+    const limit = full ? Math.max(1, maxPages - result.pagesRead) : STORED_SWEEP_PAGES_PER_RUN;
+    // A minute run leaves at least half its time left to the machine API.
+    const until = full ? deadline : Date.now() + Math.max(0, deadline - Date.now()) / 2;
+    const failed: Record<string, number> = { ...(result.failedPages ?? {}) };
+    let page = c.wide ? 1 : Math.max(1, result.sweepPage ?? 1);
+    let loaded = 0;
+    let end = false;
+    let retryFrom: number | null = null;
+    while (loaded < limit && Date.now() < until && (total == null || page <= total)) {
+      // Up to STORED_SWEEP_CONCURRENCY pages to load (pages read already this run come free).
+      const batch: number[] = [];
+      const room = Math.min(STORED_SWEEP_CONCURRENCY, limit - loaded);
+      for (let p = page, n = 0; (total == null || p <= total) && n < room; p++) {
+        batch.push(p);
+        if (!pages.has(p)) n++;
+      }
+      const settled = await Promise.allSettled(batch.map((p) => (pages.has(p) ? Promise.resolve(null) : c.load(p))));
+      for (let i = 0; i < batch.length; i++) {
+        const p = batch[i];
+        const s = settled[i];
+        if (s.status === "fulfilled") {
+          delete failed[p];
+          let rows = pages.get(p) ?? [];
+          if (s.value != null) {
+            loaded++;
+            rows = s.value.rows;
+            await keep(p, rows);
+          }
+          if (rows.length === 0 || (total == null && rows.length < first.rows.length)) end = true;
+          continue;
+        }
+        if (failureStatus(s.reason) !== "error") throw s.reason;
+        const tries = (failed[p] ?? 0) + 1;
+        if (tries >= STORED_PAGE_TRIES) {
+          delete failed[p];
+          warnings.push(`${spec.list}: page ${p} failed ${tries} times in a row and is skipped: ${errorText(s.reason)}`);
+        } else {
+          failed[p] = tries;
+          retryFrom ??= p;
+          warnings.push(`${spec.list}: page ${p} failed (try ${tries} of ${STORED_PAGE_TRIES}), read again next run: ${errorText(s.reason)}`);
+        }
+      }
+      page = batch[batch.length - 1] + 1;
+      if (retryFrom != null || end) break;
+    }
+    if (retryFrom != null) {
+      result.sweepPage = retryFrom;
+    } else if (end || (total != null && page > total)) {
+      result.sweepPage = null;
+      result.sweptAt = new Date(now).toISOString();
+    } else {
+      result.sweepPage = page;
+    }
+    result.failedPages = Object.keys(failed).length > 0 ? failed : null;
+  }
+
+  if (warnings.length > 0) {
+    result.warning = warnings.join(" ");
+    console.warn(`Machine sync: ${result.warning}`);
+  }
 }
 
 // --- machines ---
