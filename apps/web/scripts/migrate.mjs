@@ -38,12 +38,17 @@ function connectionString(env) {
 }
 
 // Supabase's root CA lives in lib/db/supabase-ca.ts as a template literal.
-// Read it from there rather than keep a second copy.
+// Read it from there rather than keep a second copy. Match the PEM block
+// itself, so whitespace or newlines around it inside the literal do not matter.
+export function extractCa(source) {
+  const match = source.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/);
+  return match ? match[0] : null;
+}
+
 async function supabaseCa() {
-  const source = await readFile(CA_FILE, "utf8");
-  const match = source.match(/`(-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----)\s*`/);
-  if (!match) throw new Error(`no certificate found in ${CA_FILE}`);
-  return match[1].trim();
+  const ca = extractCa(await readFile(CA_FILE, "utf8"));
+  if (!ca) throw new Error(`no certificate found in ${CA_FILE}`);
+  return ca;
 }
 
 // TLS as lib/db/postgres.ts sslFor has it.
