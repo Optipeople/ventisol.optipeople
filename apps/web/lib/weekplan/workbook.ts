@@ -292,7 +292,7 @@ function batchSheet(plan: WeekPlan): { data: SheetData; widths: number[] } {
   const monday = plan.year && plan.week ? mondayOf({ year: plan.year, week: plan.week }) : null;
   const columns: { header: string; width: number; value: (b: ProposedBatch) => Cell; sum?: boolean }[] = [
     { header: "Forslag nr.", width: 8, value: (b) => ({ value: b.no, type: Number }) },
-    { header: "Dag", width: 16, value: (b) => text(dayLabel(b.day, monday)) },
+    { header: "Dag", width: 22, value: (b) => text(dayLabel(b.day, monday)) },
     { header: "Rækkefølge", width: 9, value: (b) => ({ value: b.sequence, type: Number }) },
     { header: "Kategori", width: 10, value: (b) => text(b.category) },
     { header: "Ordrer", width: 18, value: (b) => text(b.orders.map((o) => o.orderNo).join(", "), { wrap: true }) },

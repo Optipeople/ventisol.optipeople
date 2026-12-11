@@ -17,11 +17,22 @@ import { WeekPlanUpload } from "@/components/weekplan/weekplan-upload";
 import { requireCapability } from "@/lib/auth";
 import { can } from "@/lib/portal/roles";
 import { orderHref } from "@/lib/orders-view/params";
-import { capitalize, formatLongDay, requestTime } from "@/lib/time";
+import { dayKey, requestTime } from "@/lib/time";
 import { proposeBatches } from "@/lib/weekplan/batches";
 import { loadPortalWeekPlan } from "@/lib/weekplan/portal";
 import { foilText } from "@/lib/weekplan/classify";
-import { defaultPlanWeek, mondayOf, parseWeekParam, shiftWeek, weekParam, type PlanWeek } from "@/lib/weekplan/week";
+import {
+  defaultPlanWeek,
+  mondayOf,
+  parseWeekParam,
+  shiftWeek,
+  weekChoiceLabel,
+  weekChoices,
+  weekOfDay,
+  weekParam,
+  weekRangeWithYear,
+  type PlanWeek,
+} from "@/lib/weekplan/week";
 
 export const metadata: Metadata = { title: "Ugeplan" };
 
@@ -41,7 +52,9 @@ export default async function WeekPlanPage({
 }) {
   const params = await searchParams;
   const raw = Array.isArray(params.uge) ? params.uge[0] : params.uge;
-  const week = parseWeekParam(raw) ?? defaultPlanWeek(requestTime());
+  const now = requestTime();
+  const week = parseWeekParam(raw) ?? defaultPlanWeek(now);
+  const thisWeek = weekOfDay(dayKey(now));
   const param = weekParam(week);
   const ctx = await requireCapability(hrefFor(week), "reports.view");
   const plan = await loadPortalWeekPlan(ctx.claims, week.year, week.week);
@@ -67,8 +80,15 @@ export default async function WeekPlanPage({
       />
 
       <WeekNav
-        label={`Uge ${week.week}, ${week.year}`}
-        monday={capitalize(formatLongDay(mondayOf(week)))}
+        week={week.week}
+        year={week.year}
+        range={weekRangeWithYear(week)}
+        value={param}
+        choices={weekChoices(thisWeek, week).map((w) => ({
+          value: weekParam(w),
+          label: weekChoiceLabel(w, thisWeek.year),
+          href: hrefFor(w),
+        }))}
         previousHref={hrefFor(shiftWeek(week, -1))}
         nextHref={hrefFor(shiftWeek(week, 1))}
       />

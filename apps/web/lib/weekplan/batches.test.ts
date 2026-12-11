@@ -324,8 +324,11 @@ describe("the week", () => {
   });
 
   it("names the days", () => {
-    expect(dayLabel(0, "2026-11-23")).toBe("Mandag 23-11");
-    expect(dayLabel(4, "2026-12-28")).toBe("Fredag 01-01");
+    expect(dayLabel(0, "2026-11-23")).toBe("Mandag 23/11 · uge 48");
+    expect(dayLabel(6, "2026-11-23")).toBe("Søndag 29/11 · uge 48");
+    // Week 53 of 2026 runs into 2027; week 1 of 2026 began in 2025.
+    expect(dayLabel(4, "2026-12-28")).toBe("Fredag 01/01 · uge 53");
+    expect(dayLabel(0, "2025-12-29")).toBe("Mandag 29/12 · uge 1");
     expect(dayLabel(2, null)).toBe("Onsdag");
     expect(dayLabel(null, "2026-11-23")).toBe("Ikke plads i ugen");
     // No en or em dashes in any text (docs/portal-architecture.md).
@@ -489,7 +492,8 @@ describe("the lines from the sources", () => {
     // Order 58781: a foiled Danline batch and a white Softline door, order 58790 has no elements.
     const rows = sheet.slice(3, 5);
     expect(rows.map((r) => r[head.indexOf("Kategori")])).toEqual(["Døre", "Danline"]);
-    expect(rows.map((r) => r[head.indexOf("Dag")])).toEqual(["Mandag 23-11", "Tirsdag 24-11"]);
+    expect(rows.map((r) => r[head.indexOf("Dag")])).toEqual(["Mandag 23/11 · uge 48", "Tirsdag 24/11 · uge 48"]);
+    expect(sheet.flat()).toContain("Mandag 23/11 · uge 48");
     expect(sheet.flat()).toContain("Sådan er forslaget lavet");
   });
 });

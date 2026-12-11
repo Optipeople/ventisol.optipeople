@@ -14,7 +14,17 @@ import { readWeekPlanTables } from "./mdb";
 import { initialsOf, mergeWeekPlans, orderFromDocument, portalWeekPlan } from "./portal";
 import { tables } from "./test-support";
 import type { WeekPlan } from "./types";
-import { defaultPlanWeek, mondayOf, parseWeekParam, shiftWeek, weekParam } from "./week";
+import {
+  defaultPlanWeek,
+  mondayOf,
+  parseWeekParam,
+  shiftWeek,
+  weekChoiceLabel,
+  weekChoices,
+  weekParam,
+  weekRange,
+  weekRangeWithYear,
+} from "./week";
 
 /** A production list of week 48 as the parser leaves it: a two-leaf stable door, two top hung windows, a rail. */
 function productionList(orderNo: number) {
@@ -161,6 +171,23 @@ describe("from the production lists", () => {
     expect(shiftWeek({ year: 2027, week: 1 }, -1)).toEqual({ year: 2026, week: 53 });
     expect(mondayOf({ year: 2026, week: 48 })).toBe("2026-11-23");
     expect(defaultPlanWeek(NOW)).toEqual({ year: 2026, week: 48 });
+  });
+
+  it("labels weeks with their dates, also across New Year", () => {
+    expect(weekRange({ year: 2026, week: 48 })).toBe("23/11–29/11");
+    expect(weekRangeWithYear({ year: 2026, week: 48 })).toBe("23/11–29/11 2026");
+    expect(weekRangeWithYear({ year: 2026, week: 53 })).toBe("28/12 2026–03/01 2027");
+    expect(weekRangeWithYear({ year: 2026, week: 1 })).toBe("29/12 2025–04/01 2026");
+    expect(weekChoiceLabel({ year: 2026, week: 48 }, 2026)).toBe("Uge 48 (23/11–29/11)");
+    expect(weekChoiceLabel({ year: 2027, week: 1 }, 2026)).toBe("Uge 1, 2027 (04/01–10/01)");
+    expect(weekChoiceLabel({ year: 2026, week: 53 }, 2026)).toBe("Uge 53 (28/12–03/01)");
+
+    const around = { year: 2026, week: 52 };
+    const near = weekChoices(around, { year: 2026, week: 52 }, 1, 2).map(weekParam);
+    expect(near).toEqual(["2026-51", "2026-52", "2026-53", "2027-01"]);
+    // A week outside the list is added in its place.
+    const far = weekChoices(around, { year: 2026, week: 10 }, 1, 1).map(weekParam);
+    expect(far).toEqual(["2026-10", "2026-51", "2026-52", "2026-53"]);
   });
 });
 

@@ -19,8 +19,10 @@
 //      Danline, Windows and SV & SJV, and spread over Monday to Friday by
 //      doors and welds per day.
 
+import { addDays, isoWeek } from "@/lib/time";
 import { WELDS_PER_TYPE } from "./classify";
 import type { PlanLine, WeekPlanOrder } from "./types";
+import { shortDate } from "./week";
 
 /** The numbers that steer the proposal, in one place to tune. */
 export const BATCH_RULES = {
@@ -196,16 +198,16 @@ export interface BatchProposal {
 
 export const DAY_NAMES = ["Mandag", "Tirsdag", "Onsdag", "Torsdag", "Fredag", "Lørdag", "Søndag"] as const;
 
-/** "Mandag 23-11" for day 0 of the week whose Monday is `monday` (yyyy-MM-dd); "Mandag" without one. */
+/**
+ * "Mandag 23/11 · uge 48" for day 0 of the week whose Monday is `monday`
+ * (yyyy-MM-dd), the ISO week number; "Mandag" without one.
+ */
 export function dayLabel(day: number | null, monday: string | null): string {
   if (day === null) return "Ikke plads i ugen";
   const name = DAY_NAMES[day] ?? `Dag ${day + 1}`;
   if (!monday) return name;
-  const date = new Date(`${monday}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + day);
-  const dd = String(date.getUTCDate()).padStart(2, "0");
-  const mm = String(date.getUTCMonth() + 1).padStart(2, "0");
-  return `${name} ${dd}-${mm}`;
+  const date = addDays(monday, day);
+  return `${name} ${shortDate(date)} · uge ${isoWeek(date)}`;
 }
 
 /** What the proposal assumes, always said with it. */
