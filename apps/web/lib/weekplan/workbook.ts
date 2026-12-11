@@ -9,7 +9,9 @@
 import writeXlsxFile from "write-excel-file/node";
 import type { Cell, CellObject, Row, SheetData } from "write-excel-file/node";
 import { foilText, OFFICE_GROUPS, productionGroup, WELDS_PER_TYPE, type ProductionGroup } from "./classify";
+import { batchAssumptions, dayLabel, proposeBatches, type ProposedBatch } from "./batches";
 import { ELEMENT_TYPES, type ElementType, type WeekPlan, type WeekPlanOrder } from "./types";
+import { mondayOf } from "./week";
 
 /** What the portal knows of an order's production. */
 export interface ProductionStatus {
@@ -281,6 +283,58 @@ function productionSheet(plan: WeekPlan, status: Map<number, ProductionStatus>):
   return { data, widths: columns.map((c) => c.width) };
 }
 
+/**
+ * "Batchforslag": the proposed batches in the order of the week, one row per
+ * batch, then what the proposal assumes. lib/weekplan/batches.ts.
+ */
+function batchSheet(plan: WeekPlan): { data: SheetData; widths: number[] } {
+  const proposal = proposeBatches(plan.orders);
+  const monday = plan.year && plan.week ? mondayOf({ year: plan.year, week: plan.week }) : null;
+  const columns: { header: string; width: number; value: (b: ProposedBatch) => Cell; sum?: boolean }[] = [
+    { header: "Forslag nr.", width: 8, value: (b) => ({ value: b.no, type: Number }) },
+    { header: "Dag", width: 16, value: (b) => text(dayLabel(b.day, monday)) },
+    { header: "Rækkefølge", width: 9, value: (b) => ({ value: b.sequence, type: Number }) },
+    { header: "Kategori", width: 10, value: (b) => text(b.category) },
+    { header: "Ordrer", width: 18, value: (b) => text(b.orders.map((o) => o.orderNo).join(", "), { wrap: true }) },
+    { header: "Kunde", width: 30, value: (b) => text(b.customers.join(", "), { wrap: true }) },
+    { header: "System", width: 22, value: (b) => text(b.system) },
+    { header: "Døre", width: 6, value: (b) => int(b.doors), sum: true },
+    { header: "Vinduer", width: 7, value: (b) => int(b.windows), sum: true },
+    { header: "Farve", width: 22, value: (b) => text(b.colour, { wrap: true }) },
+    { header: "Folie", width: 11, value: (b) => text(b.foil) },
+    { header: "Enheder", width: 8, value: (b) => int(b.units), sum: true },
+    { header: "Svejs. (ca.)", width: 8, value: (b) => int(b.welds), sum: true },
+    { header: "Begrundelse", width: 60, value: (b) => text(b.reasons.join(". "), { wrap: true }) },
+  ];
+  const first = 4;
+  const lastRow = first + proposal.batches.length - 1;
+  const totals: Row = columns.map((c, i) => {
+    if (i === 0) return bold("I alt");
+    if (!c.sum || lastRow < first) return null;
+    const col = columnLetter(i);
+    return formula(`SUM(${col}${first}:${col}${lastRow})`, "#,##0", { fontWeight: "bold" });
+  });
+  const perDay: Row[] = proposal.days.map((d) => [
+    text(dayLabel(d.day, monday)),
+    text(`${d.batches.length} batches, ${d.doors} døre, ${d.units} enheder, ca. ${d.welds} svejsninger`),
+  ]);
+  const notes = [...proposal.notes, ...batchAssumptions()];
+  const data: SheetData = [
+    [bold(`Batchforslag, ${weekTitle(plan)} (forslag)`)],
+    [text("Forslag til ugens batches og rækkefølge efter Bentes regler. Ret og flyt frit.")],
+    columns.map((c) => header(c.header)),
+    ...proposal.batches.map((b) => columns.map((c) => c.value(b))),
+    totals,
+    [],
+    [bold("Pr. dag")],
+    ...perDay,
+    [],
+    [bold("Sådan er forslaget lavet")],
+    ...notes.map((n): Row => [text(n)]),
+  ];
+  return { data, widths: columns.map((c) => c.width) };
+}
+
 /** What the file was made from, how, and what to check by hand. */
 export function infoLines(plan: WeekPlan, status: Map<number, ProductionStatus>, generated: string): string[] {
   const bySource = (source: string) => plan.orders.filter((o) => (o.source ?? "3e") === source).map((o) => o.orderNo);
@@ -300,6 +354,8 @@ export function infoLines(plan: WeekPlan, status: Map<number, ProductionStatus>,
     "felter på arket Frie felter, 3E's egne timer og 3E's eksakte optælling (hver karm i koblede elementer for sig, Scan-typer).",
     "Står en ordre begge steder, gælder 3E-filen.",
     "Fra scanningerne: Prod. og Klar til afsendt.",
+    "Batchforslag: et forslag til ugens batches og rækkefølge efter Bentes regler, ud fra system, farve, døre/vinduer og",
+    "svejsninger pr. position. Arket siger selv, hvad det antager.",
     "Udfyldes som før: budget, kapacitet (gule felter), spec. elementer, bue/skrå/tag, poste, sprosser, kobling,",
     "afsendelse, afsendt, påklædning og fragtmand.",
   ];
@@ -331,6 +387,7 @@ export async function weekPlanWorkbook({ plan, status, generated }: WorkbookInpu
   const production = productionSheet(plan, status);
   const info = infoLines(plan, status, generated).map((line, i): Row => [i === 0 ? bold(line) : text(line)]);
   const free = freeFieldsSheet(plan);
+  const batches = batchSheet(plan);
 
   return writeXlsxFile([
     { sheet: "Kontor", data: office.data, columns: office.widths.map((width) => ({ width })), stickyRowsCount: 8, stickyColumnsCount: 2 },
@@ -342,6 +399,7 @@ export async function weekPlanWorkbook({ plan, status, generated }: WorkbookInpu
       stickyRowsCount: 2,
       stickyColumnsCount: 2,
     },
+    { sheet: "Batchforslag", data: batches.data, columns: batches.widths.map((width) => ({ width })), stickyRowsCount: 3 },
     { sheet: "Frie felter", data: free.data, columns: free.widths.map((width) => ({ width })), stickyRowsCount: 2, stickyColumnsCount: 2 },
     { sheet: "Om udtrækket", data: info, columns: [{ width: 120 }] },
   ]).toBuffer();

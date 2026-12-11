@@ -105,6 +105,24 @@ export interface WeekPlanOrder {
   looseParts: number;
   /** Where the order came from: the production lists, the 3E file, or both. Set on the server. */
   source?: OrderSource;
+  /**
+   * The order's elements by system, colour and door or window, for the batch
+   * proposal (lib/weekplan/batches.ts). Missing on a plan made before they were read.
+   */
+  lines?: PlanLine[];
+}
+
+/** Elements of one order that share system, colour and door or window. */
+export interface PlanLine {
+  /** As printed: "SOFTLINE", "70 mm Industri", "DANLINE", "70 mm SV & SJV". */
+  system: string | null;
+  /** The profile colour as printed: "Hvid", "Grå", "Lightgrau/hvid". */
+  colour: string | null;
+  door: boolean;
+  /** Frames: Σ Stück × frames. */
+  units: number;
+  /** One per frame and one per sash, as `welds` of the order. */
+  welds: number;
 }
 
 export type OrderSource = "portal" | "3e" | "begge";
@@ -155,6 +173,18 @@ export const weekPlanOrderSchema = z.object({
   week: z.number().int().nullable(),
   unknown: z.array(text(200)).max(500),
   looseParts: z.number().int().min(0),
+  lines: z
+    .array(
+      z.object({
+        system: text(100).nullable(),
+        colour: text(100).nullable(),
+        door: z.boolean(),
+        units: z.number().int().min(0).max(100_000),
+        welds: z.number().int().min(0).max(1_000_000),
+      })
+    )
+    .max(500)
+    .optional(),
 });
 
 export const weekPlanSchema = z.object({

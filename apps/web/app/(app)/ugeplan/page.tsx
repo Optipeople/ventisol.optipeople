@@ -9,6 +9,7 @@ import {
   DataTableRow,
 } from "@optipeople/ui";
 import { EmptyState, KpiRow, KpiTile, PageHeader, PageShell, SectionTitle, TableFrame } from "@optipeople/ui/blocks";
+import { BatchProposalSection } from "@/components/weekplan/batch-proposal";
 import { WeekPlanDownloadButton } from "@/components/weekplan/download-button";
 import { UnknownPositionsNotice } from "@/components/weekplan/unknown-notice";
 import { WeekNav } from "@/components/weekplan/week-nav";
@@ -17,6 +18,7 @@ import { requireCapability } from "@/lib/auth";
 import { can } from "@/lib/portal/roles";
 import { orderHref } from "@/lib/orders-view/params";
 import { capitalize, formatLongDay, requestTime } from "@/lib/time";
+import { proposeBatches } from "@/lib/weekplan/batches";
 import { loadPortalWeekPlan } from "@/lib/weekplan/portal";
 import { foilText } from "@/lib/weekplan/classify";
 import { defaultPlanWeek, mondayOf, parseWeekParam, shiftWeek, weekParam, type PlanWeek } from "@/lib/weekplan/week";
@@ -44,6 +46,7 @@ export default async function WeekPlanPage({
   const ctx = await requireCapability(hrefFor(week), "reports.view");
   const plan = await loadPortalWeekPlan(ctx.claims, week.year, week.week);
 
+  const proposal = proposeBatches(plan.orders);
   const elements = plan.orders.reduce((sum, o) => sum + o.elements, 0);
   const known = plan.orders.filter((o) => o.hours !== null);
   const hours = known.reduce((sum, o) => sum + (o.hours ?? 0), 0);
@@ -130,6 +133,8 @@ export default async function WeekPlanPage({
           </TableFrame>
         </div>
       )}
+
+      {plan.orders.length > 0 && <BatchProposalSection proposal={proposal} monday={mondayOf(week)} />}
 
       <SectionTitle title="3E-filen (valgfri)" />
       {/* Keyed by the week: a new week starts the 3E part over. */}

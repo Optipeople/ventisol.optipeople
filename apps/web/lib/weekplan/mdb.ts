@@ -17,8 +17,17 @@
 //   P_Artikel     the articles, by supplier (Kreditor): "HTM" marks an HTM order
 // P_Werkstoffe and P_Artikel are read when the file has them.
 
+import { addPlanLine } from "./batches";
 import { isFoilColour, orderFoil, positionFrameTypes, type PositionFacts } from "./classify";
-import { FREE_FIELD_COUNT, type ElementType, type FrameBase, type TypeCount, type WeekPlan, type WeekPlanOrder } from "./types";
+import {
+  FREE_FIELD_COUNT,
+  type ElementType,
+  type FrameBase,
+  type PlanLine,
+  type TypeCount,
+  type WeekPlan,
+  type WeekPlanOrder,
+} from "./types";
 
 type Row = Record<string, unknown>;
 
@@ -143,8 +152,11 @@ export function readWeekPlanTables(tables: WeekPlanTables, fileName: string | nu
     const texts = new Map<number, string[]>();
     for (const g of general.get(id) ?? []) texts.set(num(g.Position), lines(g.Positionstext));
     const foiledPosition = new Map<number, boolean>();
+    const colourOf = new Map<number, string>();
     for (const m of materials.get(id) ?? []) {
       foiledPosition.set(num(m.Position), isFoilColour(m.Farbe1) || isFoilColour(m.Farbe2));
+      const colour = [str(m.Farbe1), str(m.Farbe2)].find((c) => !blank(c));
+      if (colour) colourOf.set(num(m.Position), cut(colour, 100));
     }
     const framesOf = new Map<number, Row[]>();
     for (const e of elements.get(id) ?? []) {
@@ -162,6 +174,7 @@ export function readWeekPlanTables(tables: WeekPlanTables, fileName: string | nu
     let freight: string | null = null;
     let foiled = 0;
     let plain = 0;
+    const planLines: PlanLine[] = [];
 
     const positions = [...(technical.get(id) ?? [])].sort((a, b) => num(a.Position) - num(b.Position));
     for (const t of positions) {
@@ -192,7 +205,21 @@ export function readWeekPlanTables(tables: WeekPlanTables, fileName: string | nu
       else plain += pieces * frames.length;
 
       const facts: PositionFacts = { firstLine, secondLine, system: str(t.FSystem) || null, typeNumber: typeNumber || null };
-      for (const ft of positionFrameTypes(facts, frames.map((f) => str(f.Feldnummer)))) {
+      const frameTypes = positionFrameTypes(facts, frames.map((f) => str(f.Feldnummer)));
+      // The position's welds shared over its frames, doors and windows apart.
+      const positionWelds = pieces * (frames.length + Math.max(0, Math.round(num(t.AnzFlg))));
+      const doorFrames = frameTypes.filter((ft) => ft && ["ID", "FD", "TD"].includes(ft.base)).length;
+      for (const [door, count] of [[true, doorFrames], [false, frames.length - doorFrames]] as const) {
+        if (count === 0) continue;
+        addPlanLine(planLines, {
+          system: facts.system ? cut(facts.system, 100) : null,
+          colour: colourOf.get(position) ?? colourOf.get(0) ?? null,
+          door,
+          units: pieces * count,
+          welds: Math.round((positionWelds * count) / frames.length),
+        });
+      }
+      for (const ft of frameTypes) {
         if (!ft) {
           unknown.push(cut(`Pos. ${position}: ${firstLine || typeNumber || "uden tekst"}`, 200));
           continue;
@@ -232,6 +259,7 @@ export function readWeekPlanTables(tables: WeekPlanTables, fileName: string | nu
       week: weekRaw > 0 ? weekRaw : null,
       unknown: [...new Set(unknown)].slice(0, 500),
       looseParts: Math.round(looseParts),
+      lines: planLines.slice(0, 500),
     });
   }
   orders.sort((a, b) => a.orderNo - b.orderNo);

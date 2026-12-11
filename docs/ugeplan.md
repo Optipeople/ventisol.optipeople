@@ -117,6 +117,53 @@ dør), D/K (DK, DB DK, FK, Scan), Danline (TS, SH, FK DL), sv (SV, FK S).
 Kim groups by the leading part: an industrial door (ID) is a stable door
 whether galvanised or alu, a turn and tilt terrace door goes under Dr/ki.
 
+## Batchforslag
+
+A proposal for the week's batches and their order, from the planner's rules
+("Regler for batch", Bente Sørensen, approved by Kim Jørgensen, 2026-12).
+`proposeBatches` in `lib/weekplan/batches.ts` is pure; every number that
+steers it is in `BATCH_RULES`. It is shown on `/ugeplan` (from the lists
+only) and is the sheet **Batchforslag** in the workbook (lists and 3E file).
+
+Its input is each order's `lines`: elements by system, profile colour and
+door or window, with their welds (one per frame and one per sash, as BKS).
+The lists give them per position (`System`, `Karmfarve`, the opening
+functions); the 3E file per position (`FSystem`, `P_Werkstoffe.Farbe1`,
+the frame types). An order without lines falls back to its element types:
+Danline and SV & SJV types give the system, the colour is unknown, and the
+proposal says so.
+
+The rules as implemented:
+
+1. Danline and 70 mm SV & SJV only with themselves. An unknown system only
+   with the same system.
+2. SOFTLINE and 70 mm Industri share batches.
+3. Colour: "Hvid" and "Grå" are plain; "X/hvid" is foil on one side; "X/X"
+   or any other single colour ("Sort fin struktur") is foil on both sides.
+   Foil never shares with plain, nor with another foil colour. One side and
+   both sides of the same foil share a batch only below 3 foil units in it.
+4. At most 12 units (frames) a batch; one order's piece over 12 stays whole.
+5. An order's piece (one system group, one colour) is never split, except
+   Danline and SV & SJV over 12, split into near equal parts.
+6. Doors and windows are packed apart; batches under 6 units are merged
+   afterwards when they fit (mixed when the quantities do not allow pure).
+7. Grey and white of one order go together when the smaller colour is under
+   4 units; then that batch takes no other order.
+8. Big customers (JS Service, Link Betong, Bygma Balslev; the lists write
+   "Bygma Balslev", not "Baslev") are packed first and among themselves.
+9. A customer's pieces are placed as one when they fit in one batch, and
+   otherwise join the batch holding the customer's other orders.
+
+Order of the week: the categories Døre, Danline, Vinduer, SV & SJV in turn,
+never the same twice running while another has batches; big customers'
+batches first. Days Monday to Friday: each takes the next batches up to a
+fifth of the week's welds, never past about 17 doors or 90 welds unless the
+batch is alone; a batch that does not fit lets a later one go first. What
+does not fit in the week is listed as "Ikke plads i ugen".
+
+On the 26 sample lists (week 46) it gives 21 batches, all within the week,
+81 to 90 welds a day; Link Betong's 103 SV windows (58786) are 9 batches.
+
 ## Checked against real data
 
 - **3E database, week 48 2026**, against the office's own sheets: elements,

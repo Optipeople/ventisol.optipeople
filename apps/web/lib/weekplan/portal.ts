@@ -8,8 +8,9 @@ import { withUser, type Claims, type Db } from "@/lib/db";
 import { classifyElementType, type ElementTypeRule } from "@/lib/orderdoc/element-types";
 import type { OrderPosition } from "@/lib/orderdoc/types";
 import { rulesFromConfig } from "@/lib/readmodel/orderinfo";
-import { documentFrameType, isFoilColour, orderFoil } from "./classify";
-import type { TypeCount, WeekPlan, WeekPlanOrder } from "./types";
+import { addPlanLine } from "./batches";
+import { documentFrameType, isFoilColour, openingPart, orderFoil } from "./classify";
+import type { PlanLine, TypeCount, WeekPlan, WeekPlanOrder } from "./types";
 
 /** One production list as rpt.week_plan_documents returns it. */
 export interface WeekPlanDocument {
@@ -75,6 +76,7 @@ export function orderFromDocument(
   let foiled = 0;
   let plain = 0;
   let coloured = false;
+  const lines: PlanLine[] = [];
 
   for (const p of positions) {
     if (!p || typeof p !== "object") continue;
@@ -88,7 +90,17 @@ export function orderFromDocument(
     if (typeof p.frameColour === "string" || typeof p.sashColour === "string") coloured = true;
     if (isFoilColour(p.frameColour) || isFoilColour(p.sashColour)) foiled += quantity;
     else plain += quantity;
-    welds += quantity * (1 + fields.filter((f) => typeof f?.frameSize === "string" && f.frameSize.trim()).length);
+    const positionWelds = quantity * (1 + fields.filter((f) => typeof f?.frameSize === "string" && f.frameSize.trim()).length);
+    welds += positionWelds;
+    // The frame's colour; a foiled sash in a plain frame still makes it foil.
+    const colour = [p.frameColour, p.sashColour].find(isFoilColour) ?? [p.frameColour, p.sashColour].find((c) => typeof c === "string" && c.trim());
+    addPlanLine(lines, {
+      system: system ? cut(system, 100) : null,
+      colour: typeof colour === "string" ? cut(colour.trim(), 100) : null,
+      door: fields.some((f) => ["ID", "FD", "TD", "KS"].includes(openingPart(f?.opening).code ?? "")),
+      units: quantity,
+      welds: positionWelds,
+    });
     if (secondsByType) {
       const typeId = classifyElementType(
         { fields: fields.map((f) => ({ opening: f?.opening ?? null })) as unknown as OrderPosition["fields"] },
@@ -133,6 +145,7 @@ export function orderFromDocument(
     unknown: [...new Set(unknown)].slice(0, 500),
     looseParts: 0,
     source: "portal",
+    lines: lines.slice(0, 500),
   };
 }
 
@@ -186,6 +199,8 @@ export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan
       foil: m.foil ?? p.foil,
       // 3E has no package info: the list's.
       packageInfo: m.packageInfo ?? p.packageInfo ?? null,
+      // An older 3E export without systems or colours: the list's.
+      lines: m.lines?.length && m.lines.some((l) => l.colour) ? m.lines : p.lines?.length ? p.lines : m.lines,
       source: "begge",
     });
   }
