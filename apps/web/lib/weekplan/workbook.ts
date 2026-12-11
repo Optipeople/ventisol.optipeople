@@ -9,9 +9,8 @@
 import writeXlsxFile from "write-excel-file/node";
 import type { Cell, CellObject, Row, SheetData } from "write-excel-file/node";
 import { foilText, OFFICE_GROUPS, productionGroup, WELDS_PER_TYPE, type ProductionGroup } from "./classify";
-import { batchAssumptions, dayLabel, proposeBatches, type ProposedBatch } from "./batches";
+import { batchAssumptions, dayLabel, proposalBasis, weekPlanProposal, type ProposedBatch } from "./batches";
 import { ELEMENT_TYPES, type ElementType, type WeekPlan, type WeekPlanOrder } from "./types";
-import { mondayOf } from "./week";
 
 /** What the portal knows of an order's production. */
 export interface ProductionStatus {
@@ -288,8 +287,7 @@ function productionSheet(plan: WeekPlan, status: Map<number, ProductionStatus>):
  * batch, then what the proposal assumes. lib/weekplan/batches.ts.
  */
 function batchSheet(plan: WeekPlan): { data: SheetData; widths: number[] } {
-  const proposal = proposeBatches(plan.orders);
-  const monday = plan.year && plan.week ? mondayOf({ year: plan.year, week: plan.week }) : null;
+  const { proposal, monday } = weekPlanProposal(plan);
   const columns: { header: string; width: number; value: (b: ProposedBatch) => Cell; sum?: boolean }[] = [
     { header: "Forslag nr.", width: 8, value: (b) => ({ value: b.no, type: Number }) },
     { header: "Dag", width: 22, value: (b) => text(dayLabel(b.day, monday)) },
@@ -321,7 +319,7 @@ function batchSheet(plan: WeekPlan): { data: SheetData; widths: number[] } {
   const notes = [...proposal.notes, ...batchAssumptions()];
   const data: SheetData = [
     [bold(`Batchforslag, ${weekTitle(plan)} (forslag)`)],
-    [text("Forslag til ugens batches og rækkefølge efter Bentes regler. Ret og flyt frit.")],
+    [text(`Forslag til ugens batches og rækkefølge efter Bentes regler. ${proposalBasis(plan)} Ret og flyt frit.`)],
     columns.map((c) => header(c.header)),
     ...proposal.batches.map((b) => columns.map((c) => c.value(b))),
     totals,

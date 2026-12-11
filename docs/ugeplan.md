@@ -126,6 +126,16 @@ A proposal for the week's batches and their order, from the planner's rules
 steers it is in `BATCH_RULES`. It is shown on `/ugeplan` (from the lists
 only) and is the sheet **Batchforslag** in the workbook (lists and 3E file).
 
+Both go through `weekPlanProposal(plan)` on the plan of `weekPlanFor` (in
+`lib/weekplan/portal.ts`), so the same plan gives the same proposal; a test
+in `portal.test.ts` holds the page's proposal against the downloaded sheet.
+The sheet is computed when the file is fetched, so it can still differ from
+the page when (1) lists came in between (the sync, or in fixture mode the
+sample PDFs, which are parsed in the background over the first minute or
+so: reload until the order count stops growing before comparing), or (2) a
+3E file was dropped, whose counts then win. Page and sheet both say how many
+orders, and whether a 3E file, the proposal was made from (`proposalBasis`).
+
 Its input is each order's `lines`: elements by system, profile colour and
 door or window, with their welds (one per frame and one per sash, as BKS).
 The lists give them per position (`System`, `Karmfarve`, the frame type);

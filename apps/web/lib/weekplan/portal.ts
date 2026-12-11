@@ -170,9 +170,18 @@ export async function portalWeekPlan(db: Db, year: number, week: number): Promis
   return { year, week, fileName: null, orders };
 }
 
-/** portalWeekPlan as the signed-in user, for the page's preview. */
+/**
+ * The plan of a week as the page and the workbook use it: the production
+ * lists, with the 3E file's plan on top when there is one. Without a file it
+ * is portalWeekPlan as is, so a plain download holds what the page shows.
+ */
+export async function weekPlanFor(db: Db, year: number, week: number, mdb: WeekPlan | null = null): Promise<WeekPlan> {
+  return mergeWeekPlans(await portalWeekPlan(db, year, week), mdb);
+}
+
+/** weekPlanFor without a 3E file, as the signed-in user, for the page. */
 export function loadPortalWeekPlan(claims: Claims, year: number, week: number): Promise<WeekPlan> {
-  return withUser(claims, (db) => portalWeekPlan(db, year, week));
+  return withUser(claims, (db) => weekPlanFor(db, year, week));
 }
 
 /**

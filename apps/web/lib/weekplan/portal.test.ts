@@ -11,7 +11,8 @@ import { IN_PROGRESS_ORDERS, NOW, seedConfig, seedOctober } from "@/lib/reports/
 import { documentFrameType } from "./classify";
 import { handleWeekPlan } from "./handler";
 import { readWeekPlanTables } from "./mdb";
-import { initialsOf, mergeWeekPlans, orderFromDocument, portalWeekPlan } from "./portal";
+import { dayLabel, proposalBasis, weekPlanProposal } from "./batches";
+import { initialsOf, mergeWeekPlans, orderFromDocument, portalWeekPlan, weekPlanFor } from "./portal";
 import { tables } from "./test-support";
 import type { WeekPlan } from "./types";
 import {
@@ -289,6 +290,55 @@ describe("handleWeekPlan", () => {
       tx.query<{ action: string; subject: string }>("select action, subject from app.audit_log")
     );
     expect(log).toEqual([{ action: "export.weekplan", subject: "ugeplan-uge-48-2026.xlsx" }]);
+  });
+
+  it("gives the plain download the page's plan and batch proposal, whatever the role", async () => {
+    // The page: loadPortalWeekPlan is weekPlanFor as the user, then weekPlanProposal.
+    const pagePlan = await db.withUser(admin, (tx) => weekPlanFor(tx, 2026, 48));
+    const { proposal, monday } = weekPlanProposal(pagePlan);
+    expect(proposal.batches.length).toBeGreaterThan(1);
+    // The download's input without a 3E file is the same plan, for a viewer too (hours aside, which the proposal does not read).
+    const downloadPlan = await db.withUser(viewer, (tx) => weekPlanFor(tx, 2026, 48, null));
+    const noHours = (p: WeekPlan) => ({ ...p, orders: p.orders.map((o) => ({ ...o, hours: null })) });
+    expect(noHours(downloadPlan)).toEqual(noHours(pagePlan));
+    expect(weekPlanProposal(downloadPlan)).toEqual({ proposal, monday });
+
+    const res = await handleWeekPlan(get(), as(viewer));
+    const sheet = await readSheet(Buffer.from(await res.arrayBuffer()), "Batchforslag");
+    expect(sheet[1][0]).toContain(proposalBasis(pagePlan));
+    const head = sheet[2];
+    const col = (name: string) => head.indexOf(name);
+    const rows = sheet.slice(3, 3 + proposal.batches.length);
+    const cells = (r: unknown[]) => ({
+      no: r[col("Forslag nr.")],
+      day: r[col("Dag")],
+      category: r[col("Kategori")],
+      orders: r[col("Ordrer")],
+      doors: r[col("Døre")] ?? 0,
+      windows: r[col("Vinduer")] ?? 0,
+      units: r[col("Enheder")] ?? 0,
+      welds: r[col("Svejs. (ca.)")] ?? 0,
+    });
+    expect(rows.map(cells)).toEqual(
+      proposal.batches.map((b) => ({
+        no: b.no,
+        day: dayLabel(b.day, monday),
+        category: b.category,
+        orders: b.orders.map((o) => String(o.orderNo)).join(", "),
+        doors: b.doors,
+        windows: b.windows,
+        units: b.units,
+        welds: b.welds,
+      }))
+    );
+    expect(sheet[3 + proposal.batches.length][0]).toBe("I alt");
+    const perDay = sheet.filter((r) => typeof r[1] === "string" && r[1].includes(" batches, ")).map((r) => [r[0], r[1]]);
+    expect(perDay).toEqual(
+      proposal.days.map((d) => [
+        dayLabel(d.day, monday),
+        `${d.batches.length} batches, ${d.doors} døre, ${d.units} enheder, ca. ${d.welds} svejsninger`,
+      ])
+    );
   });
 
   it("puts the 3E file on top, and takes its week when the URL has none", async () => {

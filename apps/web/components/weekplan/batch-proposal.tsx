@@ -1,6 +1,7 @@
 // The Ugeplan page's batch proposal: the week's batches per day, in the
 // proposed order, with why each batch is as it is. The same proposal is the
-// sheet "Batchforslag" in the workbook. lib/weekplan/batches.ts.
+// sheet "Batchforslag" in the workbook, both through weekPlanProposal in
+// lib/weekplan/batches.ts.
 
 import Link from "next/link";
 import {
@@ -74,11 +75,27 @@ function BatchTable({ batches }: { batches: readonly ProposedBatch[] }) {
   );
 }
 
-/** `monday` is the week's Monday, yyyy-MM-dd. */
-export function BatchProposalSection({ proposal, monday }: { proposal: BatchProposal; monday: string }) {
+/**
+ * `proposal` and `monday` come from weekPlanProposal, as the sheet's do;
+ * `basis` (proposalBasis) says what the proposal was made from.
+ */
+export function BatchProposalSection({
+  proposal,
+  monday,
+  basis,
+}: {
+  proposal: BatchProposal;
+  monday: string | null;
+  basis: string;
+}) {
   return (
     <>
-      <SectionTitle title="Batchforslag" aside="Forslag ud fra produktionslisterne. Ret og flyt frit." />
+      <SectionTitle title="Batchforslag" aside={`${basis} Ret og flyt frit.`} />
+      <Note>
+        Arket Batchforslag i Excel-filen er det samme forslag, regnet når filen hentes. Er der kommet produktionslister til
+        siden, eller er 3E-filen trukket ind (så gælder dens optælling), kan det afvige fra forslaget her. Arket siger selv,
+        hvor mange ordrer det er lavet ud fra.
+      </Note>
       {proposal.batches.length === 0 ? (
         <EmptyState title="Intet forslag endnu.">Forslaget laves, når ugen har produktionslister.</EmptyState>
       ) : (

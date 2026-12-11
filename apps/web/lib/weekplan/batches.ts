@@ -21,8 +21,8 @@
 
 import { addDays, isoWeek } from "@/lib/time";
 import { WELDS_PER_TYPE } from "./classify";
-import type { PlanLine, WeekPlanOrder } from "./types";
-import { shortDate } from "./week";
+import type { PlanLine, WeekPlan, WeekPlanOrder } from "./types";
+import { mondayOf, shortDate } from "./week";
 
 /** The numbers that steer the proposal, in one place to tune. */
 export const BATCH_RULES = {
@@ -598,4 +598,31 @@ export function proposeBatches(orders: readonly WeekPlanOrder[], rules: BatchRul
     );
   }
   return { batches, days, overflow, notes };
+}
+
+/**
+ * What a proposal was made from, said on the page and in the sheet so the two
+ * can be held up against each other: "Ud fra 61 ordrer fra produktionslisterne."
+ */
+export function proposalBasis(plan: Pick<WeekPlan, "orders" | "fileName">): string {
+  const n = plan.orders.length;
+  const orders = n === 1 ? "1 ordre" : `${n} ordrer`;
+  return plan.fileName
+    ? `Ud fra ${orders} fra produktionslisterne og 3E-filen ${plan.fileName}.`
+    : `Ud fra ${orders} fra produktionslisterne.`;
+}
+
+/**
+ * The proposal of a week plan, and the week's Monday (yyyy-MM-dd) its days are
+ * named from. The one way from a plan to a proposal: the Ugeplan page and the
+ * sheet "Batchforslag" both call it, so the same plan gives the same proposal.
+ */
+export function weekPlanProposal(
+  plan: Pick<WeekPlan, "year" | "week" | "orders">,
+  rules: BatchRules = BATCH_RULES
+): { proposal: BatchProposal; monday: string | null } {
+  return {
+    proposal: proposeBatches(plan.orders, rules),
+    monday: plan.year && plan.week ? mondayOf({ year: plan.year, week: plan.week }) : null,
+  };
 }

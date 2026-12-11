@@ -14,7 +14,7 @@ import { audit } from "@/lib/portal/audit";
 import { can, type PortalRole } from "@/lib/portal/roles";
 import { allowAttempt, clientIp, TOO_MANY_ATTEMPTS } from "@/lib/rate-limit";
 import { weekPlanSchema, type WeekPlan } from "./types";
-import { mergeWeekPlans, portalWeekPlan } from "./portal";
+import { weekPlanFor } from "./portal";
 import { parseWeekParam } from "./week";
 import { weekPlanFileName, weekPlanWorkbook, type ProductionStatus } from "./workbook";
 
@@ -119,7 +119,7 @@ export async function handleWeekPlan(request: Request, deps: WeekPlanDeps): Prom
   const now = deps.now?.() ?? Date.now();
   const generated = `Dannet ${formatInstant(new Date(now).toISOString())}`;
   const result = await withUser(claims, async (db) => {
-    const plan = mergeWeekPlans(await portalWeekPlan(db, week.year, week.week), mdb);
+    const plan = await weekPlanFor(db, week.year, week.week, mdb);
     const fileName = weekPlanFileName(plan);
     const status = await productionStatus(db, plan.orders.map((o) => o.orderNo));
     const buffer = await weekPlanWorkbook({ plan, status, generated });
