@@ -127,9 +127,11 @@ only) and is the sheet **Batchforslag** in the workbook (lists and 3E file).
 
 Its input is each order's `lines`: elements by system, profile colour and
 door or window, with their welds (one per frame and one per sash, as BKS).
-The lists give them per position (`System`, `Karmfarve`, the opening
-functions); the 3E file per position (`FSystem`, `P_Werkstoffe.Farbe1`,
-the frame types). An order without lines falls back to its element types:
+The lists give them per position (`System`, `Karmfarve`, the frame type);
+the 3E file per position (`FSystem`, `P_Werkstoffe.Farbe1`, the frame
+types). Either way a door is a frame whose type is a door (base ID, FD or
+TD: the leading opening, as the type columns count it), so a turn and tilt
+window coupled with a terrace door is a window. An order without lines falls back to its element types:
 Danline and SV & SJV types give the system, the colour is unknown, and the
 proposal says so.
 
@@ -162,7 +164,7 @@ batch is alone; a batch that does not fit lets a later one go first. What
 does not fit in the week is listed as "Ikke plads i ugen".
 
 On the 26 sample lists (week 46) it gives 21 batches, all within the week,
-81 to 90 welds a day; Link Betong's 103 SV windows (58786) are 9 batches.
+81 to 90 welds a day; Link Betong's 105 SV windows (58786) are 9 batches.
 
 ## Checked against real data
 

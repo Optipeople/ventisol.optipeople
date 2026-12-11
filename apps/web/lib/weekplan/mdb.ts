@@ -209,14 +209,19 @@ export function readWeekPlanTables(tables: WeekPlanTables, fileName: string | nu
       // The position's welds shared over its frames, doors and windows apart.
       const positionWelds = pieces * (frames.length + Math.max(0, Math.round(num(t.AnzFlg))));
       const doorFrames = frameTypes.filter((ft) => ft && ["ID", "FD", "TD"].includes(ft.base)).length;
-      for (const [door, count] of [[true, doorFrames], [false, frames.length - doorFrames]] as const) {
+      // The windows take what the doors leave, so the two add up to the position's welds.
+      const doorWelds = Math.round((positionWelds * doorFrames) / frames.length);
+      for (const [door, count, lineWelds] of [
+        [true, doorFrames, doorWelds],
+        [false, frames.length - doorFrames, positionWelds - doorWelds],
+      ] as const) {
         if (count === 0) continue;
         addPlanLine(planLines, {
           system: facts.system ? cut(facts.system, 100) : null,
           colour: colourOf.get(position) ?? colourOf.get(0) ?? null,
           door,
           units: pieces * count,
-          welds: Math.round((positionWelds * count) / frames.length),
+          welds: lineWelds,
         });
       }
       for (const ft of frameTypes) {

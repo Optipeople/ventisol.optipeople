@@ -339,6 +339,64 @@ describe("the week", () => {
   });
 });
 
+describe("on many random weeks", () => {
+  // A small deterministic generator, so a failure can be replayed.
+  function rng(seed: number) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 2 ** 32;
+    };
+  }
+  const SYSTEMS = ["SOFTLINE", "70 mm Industri", "DANLINE", "70 mm SV & SJV", "Profil 82 AD", null];
+  const COLOURS = ["Hvid", "Grå", "Lightgrau/hvid", "Lightgrau", "Sort fin struktur/hvid", "Sort fin struktur", null];
+  const CUSTOMERS = ["Link Betong AS", "JS Service", "Bygma Balslev", "Stark Ribe", "Davidsen", "Jens Andersen"];
+
+  function week(seed: number): WeekPlanOrder[] {
+    const r = rng(seed);
+    const pick = <T>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)];
+    return Array.from({ length: Math.floor(r() * 30) }, (_, i) => {
+      const lines = Array.from({ length: Math.floor(r() * 4) }, () => ({
+        system: pick(SYSTEMS),
+        colour: pick(COLOURS),
+        door: r() < 0.4,
+        units: r() < 0.1 ? 13 + Math.floor(r() * 30) : Math.floor(r() * 9),
+      }));
+      return order(1000 + i, pick(CUSTOMERS), lines);
+    });
+  }
+
+  it("places every unit exactly once and keeps the rules", () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const orders = week(seed);
+      const p = proposeBatches(orders);
+      // Every unit once: per order, doors and windows in equal out.
+      for (const o of orders) {
+        const inDoors = sum(o.lines!.filter((l) => l.door && l.units > 0), (l) => l.units);
+        const inWindows = sum(o.lines!.filter((l) => !l.door && l.units > 0), (l) => l.units);
+        const outs = p.batches.flatMap((b) => b.orders.filter((x) => x.orderNo === o.orderNo));
+        expect([sum(outs, (x) => x.doors), sum(outs, (x) => x.windows)], `seed ${seed} order ${o.orderNo}`).toEqual([inDoors, inWindows]);
+      }
+      // Batches, days and overflow agree.
+      expect(sum(p.days, (d) => d.batches.length) + p.overflow.length).toBe(p.batches.length);
+      for (const d of p.days) expect(d.doors).toBe(sum(d.batches, (b) => b.doors));
+      for (const b of p.batches) {
+        expect(b.units).toBe(b.doors + b.windows);
+        // Rule 4: more than one order only within maxUnits.
+        if (b.orders.length > 1) expect(b.units, `seed ${seed} batch ${b.no}`).toBeLessThanOrEqual(BATCH_RULES.maxUnits);
+        // Rule 5: Danline and SV & SJV never over maxUnits.
+        if (b.systemGroup === "danline" || b.systemGroup === "sv") expect(b.units).toBeLessThanOrEqual(BATCH_RULES.maxUnits);
+        // Rule 7: grey with white only within one order.
+        if (b.colour.includes("Hvid + Grå")) expect(b.orders).toHaveLength(1);
+        // Rule 3: one side and both sides below foilMixBelow.
+        if (b.foil === "1 og 2 sider") expect(b.units).toBeLessThan(BATCH_RULES.foilMixBelow);
+      }
+    }
+  });
+});
+
+const sum = <T,>(xs: readonly T[], f: (x: T) => number) => xs.reduce((n, x) => n + f(x), 0);
+
 describe("the lines from the sources", () => {
   it("reads system, colour, doors and welds from a production list", () => {
     const o = orderFromDocument(
@@ -377,6 +435,48 @@ describe("the lines from the sources", () => {
       { system: "70 mm DANLINE", colour: "FAnthrazitgrå/h", door: false, units: 4, welds: 8 },
       { system: "70 mm softline", colour: "Hvid", door: true, units: 1, welds: 2 },
     ]);
+  });
+
+  it("counts a list position as a door the way the type columns do: by its leading opening", () => {
+    const o = orderFromDocument(
+      {
+        order_no: 58998,
+        header: { customer: ["A"] },
+        positions: [
+          // A turn and tilt window coupled with a terrace door: typed DB DK, a window.
+          {
+            number: 1,
+            quantity: 1,
+            system: "SOFTLINE",
+            frameColour: "Hvid",
+            fields: [
+              { opening: "Drej Kip højre", frameSize: "500,0 * 1200,0" },
+              { opening: "Terrassedør H.U.", frameSize: "900,0 * 2100,0" },
+            ],
+          },
+          { number: 2, quantity: 2, system: "SOFTLINE", frameColour: "Hvid", fields: [{ opening: "Terrassedør H.U.", frameSize: "900,0 * 2100,0" }] },
+        ],
+      },
+      null,
+      DEFAULT_ELEMENT_TYPE_RULES,
+      2648
+    );
+    expect(o.types.map((t) => t.base).sort()).toEqual(["DK", "TD"]);
+    expect(o.lines).toEqual([
+      { system: "SOFTLINE", colour: "Hvid", door: false, units: 1, welds: 3 },
+      { system: "SOFTLINE", colour: "Hvid", door: true, units: 2, welds: 4 },
+    ]);
+  });
+
+  it("shares a 3E position's welds over its doors and windows without losing or adding one", () => {
+    const t = tables();
+    t.P_Allgemein.push({ ID_A_Kopf: "K1", Position: 4, Positionstext: "TD HU / TS\r\nTD HU 105T alu" });
+    t.P_Technik.push({ ID_A_Kopf: "K1", Position: 4, Stueck: 1, SerieNr: 0, PosZeit: 0, AnzFlg: 1, FSystem: "70 mm softline", Typnummer: null, P_Art: 0 });
+    t.P_Element.push({ ID_A_Kopf: "K1", Position: 4, Ez: 1, Feldnummer: "00~00" }, { ID_A_Kopf: "K1", Position: 4, Ez: 2, Feldnummer: "01~00" });
+    const o = readWeekPlanTables(t, "Uge 48.MDB").orders[0];
+    // Two frames and one sash: 3 welds, 2 on the door and 1 on the window (not 2 and 2).
+    expect(o.lines!.reduce((n, l) => n + l.welds, 0)).toBe(o.welds);
+    expect(o.lines!.reduce((n, l) => n + l.units, 0)).toBe(o.elements);
   });
 
   it("writes the sheet Batchforslag", async () => {

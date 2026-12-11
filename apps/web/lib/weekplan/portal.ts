@@ -9,7 +9,7 @@ import { classifyElementType, type ElementTypeRule } from "@/lib/orderdoc/elemen
 import type { OrderPosition } from "@/lib/orderdoc/types";
 import { rulesFromConfig } from "@/lib/readmodel/orderinfo";
 import { addPlanLine } from "./batches";
-import { documentFrameType, isFoilColour, openingPart, orderFoil } from "./classify";
+import { documentFrameType, isFoilColour, orderFoil } from "./classify";
 import type { PlanLine, TypeCount, WeekPlan, WeekPlanOrder } from "./types";
 
 /** One production list as rpt.week_plan_documents returns it. */
@@ -92,12 +92,14 @@ export function orderFromDocument(
     else plain += quantity;
     const positionWelds = quantity * (1 + fields.filter((f) => typeof f?.frameSize === "string" && f.frameSize.trim()).length);
     welds += positionWelds;
+    const ft = documentFrameType(fields, system);
     // The frame's colour; a foiled sash in a plain frame still makes it foil.
     const colour = [p.frameColour, p.sashColour].find(isFoilColour) ?? [p.frameColour, p.sashColour].find((c) => typeof c === "string" && c.trim());
     addPlanLine(lines, {
       system: system ? cut(system, 100) : null,
       colour: typeof colour === "string" ? cut(colour.trim(), 100) : null,
-      door: fields.some((f) => ["ID", "FD", "TD", "KS"].includes(openingPart(f?.opening).code ?? "")),
+      // A door as the type columns count it (the leading opening), as the 3E file's lines do.
+      door: ft !== null && ["ID", "FD", "TD"].includes(ft.base),
       units: quantity,
       welds: positionWelds,
     });
@@ -109,7 +111,6 @@ export function orderFromDocument(
       seconds += quantity * (secondsByType.get(typeId) ?? 0);
     }
 
-    const ft = documentFrameType(fields, system);
     if (!ft) {
       unknown.push(cut(`Pos. ${p.number ?? "?"}: ${fields.map((f) => f?.opening ?? "").join(" / ") || "uden åbningsfunktion"}`, 200));
       continue;
