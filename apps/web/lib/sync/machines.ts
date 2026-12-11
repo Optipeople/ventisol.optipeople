@@ -22,12 +22,20 @@
 // minutes a run is deep: the floor is at least 6 hours back, and for
 // VentisolKmwParts it also reaches the oldest stored part that is not Gone
 // (at most 7 days back), since a part's row changes while it moves. When the
-// rows are seen not to come newest first (a String column such as the
-// buffer's Time sorts as text), the list is read from its last page
-// backwards, where the gateways' newest rows are stored, until a page brings
-// nothing new. A first sync, or one cut short by the page limit, keeps a
-// backfill cursor (detail.lists[name].backfillPage) that later runs continue
-// down to 2026-11-25.
+// rows are seen not to come newest first, the list is read from its last page
+// backwards until a page brings nothing new. A first sync, or one cut short by
+// the page limit, keeps a backfill cursor (detail.lists[name].backfillPage)
+// that later runs continue down to 2026-11-25.
+//
+// The buffer (storedOrder) cannot be sorted: its Time is US-format text, and
+// OptiCloud serves it sorted as that text ("12/1/…" < "12/10/…" < "12/2/…",
+// "1/1/2027" first of all), so new rows land in the middle of the list or on
+// page 1, not on the last page. It is therefore swept: every page, at most
+// every STORED_SWEEP_INTERVAL_MS (and on the first run, the reconcile and
+// while a sweep is unfinished). A sweep cut short by the page limit or the
+// deadline goes on from detail.lists[name].sweepPage next run and is flagged
+// (truncated, warning). Between sweeps a run reads page 1, the page that
+// held the newest row (hotPage) and its neighbours, and the last page.
 //
 // A list that does not exist yet is "no_table", not an error.
 //
@@ -92,6 +100,10 @@ export const LIST_DEEP_INTERVAL_MS = 5 * 60_000;
 export const OPEN_PART_MAX_AGE_MS = 7 * 86_400_000;
 /** Pages one list reads at most per run (500 rows each). */
 export const LIST_MAX_PAGES = 20;
+/** A storedOrder list is read in full at most this often (and a run between reads its likely newest pages). */
+export const STORED_SWEEP_INTERVAL_MS = 5 * 60_000;
+/** Pages a sweep asks for at once. */
+export const STORED_SWEEP_CONCURRENCY = 3;
 /** Days the reconcile reads again. */
 export const RECONCILE_MACHINE_DAYS = 7;
 /** Days of machine API backfill per machine per run. */
@@ -129,8 +141,9 @@ export interface ListSpec extends TableSpec {
   /** Rows of this list change after they were written. */
   openRows?: { statusColumn: string; doneStatus: string };
   /**
-   * The time column is a String, which OptiCloud sorts as text: the list is
-   * read in stored order (newest last) instead, from the last page backwards.
+   * The time column is a String, which OptiCloud sorts as text, so new rows
+   * can land on any page: the list is read unsorted and swept in full (see
+   * the head of this file).
    */
   storedOrder?: boolean;
   /**
@@ -572,11 +585,25 @@ export interface ListResult {
   unordered?: boolean;
   /** The first page a later run goes on from, while the first read is not through. */
   backfillPage?: number | null;
+  /** storedOrder: the page an unfinished sweep goes on from, null when none. */
+  sweepPage?: number | null;
+  /** storedOrder: ISO time the last sweep got through every page. */
+  sweptAt?: string | null;
+  /** storedOrder: the page the newest row was last seen on, and its time (ISO). */
+  hotPage?: number | null;
+  hotTime?: string | null;
+  /** storedOrder: this run's sweep did not get through (page limit or deadline). */
+  truncated?: boolean;
+  warning?: string;
   error?: string;
 }
 
 interface ListMemory {
   backfillPage?: number | null;
+  sweepPage?: number | null;
+  sweptAt?: string | null;
+  hotPage?: number | null;
+  hotTime?: string | null;
 }
 
 async function listFloor(spec: ListSpec, now: number, deep: boolean, wide: number | null): Promise<{ floor: number; empty: boolean }> {
@@ -624,6 +651,12 @@ export async function syncList(
   const maxPages = options.maxPages ?? LIST_MAX_PAGES;
   const result: ListResult = { status: "ok", pagesRead: 0, rowsRead: 0, inserted: 0, changed: 0 };
   let backfillPage = options.memory.backfillPage ?? null;
+  if (spec.storedOrder) {
+    // Kept as they were should the run fail.
+    const m = options.memory;
+    Object.assign(result, { sweepPage: m.sweepPage ?? null, sweptAt: m.sweptAt ?? null, hotPage: m.hotPage ?? null, hotTime: m.hotTime ?? null });
+    backfillPage = null;
+  }
   try {
     const tableId = await source.findTableId(spec.list);
     if (!tableId) return { ...result, status: "no_table", backfillPage: null };
@@ -665,39 +698,61 @@ export async function syncList(
     };
 
     if (spec.storedOrder) {
+      // Sorted as text, new rows can be on any page (head of this file).
       const first = await load(1);
       const total = first.totalPage;
-      if (total == null) {
-        // No page count: every page, forwards.
-        const all = await walkPages({ load, startPage: 1, maxPages, deadline, onPage: async (_p, rows) => (await take(rows, false), "continue") });
-        result.pagesRead = all.pagesRead;
-        return { ...result, backfillPage: all.reason === "budget" ? all.nextPage : null };
-      }
-      const wideFloor = options.wideMs != null ? now - options.wideMs : null;
-      // From the last page down. `until` says when a page is the last one needed.
-      const down = async (from: number, until: (p: { fresh: number; minTime: number | null }, read: number) => boolean) => {
-        let read = 0;
-        for (let page = from; page >= 1; page--) {
-          if (result.pagesRead >= maxPages || Date.now() >= deadline) return page;
-          const rows = page === 1 ? first.rows : (await load(page)).rows;
-          result.pagesRead++;
-          read++;
-          const outcome = await take(rows, false);
-          if (until(outcome, read)) return null;
+      let hotTime = Date.parse(result.hotTime ?? "");
+      if (Number.isNaN(hotTime)) hotTime = Number.NEGATIVE_INFINITY;
+      const takePage = async (page: number, rows: MasterDataRow[]) => {
+        result.pagesRead++;
+        const outcome = await take(rows, false);
+        if (outcome.maxTime != null && outcome.maxTime >= hotTime) {
+          hotTime = outcome.maxTime;
+          result.hotPage = page;
+          result.hotTime = new Date(hotTime).toISOString();
         }
-        return null;
       };
-      const reachedBackfill = (p: { minTime: number | null }) => p.minTime != null && p.minTime < backfillFloor;
-      const cut = await down(total, (p, read) =>
-        empty
-          ? reachedBackfill(p)
-          : wideFloor != null
-            ? p.minTime != null && p.minTime < wideFloor
-            : p.fresh === 0 && read >= 2
-      );
-      if (cut != null) backfillPage = backfillPage == null ? cut : Math.max(backfillPage, cut);
-      else if (backfillPage != null) backfillPage = await down(backfillPage, reachedBackfill);
-      return { ...result, backfillPage };
+      const sweptAt = Date.parse(result.sweptAt ?? "");
+      const sweepDue =
+        total == null ||
+        empty ||
+        options.wideMs != null ||
+        result.sweepPage != null ||
+        Number.isNaN(sweptAt) ||
+        now - sweptAt >= STORED_SWEEP_INTERVAL_MS;
+      if (sweepDue) {
+        const start = options.wideMs != null ? 1 : Math.max(1, result.sweepPage ?? 1);
+        // Page 1 is here already; on a continued sweep it is taken too (from 1 January it holds the newest rows).
+        if (start > 1) await takePage(1, first.rows);
+        const walk = await walkPages({
+          load: (page) => (page === 1 ? Promise.resolve(first) : load(page)),
+          startPage: start,
+          maxPages: Math.max(1, maxPages - result.pagesRead),
+          deadline,
+          concurrency: STORED_SWEEP_CONCURRENCY,
+          onPage: async (page, rows) => (await takePage(page, rows), "continue"),
+        });
+        if (walk.reason === "budget") {
+          result.sweepPage = walk.nextPage;
+          result.truncated = true;
+          const why = result.pagesRead >= maxPages ? `the limit of ${maxPages} pages a run` : "the run's deadline";
+          result.warning = `${spec.list}: ${total ?? "?"} pages; the sweep stopped at ${why} and goes on from page ${walk.nextPage} next run.`;
+          console.warn(`Machine sync: ${result.warning}`);
+        } else {
+          result.sweepPage = null;
+          result.sweptAt = new Date(now).toISOString();
+        }
+      } else {
+        // Between sweeps: page 1, the newest row's page and its neighbours, the last page.
+        const hot = result.hotPage;
+        await takePage(1, first.rows);
+        const pages = new Set<number>(hot != null ? [hot - 1, hot, hot + 1, total] : [total - 1, total]);
+        for (const page of [...pages].filter((p) => p > 1 && p <= total).sort((a, b) => a - b)) {
+          if (result.pagesRead >= maxPages || Date.now() >= deadline) break;
+          await takePage(page, (await load(page)).rows);
+        }
+      }
+      return { ...result, backfillPage: null };
     }
 
     const walk = await walkPages({
