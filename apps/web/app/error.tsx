@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { AutoRetry } from "@/components/live/live-refresh";
 import Link from "next/link";
 import { PageShell, SectionCard } from "@optipeople/ui/blocks";
 import { Button, buttonClasses } from "@optipeople/ui";
@@ -22,6 +23,8 @@ export default function Error({
 
   return (
     <PageShell width="wide" className="py-10 sm:py-16">
+      {/* A wall screen must not stay here after a short outage. */}
+      <AutoRetry retry={retry} />
       <SectionCard className="mx-auto max-w-md text-center" bodyClassName="p-8">
         <h1 className="text-[18px] font-bold leading-[24px] text-[var(--ds-grey-dark-09)]">
           Kunne ikke hente data

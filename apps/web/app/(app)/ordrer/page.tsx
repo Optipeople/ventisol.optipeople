@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AutoRefresh, EmptyState, PageHeader, PageShell, PillTabs, SectionTitle } from "@optipeople/ui/blocks";
+import { EmptyState, PageHeader, PageShell, PillTabs, SectionTitle } from "@optipeople/ui/blocks";
 import { ExportMenu, type ExportEntry } from "@/components/export/export-menu";
 import { OrdersFilters, type OrdersFilterSelect } from "@/components/orders/orders-filters";
 import { OrdersSearch } from "@/components/orders/orders-search";
 import { AllOrdersTable, FinishedOrdersTable, InProgressOrdersTable } from "@/components/orders/orders-tables";
 import { AuditPager } from "@/components/settings/audit-pager";
+import { LiveRefresh } from "@/components/live/live-refresh";
 import { ClockToggle, PageControls } from "@/components/page-controls";
 import { requireCapability } from "@/lib/auth";
 import { periodPresets } from "@/lib/overview/filters";
@@ -316,7 +317,7 @@ async function InProgressList({ view, claims, now }: { view: InProgressView; cla
 
   return (
     <>
-      <AutoRefresh />
+      <LiveRefresh renderedAt={now} />
       <SectionTitle
         title="Ordrer i gang nu"
         aside={list.rows.length > 0 ? rangeText(list.page, list.rows.length, list.total) : undefined}

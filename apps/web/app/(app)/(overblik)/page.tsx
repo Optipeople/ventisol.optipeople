@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import {
   CHART_GREY,
-  AutoRefresh,
   BarList,
   KpiRow,
   KpiTile,
@@ -36,6 +35,7 @@ import {
   getLeadTimeSeries,
   joinDanish,
 } from "@/lib/reports";
+import { LiveRefresh } from "@/components/live/live-refresh";
 import { dayKey, requestTime } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Overblik" };
@@ -84,7 +84,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
 
   return (
     <PageShell width="wide">
-      {to === today && <AutoRefresh />}
+      {to === today && <LiveRefresh renderedAt={now} />}
       <PageHeader
         title="Overblik"
         intro={

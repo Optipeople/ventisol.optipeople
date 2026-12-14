@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { AutoRetry } from "@/components/live/live-refresh";
 import { Button } from "@optipeople/ui";
 import { Notice, PageHeader, PageShell } from "@optipeople/ui/blocks";
 
@@ -14,6 +15,7 @@ export default function BufferPageError({ error, retry }: { error: unknown; retr
 
   return (
     <PageShell width="wide">
+      <AutoRetry retry={retry} />
       <PageHeader title="Buffer" />
       <Notice tone="error" prominent>
         Bufferens tal kunne ikke hentes lige nu. Prøv igen om lidt.

@@ -6,6 +6,7 @@ import {
   authCardClasses,
 } from "@optipeople/ui/blocks";
 import { buttonClasses } from "@optipeople/ui";
+import { AutoReturn } from "@/components/live/live-refresh";
 import { safeNextPath } from "@/lib/site";
 
 export const metadata: Metadata = { title: "Ingen forbindelse" };
@@ -27,19 +28,22 @@ export default async function AuthUnavailablePage({
   searchParams: Promise<{ next?: string }>;
 }) {
   const { next } = await searchParams;
+  const back = safeNextPath(next);
 
   return (
     <AuthScreen footerLinks={AUTH_FOOTER_LINKS}>
       <div className={authCardClasses}>
         <AuthCardHeader eyebrow="Ventisol rapporter" title="Ingen forbindelse til OptiCloud" />
         <p className={authBodyTextClasses}>
-          OptiCloud svarer ikke lige nu. Du er stadig logget ind. Prøv igen om
-          lidt.
+          OptiCloud svarer ikke lige nu. Du er stadig logget ind. Siden prøver
+          igen af sig selv hvert minut.
         </p>
+        {/* A wall screen sent here must find its way back without a hand on it. */}
+        <AutoReturn href={back} />
         <div className="pt-3">
           {/* A plain link, not next/link: it must load the page fresh, not from the client cache. */}
           <a
-            href={safeNextPath(next)}
+            href={back}
             className={buttonClasses({ variant: "secondary" })}
           >
             Prøv igen

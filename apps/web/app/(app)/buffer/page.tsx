@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
-  AutoRefresh,
   EmptyState,
   KpiRow,
   KpiTile,
@@ -25,6 +24,7 @@ import {
   NO_DATA,
 } from "@/lib/reports";
 import { hrefWith, parseDay } from "@/lib/stations-view/params";
+import { LiveRefresh } from "@/components/live/live-refresh";
 import { dayKey, formatLongDay, requestTime } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Buffer" };
@@ -54,7 +54,7 @@ export default async function BufferPage({ searchParams }: { searchParams: Promi
 
   return (
     <PageShell width="wide">
-      {isToday && <AutoRefresh />}
+      {isToday && <LiveRefresh renderedAt={now} />}
       <PageHeader
         title="Buffer"
         intro="Bufferen før montage: hvor fyldt den er, og hvilke ordrer der har ventet længst."

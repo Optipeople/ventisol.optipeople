@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import {
-  AutoRefresh,
   EmptyState,
   Note,
   PageHeader,
@@ -36,6 +35,7 @@ import {
   periodPresets,
   stationHref,
 } from "@/lib/stations-view/params";
+import { LiveRefresh } from "@/components/live/live-refresh";
 import { capitalize, dayKey, formatLongDay, formatShortDay, requestTime } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Stationer" };
@@ -58,7 +58,8 @@ export default async function StationsPage({ searchParams }: { searchParams: Pro
   const ctx = await requireCapability(hrefWith("/stationer", raw), "reports.view");
   const view = parseView(raw);
   const clock = parseClock(raw.clock);
-  const today = dayKey(requestTime());
+  const renderedAt = requestTime();
+  const today = dayKey(renderedAt);
 
   const tabs = {
     dayHref: hrefWith("/stationer", { clock }),
@@ -133,7 +134,7 @@ export default async function StationsPage({ searchParams }: { searchParams: Pro
           preserve={{ clock }}
         >
           {/* Today's numbers move while the page is open; a past day's do not. */}
-          {isToday && <AutoRefresh />}
+          {isToday && <LiveRefresh renderedAt={renderedAt} />}
         </DayField>
       </Controls>
       {clamped && <Note>Datoen lå i fremtiden og er rettet til i dag.</Note>}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { AutoRetry } from "@/components/live/live-refresh";
 import { Button } from "@optipeople/ui";
 import { Notice, PageHeader, PageShell } from "@optipeople/ui/blocks";
 
@@ -17,6 +18,7 @@ export function StationsError({ error, retry }: { error: unknown; retry: () => v
 
   return (
     <PageShell width="wide">
+      <AutoRetry retry={retry} />
       <PageHeader title="Stationer" />
       <Notice tone="error" prominent>
         Stationernes tal kunne ikke hentes lige nu. Prøv igen om lidt.

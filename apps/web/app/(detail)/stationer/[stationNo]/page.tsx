@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import {
-  AutoRefresh,
   EmptyState,
   KpiRow,
   KpiTile,
@@ -40,6 +39,7 @@ import {
   type TimelineInterval,
 } from "@/lib/reports";
 import { hrefWith, parseClock, parseDay, parseStationNo } from "@/lib/stations-view/params";
+import { LiveRefresh } from "@/components/live/live-refresh";
 import { capitalize, dayKey, formatLongDay, formatShortDay, requestTime } from "@/lib/time";
 
 type Search = Record<string, string | string[] | undefined>;
@@ -170,7 +170,7 @@ async function StationDetail({
           today={today}
           preserve={{ clock }}
         >
-          {isToday && <AutoRefresh />}
+          {isToday && <LiveRefresh renderedAt={now} />}
         </DayField>
       </PageControls>
       {clamped && <Note>Datoen lå i fremtiden og er rettet til i dag.</Note>}
