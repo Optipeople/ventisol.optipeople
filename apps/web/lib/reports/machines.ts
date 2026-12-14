@@ -1,6 +1,7 @@
 // The machines before assembly: Schirmer, KMW Svejser and KMW Buffer
 // (docs/machine-data.md). One machine's day (state timeline, stops with
-// reasons, hourly counters), stop reasons over a period, and the buffer now
+// reasons, hourly counters, the shifts and the running time outside them),
+// stop reasons over a period, and the buffer now
 // and over a day. SQL: rpt.machine_timeline, rpt.machine_counters,
 // rpt.machine_stops, rpt.buffer_now, rpt.buffer_fill, rpt.buffer_waiting,
 // rpt.order_part_paths, rpt.station_day.
@@ -11,6 +12,8 @@
 import { z } from "zod";
 import type { Claims, Db } from "@/lib/db";
 import { mainCounterOf } from "@/lib/derive";
+import { runningOvertimeSeconds, shiftSpansOn } from "@/lib/machines/shift-day";
+import { loadCalendar } from "@/lib/readmodel/config";
 import { dayEnd, dayStart } from "@/lib/time";
 import { getStationDetailRow } from "./stations";
 import {
@@ -273,6 +276,7 @@ async function machineDayOn(
   const counters = countersRaw.map((c) => ({ ...c, label: counterLabel(c.counter) }));
   const { totals, main } = counterTotals(counters);
   const stopReasons = (await machineStopsOn(db, p.day, p.day, p.stationNo)).stations.flatMap((s) => s.reasons);
+  const calendar = await loadCalendar(db);
 
   let buffer: BufferDay | null = null;
   if (station.kind === "buffer") {
@@ -286,6 +290,8 @@ async function machineDayOn(
     states,
     runningSeconds: stateSeconds(states, "running"),
     stoppedSeconds: stateSeconds(states, "stopped"),
+    shifts: shiftSpansOn(p.day, calendar),
+    overtimeSeconds: runningOvertimeSeconds(states, calendar),
     stops,
     stopReasons,
     counters,

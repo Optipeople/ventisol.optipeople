@@ -925,6 +925,12 @@ export interface MachineStateSpan {
   seconds: number;
 }
 
+/** One shift block of the day from the work calendar (Indstillinger). */
+export interface MachineShift {
+  startAt: Iso;
+  endAt: Iso;
+}
+
 /** A registered stop with its reason, clipped to the day. */
 export interface MachineStop {
   startAt: Iso;
@@ -995,6 +1001,10 @@ export interface MachineDay {
   /** Null without state data. */
   runningSeconds: number | null;
   stoppedSeconds: number | null;
+  /** The day's shift blocks, oldest first. Empty: no shift this day. */
+  shifts: MachineShift[];
+  /** Running time outside the shifts (overtime). Null without state data. */
+  overtimeSeconds: number | null;
   /** Registered stops, oldest first. */
   stops: MachineStop[];
   /** The day's stops per reason, the longest first. */

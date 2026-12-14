@@ -28,6 +28,8 @@ import {
   getTodayStrip,
 } from "./index";
 import { bufferDay, clipMachineTimeline, counterTotals, groupStops, stateSeconds } from "./machines";
+import { bandPieces, counterHourSlots, cutByShifts, dayAxis, runningOvertimeSeconds, type Span } from "@/lib/machines/shift-day";
+import { DEFAULT_CALENDAR } from "@/lib/derive/calendar";
 import { barcode, CET, IN_PROGRESS_ORDERS, local, NOW, seedConfig, seedOctober } from "./test-support";
 
 const viewer = testClaims("viewer");
@@ -246,6 +248,9 @@ describe("getMachineDay", () => {
     ]);
     expect(d.runningSeconds).toBe(19800);
     expect(d.stoppedSeconds).toBe(1800);
+    // The seeded calendar: Monday 06:00 to 14:00. All the running is inside it.
+    expect(d.shifts).toEqual([{ startAt: at("06:00"), endAt: at("14:00") }]);
+    expect(d.overtimeSeconds).toBe(0);
     expect(d.stops.map((s) => [s.reason, s.seconds, s.category, s.planned])).toEqual([
       ["Materialemangel", 1800, "Materiale", false],
       ["Ikke registreret", 600, null, false],
@@ -277,6 +282,9 @@ describe("getMachineDay", () => {
       ["running", at("06:00", "2026-11-14"), at("10:00", "2026-11-14"), false],
       ["stopped", at("10:00", "2026-11-14"), at("11:00", "2026-11-14"), false],
     ]);
+    // Saturday has no shift: the four hours of running are overtime.
+    expect(sat.shifts).toEqual([]);
+    expect(sat.overtimeSeconds).toBe(4 * 3600);
   });
 
   it("a past day ends an open period at midnight, still open", async () => {
@@ -292,7 +300,7 @@ describe("getMachineDay", () => {
 
   it("a machine without data is a day of nulls", async () => {
     const d = await getMachineDay(viewer, { stationNo: 902, day: "2026-11-10", now: NOW });
-    expect(d).toMatchObject({ states: [], stops: [], counters: [], runningSeconds: null, mainCounter: null });
+    expect(d).toMatchObject({ states: [], stops: [], counters: [], runningSeconds: null, overtimeSeconds: null, mainCounter: null });
   });
 });
 
@@ -454,5 +462,60 @@ describe("pure pieces", () => {
 
   it("bufferDay with no slots is nulls", () => {
     expect(bufferDay(DAY, 40, [])).toEqual({ day: DAY, capacity: 40, fill: [], peakElements: null, peakPercent: null, averagePercent: null });
+  });
+});
+
+describe("the machine day against the shifts", () => {
+  const ms = (hhmm: string) => local(DAY, hhmm, CET);
+  const shifts: Span[] = [[ms("06:00"), ms("14:00")]];
+  const span = (state: "running" | "stopped", a: string, b: string) => ({ state, startAt: at(a), endAt: at(b) });
+
+  it("counts running outside the shift as overtime, not stopped", () => {
+    const states = [span("running", "05:15", "07:00"), span("stopped", "13:00", "15:00"), span("running", "15:00", "15:30")];
+    expect(runningOvertimeSeconds(states, DEFAULT_CALENDAR)).toBe(45 * 60 + 30 * 60);
+    expect(runningOvertimeSeconds([], DEFAULT_CALENDAR)).toBeNull();
+  });
+
+  it("the axis runs from shift start to shift end in whole hours, wider for activity outside", () => {
+    expect(dayAxis(shifts, [[ms("08:00"), ms("09:00")]])).toEqual([ms("06:00"), ms("14:00")]);
+    expect(dayAxis(shifts, [[ms("05:20"), ms("14:10")]])).toEqual([ms("05:00"), ms("15:00")]);
+    expect(dayAxis([[ms("06:30"), ms("13:45")]], [])).toEqual([ms("06:00"), ms("14:00")]);
+    expect(dayAxis([], [[ms("05:20"), ms("06:00")]])).toBeNull();
+  });
+
+  it("cuts an interval at the shift edges", () => {
+    expect(cutByShifts(ms("05:00"), ms("15:00"), shifts)).toEqual([
+      { start: ms("05:00"), end: ms("06:00"), inShift: false },
+      { start: ms("06:00"), end: ms("14:00"), inShift: true },
+      { start: ms("14:00"), end: ms("15:00"), inShift: false },
+    ]);
+  });
+
+  it("the band: overtime running, stopped whole, background up to the axis", () => {
+    const states = [span("running", "05:30", "07:00"), span("stopped", "07:00", "08:00")];
+    const axis = dayAxis(shifts, [[ms("05:30"), ms("08:00")]]);
+    expect(bandPieces(states, shifts, axis).map((p) => [p.kind, p.start, p.end, p.stateIndex])).toEqual([
+      ["outOfShift", ms("05:00"), ms("05:30"), null],
+      ["overtime", ms("05:30"), ms("06:00"), 0],
+      ["running", ms("06:00"), ms("07:00"), 0],
+      ["stopped", ms("07:00"), ms("08:00"), 1],
+      ["noData", ms("08:00"), ms("14:00"), null],
+    ]);
+    // A day without a shift keeps the band to the activity: no background, all running is overtime.
+    expect(bandPieces([span("running", "06:00", "07:00")], [], null).map((p) => p.kind)).toEqual(["overtime"]);
+  });
+
+  it("the counter hours: every shift hour, and the busy hours outside it as overtime", () => {
+    const slots = counterHourSlots([ms("05:00"), ms("09:00")], shifts);
+    expect(slots).toHaveLength(9);
+    expect(slots[0]).toEqual({ start: ms("05:00"), overtime: true });
+    expect(slots.slice(1).every((s) => !s.overtime)).toBe(true);
+    expect(slots.at(-1)?.start).toBe(ms("13:00"));
+    // Without a shift: the busy range, all overtime.
+    expect(counterHourSlots([ms("07:00"), ms("08:00")], [])).toEqual([
+      { start: ms("07:00"), overtime: true },
+      { start: ms("08:00"), overtime: true },
+    ]);
+    expect(counterHourSlots([], [])).toEqual([]);
   });
 });
