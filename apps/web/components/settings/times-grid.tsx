@@ -15,6 +15,7 @@ import { SectionCard, TableFrame } from "@optipeople/ui/blocks";
 import { saveTimesAction } from "@/app/(app)/indstillinger/actions";
 import { parseMinutes, timeCellKey } from "@/lib/settings/format";
 import type { TimeKind } from "@/lib/settings/times";
+import { CreateElementTypeButton } from "./create-element-type-button";
 import { FormMessage, useSettingsAction } from "./use-settings-action";
 
 export type TimesGridCell = {
@@ -39,6 +40,7 @@ export function TimesGrid({
   cells,
   latest,
   headerAction,
+  addType,
 }: {
   kind: TimeKind;
   title: string;
@@ -50,6 +52,11 @@ export function TimesGrid({
   /** "Senest ændret ..." line, or null when nothing is stored. */
   latest: string | null;
   headerAction?: ReactNode;
+  /**
+   * Set only for users with masterdata.edit: offers "Tilføj elementtype" in
+   * the header, so a missing column can be created without leaving.
+   */
+  addType?: { defaultSortOrder: number };
 }) {
   // Only what the user has typed and not yet saved. Everything else shows
   // the stored value, so a refresh after a save needs no syncing.
@@ -85,7 +92,21 @@ export function TimesGrid({
   }
 
   return (
-    <SectionCard title={title} description={description} action={headerAction} bodyClassName="p-0">
+    <SectionCard
+      title={title}
+      description={description}
+      action={
+        addType ? (
+          <div className="flex flex-wrap justify-end gap-2">
+            {headerAction}
+            <CreateElementTypeButton defaultSortOrder={addType.defaultSortOrder} />
+          </div>
+        ) : (
+          headerAction
+        )
+      }
+      bodyClassName="p-0"
+    >
       <form onSubmit={submit} noValidate>
         <TableFrame className="max-h-none rounded-none border-0 shadow-none">
           <DataTable stickyFirstColumn>

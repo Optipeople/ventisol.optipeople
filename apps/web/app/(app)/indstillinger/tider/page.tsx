@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EmptyState, Notice } from "@optipeople/ui/blocks";
+import { CreateElementTypeButton } from "@/components/settings/create-element-type-button";
 import { SuggestBaselineButton } from "@/components/settings/suggest-baseline-button";
 import { TimesGrid, type TimesGridCell } from "@/components/settings/times-grid";
 import { requireCapability } from "@/lib/auth";
@@ -34,6 +35,12 @@ export default async function TimesPage() {
     .map((s) => ({ stationNo: s.stationNo, name: s.name }));
   const types = allTypes.filter((t) => t.active).map((t) => ({ id: t.id, name: t.name }));
 
+  // Only an administrator may add an element type; the others get a hint.
+  const canMaster = can(ctx.role, "masterdata.edit");
+  // A new type goes after every existing one, inactive ones included.
+  const nextTypeSort = allTypes.reduce((max, t) => Math.max(max, t.sortOrder), 0) + 10;
+  const addType = canMaster ? { defaultSortOrder: nextTypeSort } : undefined;
+
   const toCells = (cells: TimeCell[]): Record<string, TimesGridCell> =>
     Object.fromEntries(
       cells.map((cell) => [
@@ -59,7 +66,6 @@ export default async function TimesPage() {
   };
 
   if (stations.length === 0 || types.length === 0) {
-    const canMaster = can(ctx.role, "masterdata.edit");
     return (
       <EmptyState title="Der mangler stamdata">
         <p>
@@ -79,6 +85,15 @@ export default async function TimesPage() {
             </Link>
           )}
         </p>
+        {canMaster && types.length === 0 && (
+          <CreateElementTypeButton
+            defaultSortOrder={nextTypeSort}
+            label="Opret elementtype"
+            variant="primary"
+            size="default"
+            className="mt-4"
+          />
+        )}
       </EmptyState>
     );
   }
@@ -99,6 +114,7 @@ export default async function TimesPage() {
         cells={toCells(normal)}
         latest={latest(normal)}
         headerAction={<SuggestBaselineButton suggest={suggestBaselineAction} apply={applyBaselineAction} />}
+        addType={addType}
       />
 
       <TimesGrid
@@ -109,6 +125,7 @@ export default async function TimesPage() {
         types={types}
         cells={toCells(calculated)}
         latest={latest(calculated)}
+        addType={addType}
       />
     </div>
   );

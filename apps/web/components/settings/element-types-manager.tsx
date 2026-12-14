@@ -185,8 +185,12 @@ export function ElementTypesManager({ types, canEdit }: { types: ElementType[]; 
   );
 }
 
-/** The dialog with the form of one element type: a new one, or `editing`. */
-function ElementTypeForm({
+/**
+ * The dialog with the form of one element type: a new one, or `editing`.
+ * Also opened from other views (see CreateElementTypeButton), so a missing
+ * type can be added where it is missed.
+ */
+export function ElementTypeForm({
   editing,
   defaultSortOrder,
   onDone,
