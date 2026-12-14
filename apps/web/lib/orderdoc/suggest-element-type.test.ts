@@ -38,6 +38,18 @@ describe("suggestElementType", () => {
     expect(s.anyOpeningContains).toEqual(["Vippe", "Sidehængt"]);
   });
 
+  it("keeps inner spaces so the rule still matches the opening as printed", () => {
+    const element = pos(["Industri  port"]);
+    const s = suggestElementType(element);
+    expect(s.anyOpeningContains).toEqual(["Industri  port"]);
+    expect(classifyElementType(element, [{ type: s.id, anyOpeningContains: s.anyOpeningContains }])).toBe(s.id);
+  });
+
+  it("names at most 20 opening texts, as the form allows", () => {
+    const s = suggestElementType(pos(Array.from({ length: 25 }, (_, i) => `Åbning ${i}`)));
+    expect(s.anyOpeningContains).toHaveLength(20);
+  });
+
   it("falls back on a plain name without openings or fields", () => {
     expect(suggestElementType(pos([null, null]))).toMatchObject({ name: "Element 2 fag", anyOpeningContains: [], minFields: 2 });
     expect(suggestElementType(pos([]))).toMatchObject({

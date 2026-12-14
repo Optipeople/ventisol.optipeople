@@ -191,7 +191,8 @@ async function addElementType(
   if (!types.some((t) => t.active && t.rule)) return undefined;
   const suggestions = suggestionsForElements(elements, positions, types.map((t) => t.id));
   if (suggestions.size === 0) return undefined;
-  const defaultSortOrder = types.reduce((max, t) => Math.max(max, t.sortOrder), 0) + 10;
+  // The form takes 0 to 9999.
+  const defaultSortOrder = Math.min(9999, types.reduce((max, t) => Math.max(max, t.sortOrder), 0) + 10);
   return { defaultSortOrder, suggestions };
 }
 

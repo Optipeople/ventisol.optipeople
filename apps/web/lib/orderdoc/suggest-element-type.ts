@@ -8,6 +8,8 @@ import type { OrderPosition } from "./types";
 
 /** The most fields a rule can name (as the form allows). */
 const MAX_RULE_FIELDS = 20;
+/** The most texts a rule condition can hold (as the form allows). */
+const MAX_RULE_TEXTS = 20;
 /** The longest id the form takes. */
 const MAX_ID_LENGTH = 40;
 
@@ -40,7 +42,9 @@ function distinctOpenings(position: Pick<OrderPosition, "fields">): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const field of Array.isArray(position.fields) ? position.fields : []) {
-    const text = typeof field?.opening === "string" ? field.opening.trim().replace(/\s+/g, " ") : "";
+    // Trimmed only: the classifier looks for the text inside the opening as
+    // printed, so inner spaces must stay as they are for the rule to match.
+    const text = typeof field?.opening === "string" ? field.opening.trim() : "";
     if (text.length === 0 || text.length > 60) continue;
     const key = text.toLowerCase();
     if (seen.has(key)) continue;
@@ -95,7 +99,8 @@ export function suggestElementType(
 ): ElementTypeSuggestion {
   const openings = distinctOpenings(position);
   const telling = openings.filter((o) => !isFixed(o));
-  const any = telling.length > 0 ? telling : openings;
+  // The form takes at most 20 texts; the first one already matches this element.
+  const any = (telling.length > 0 ? telling : openings).slice(0, MAX_RULE_TEXTS);
   const count = Array.isArray(position.fields) ? position.fields.length : 0;
   const fields = count >= 1 && count <= MAX_RULE_FIELDS ? count : null;
 
