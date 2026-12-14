@@ -20,7 +20,9 @@ import {
   pausedSinceLabel,
   startEventLabel,
 } from "@/lib/reports/format";
+import type { ElementTypeSuggestion } from "@/lib/orderdoc/suggest-element-type";
 import type { OrderElement, OrderInterval } from "@/lib/reports/types";
+import { CreateElementTypeButton } from "@/components/settings/create-element-type-button";
 
 const muted = "text-[var(--ds-grey-medium-05)]";
 
@@ -37,11 +39,28 @@ function elementState(e: OrderElement): { text: string; className: string } {
   return { text: "Undervejs", className: muted };
 }
 
+/** For a user who may add element types: a suggested type per barcode that lacks one. */
+export interface AddElementType {
+  /** Sort order of a new type: after every existing one. */
+  defaultSortOrder: number;
+  suggestions: Map<string, ElementTypeSuggestion>;
+}
+
 /**
  * `checkedOut`: the elements checked out once at a Pakning station (the
  * checklist is in use): adds the "Tjekket ud" column. Left out, no column.
+ * `addType`: offers "Opret elementtype" on an element without a real type,
+ * prefilled from its position on the list. Left out, nothing is offered.
  */
-export function ElementsTable({ elements, checkedOut }: { elements: OrderElement[]; checkedOut?: Set<string> }) {
+export function ElementsTable({
+  elements,
+  checkedOut,
+  addType,
+}: {
+  elements: OrderElement[];
+  checkedOut?: Set<string>;
+  addType?: AddElementType;
+}) {
   return (
     <TableFrame>
       <DataTable stickyHeader>
@@ -68,7 +87,20 @@ export function ElementsTable({ elements, checkedOut }: { elements: OrderElement
                     </span>
                   )}
                 </DataTableCell>
-                <DataTableCell>{e.elementTypeName ?? <span className={muted}>Uden type</span>}</DataTableCell>
+                <DataTableCell>
+                  {e.elementTypeName ?? <span className={muted}>Uden type</span>}
+                  {addType?.suggestions.has(e.barcode) && (
+                    <CreateElementTypeButton
+                      defaultSortOrder={addType.defaultSortOrder}
+                      initial={addType.suggestions.get(e.barcode)}
+                      label="Opret elementtype"
+                      title="Opret en elementtype ud fra elementets fag på produktionslisten"
+                      variant="ghost"
+                      size="pill"
+                      className="ml-2"
+                    />
+                  )}
+                </DataTableCell>
                 <DataTableCell className="font-mono text-[12px]">{e.barcode}</DataTableCell>
                 <DataTableCell className="min-w-[220px]">
                   {e.pathLabels.length > 0 ? e.pathLabels.join(" › ") : <span className={muted}>Ingen passager</span>}

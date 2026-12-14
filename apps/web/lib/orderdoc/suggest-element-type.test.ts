@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { classifyElementType, type ElementTypeRule } from "./element-types";
+import { needsElementType, slugifyElementTypeId, suggestElementType, suggestionsForElements } from "./suggest-element-type";
+import type { OrderField } from "./types";
+
+const field = (opening: string | null): OrderField => ({
+  number: "1",
+  opening,
+  frameSize: null,
+  frameSizeMm: null,
+  glassType: [],
+  panes: [],
+  seals: [],
+});
+
+const pos = (openings: (string | null)[], label = "5") => ({ label, fields: openings.map(field) });
+
+describe("suggestElementType", () => {
+  it("names the type after the telling opening and fixes the field count", () => {
+    const s = suggestElementType(pos(["Fast karm", "Skydedør", "Fast karm"]));
+    expect(s).toMatchObject({
+      id: "skydedoer-3-fag",
+      name: "Skydedør 3 fag",
+      anyOpeningContains: ["Skydedør"],
+      minFields: 3,
+      maxFields: 3,
+    });
+    expect(s.basis).toBe("Forslaget er lavet ud fra pos. 5 på produktionslisten: åbning Fast karm, Skydedør, 3 fag.");
+  });
+
+  it("keeps fixed openings when there is nothing else", () => {
+    const s = suggestElementType(pos(["Fast karm"]));
+    expect(s).toMatchObject({ id: "fast-karm", name: "Fast karm", anyOpeningContains: ["Fast karm"], minFields: 1, maxFields: 1 });
+  });
+
+  it("lists distinct openings once, compared without case", () => {
+    const s = suggestElementType(pos(["Vippe", "vippe ", "Sidehængt"]));
+    expect(s.anyOpeningContains).toEqual(["Vippe", "Sidehængt"]);
+  });
+
+  it("falls back on a plain name without openings or fields", () => {
+    expect(suggestElementType(pos([null, null]))).toMatchObject({ name: "Element 2 fag", anyOpeningContains: [], minFields: 2 });
+    expect(suggestElementType(pos([]))).toMatchObject({
+      id: "ny-elementtype",
+      name: "Ny elementtype",
+      minFields: null,
+      maxFields: null,
+    });
+  });
+
+  it("makes the id unique against existing types", () => {
+    expect(suggestElementType(pos(["Port"]), ["port"]).id).toBe("port-2");
+    expect(suggestElementType(pos(["Port"]), ["port", "port-2"]).id).toBe("port-3");
+  });
+
+  it("gives a rule that classifies the element itself", () => {
+    const element = pos(["Fast karm", "Industriport"]);
+    const s = suggestElementType(element);
+    const rules: ElementTypeRule[] = [
+      { type: "doer", anyOpeningContains: ["dør"] },
+      { type: s.id, anyOpeningContains: s.anyOpeningContains, minFields: s.minFields ?? undefined, maxFields: s.maxFields ?? undefined },
+    ];
+    expect(classifyElementType(element, rules)).toBe(s.id);
+  });
+});
+
+describe("slugifyElementTypeId", () => {
+  it("turns Danish letters and spaces into a valid id", () => {
+    expect(slugifyElementTypeId("Terrassedør, 2 fag!")).toBe("terrassedoer-2-fag");
+    expect(slugifyElementTypeId("Åben gård")).toBe("aaben-gaard");
+    expect(slugifyElementTypeId("x".repeat(50))).toHaveLength(40);
+  });
+});
+
+describe("needsElementType", () => {
+  it("is true without a type, for the fallback and for an unnamed type", () => {
+    expect(needsElementType(null, null)).toBe(true);
+    expect(needsElementType("andet", "Andet")).toBe(true);
+    expect(needsElementType("skydedoer", null)).toBe(true);
+    expect(needsElementType("doer", "Dør")).toBe(false);
+  });
+});
+
+describe("suggestionsForElements", () => {
+  const positions = [
+    { ...pos(["Fast karm", "Port"], "1"), number: 1, subNumber: null },
+    { ...pos(["Dreje-kip"], "2"), number: 2, subNumber: null },
+  ] as unknown as Parameters<typeof suggestionsForElements>[1];
+  const el = (barcode: string, position: number | null, elementTypeId: string | null, elementTypeName: string | null) => ({
+    barcode,
+    position,
+    subPosition: 1,
+    elementTypeId,
+    elementTypeName,
+  });
+
+  it("suggests only for elements without a real type and with a position on the list", () => {
+    const map = suggestionsForElements(
+      [el("a", 1, "andet", "Andet"), el("b", 1, null, null), el("c", 2, "vindue-1-fag", "Vindue 1 fag"), el("d", 9, null, null), el("e", null, null, null)],
+      positions,
+      ["andet"],
+    );
+    expect([...map.keys()]).toEqual(["a", "b"]);
+    expect(map.get("a")).toBe(map.get("b"));
+    expect(map.get("a")?.name).toBe("Port 2 fag");
+  });
+});

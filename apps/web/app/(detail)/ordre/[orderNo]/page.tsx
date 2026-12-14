@@ -4,14 +4,16 @@ import { EmptyState, KpiRow, KpiTile, PageHeader, PageShell, SectionTitle } from
 import { DeliveryStatusTag } from "@/components/orders/delivery-status-tag";
 import { DeviationNotes } from "@/components/orders/deviation-notes";
 import { OrderDocuments } from "@/components/orders/order-documents";
-import { ElementsTable, PassesTable } from "@/components/orders/order-tables";
+import { type AddElementType, ElementsTable, PassesTable } from "@/components/orders/order-tables";
 import { PackingListPanel } from "@/components/orders/packing-list";
 import { PartPathsTable } from "@/components/orders/part-paths";
 import { RouteGantt, StepsTable } from "@/components/orders/route-gantt";
 import { requireCapability } from "@/lib/auth";
+import { suggestionsForElements } from "@/lib/orderdoc/suggest-element-type";
 import { orderLists, pickDocument } from "@/lib/orders-view/documents";
 import { packingList } from "@/lib/orders-view/packing";
 import { CLOCK_LABELS, ordersHref } from "@/lib/orders-view/params";
+import { can } from "@/lib/portal/roles";
 import {
   formatCount,
   formatDayTime,
@@ -23,8 +25,11 @@ import {
   NO_DATA,
   type Clock,
   type OrderDocumentInfo,
+  type OrderElement,
   type OrderHeader,
 } from "@/lib/reports";
+import type { OrderPosition } from "@/lib/orderdoc/types";
+import { listElementTypes } from "@/lib/settings/element-types";
 import { requestTime } from "@/lib/time";
 
 type Params = Promise<{ orderNo: string }>;
@@ -79,6 +84,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
   // The checklist (Arbejdsform Pakning): only on an order checked out at all.
   const packing = packingList(orderLists(detail.documents).positions, detail.elements, detail.intervals);
   const everCheckedOut = packing ? new Set(detail.intervals.filter((i) => i.isCheckout).map((i) => i.barcode)) : undefined;
+  const addType = await addElementType(ctx, detail.elements, orderLists(detail.documents).positions);
 
   return (
     <PageShell width="wide">
@@ -155,7 +161,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
         }
       />
       {detail.elements.length > 0 ? (
-        <ElementsTable elements={detail.elements} checkedOut={everCheckedOut} />
+        <ElementsTable elements={detail.elements} checkedOut={everCheckedOut} addType={addType} />
       ) : (
         <EmptyState>Ingen elementer er scannet endnu.</EmptyState>
       )}
@@ -168,6 +174,25 @@ export default async function OrderPage({ params, searchParams }: { params: Para
       </p>
     </PageShell>
   );
+}
+
+/**
+ * "Opret elementtype" on the elements without a real type, for a user with
+ * masterdata.edit only. Not offered while no type is configured: the
+ * built-in rules apply then, and a first type of its own would replace them.
+ */
+async function addElementType(
+  ctx: Awaited<ReturnType<typeof requireCapability>>,
+  elements: OrderElement[],
+  positions: OrderPosition[]
+): Promise<AddElementType | undefined> {
+  if (!can(ctx.role, "masterdata.edit")) return undefined;
+  const types = await listElementTypes(ctx.claims);
+  if (!types.some((t) => t.active && t.rule)) return undefined;
+  const suggestions = suggestionsForElements(elements, positions, types.map((t) => t.id));
+  if (suggestions.size === 0) return undefined;
+  const defaultSortOrder = types.reduce((max, t) => Math.max(max, t.sortOrder), 0) + 10;
+  return { defaultSortOrder, suggestions };
 }
 
 /** An order with a 3E list and no scans yet: what the list says, and the list itself. */

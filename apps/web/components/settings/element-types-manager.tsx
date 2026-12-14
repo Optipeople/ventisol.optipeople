@@ -185,6 +185,18 @@ export function ElementTypesManager({ types, canEdit }: { types: ElementType[]; 
   );
 }
 
+/** Starting values of a new type in ElementTypeForm. */
+export interface ElementTypeInitial {
+  id?: string;
+  name?: string;
+  anyOpeningContains?: string[];
+  noOpeningContains?: string[];
+  minFields?: number | null;
+  maxFields?: number | null;
+  /** Said at the top of the dialog: where the values came from. */
+  basis?: string;
+}
+
 /**
  * The dialog with the form of one element type: a new one, or `editing`.
  * Also opened from other views (see CreateElementTypeButton), so a missing
@@ -193,16 +205,27 @@ export function ElementTypesManager({ types, canEdit }: { types: ElementType[]; 
 export function ElementTypeForm({
   editing,
   defaultSortOrder,
+  initial,
   onDone,
 }: {
   editing: ElementType | null;
   defaultSortOrder: number;
+  /** A new type's starting values, for example suggested from an element. Ignored when editing. */
+  initial?: ElementTypeInitial;
   onDone: () => void;
 }) {
   const formId = useId();
-  const rule = editing?.rule ?? null;
-  const [id, setId] = useState(editing?.id ?? "");
-  const [name, setName] = useState(editing?.name ?? "");
+  const start = editing ? null : (initial ?? null);
+  const rule: Partial<ElementTypeRule> | null = editing
+    ? editing.rule
+    : start && {
+        anyOpeningContains: start.anyOpeningContains,
+        noOpeningContains: start.noOpeningContains,
+        minFields: start.minFields ?? undefined,
+        maxFields: start.maxFields ?? undefined,
+      };
+  const [id, setId] = useState(editing?.id ?? start?.id ?? "");
+  const [name, setName] = useState(editing?.name ?? start?.name ?? "");
   const [sortOrder, setSortOrder] = useState(String(editing?.sortOrder ?? defaultSortOrder));
   const [active, setActive] = useState(editing?.active ?? true);
   const [any, setAny] = useState(rule?.anyOpeningContains?.join(", ") ?? "");
@@ -251,6 +274,11 @@ export function ElementTypeForm({
       }
     >
       <form id={formId} onSubmit={submit} noValidate>
+        {start?.basis && (
+          <Notice tone="info" className="mb-4">
+            {start.basis} Ret det, der ikke passer, før du gemmer. Elementerne får den nye type, når den er gemt.
+          </Notice>
+        )}
         <p className="mb-4 text-[13px] leading-[19px] text-[var(--ds-grey-medium-05)]">
           {editing
             ? "Id kan ikke ændres, fordi tiderne henviser til det."
