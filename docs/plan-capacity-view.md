@@ -1,6 +1,15 @@
 # Plan: capacity against order load
 
-Status: draft, waiting on scope check with Morten. Nothing built yet.
+Status: scope set by Morten on 14 Dec 2026. Nothing built yet.
+
+## Decided
+
+- Whole factory, per week. No split per station or machine.
+- Count in elements, not hours. Load is the number of elements on orders due that week, minus elements already finished on started orders.
+- Capacity in elements (default, Morten may change it): the measured elements per shift hour over the last 8 full weeks (`core.station_day_facts`, final assembly step), × the shift hours of the week from the calendar. Shown as a line.
+- Because elements are not a cost figure, everyone who can see `/ugeplan` order lists can see the page. No calculated times are used.
+
+The sections below are the original draft. Where they say hours or calculated times, the decisions above win.
 
 ## The ask
 
