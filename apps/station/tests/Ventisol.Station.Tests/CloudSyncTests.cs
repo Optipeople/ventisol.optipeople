@@ -280,6 +280,53 @@ public sealed class CloudSyncTests : IDisposable
     }
 
     [Fact(Timeout = 10000)]
+    public async Task A_viewer_names_its_stations_as_the_scan_pc_does_whatever_it_was_set_up_with()
+    {
+        var machine = Guid.NewGuid();
+        var old = Guid.NewGuid();
+        var api = new FakeOptiCloud();
+        api.Machines.Add((machine, "KMW Svejser"));
+        api.Machines.Add((old, "KMW"));
+        // Station 1 goes to the machine on the scan PC; station 5 has none there, and is called Bord 1 there.
+        api.AddRow(In(A, 1, Now.AddMinutes(-30)) with { MachineId = machine });
+        api.AddRow(In(B, 5, Now.AddMinutes(-20)) with { Station = "Bord 1" });
+        // This viewer was set up with the old machine for station 1.
+        var settings = FakeOptiCloud.Settings(StationMode.Viewer);
+        settings = settings with { Stations = [.. settings.Stations.Select(s => s.Number == 1 ? s with { MachineId = old } : s)] };
+        using var sync = Sync(api, StationMode.Viewer, settings: settings);
+        var renamed = new Dictionary<int, string>();
+        sync.StationsRenamed += (_, r) => { lock (renamed) foreach (var (n, name) in r) renamed[n] = name; };
+
+        sync.Start();
+
+        await Until(() => { lock (renamed) return renamed.Count == 2; });
+        lock (renamed) Assert.Equal(new Dictionary<int, string> { [1] = "KMW Svejser", [5] = "Bord 1" }, renamed);
+    }
+
+    [Fact(Timeout = 10000)]
+    public async Task A_scan_pc_keeps_the_machine_of_a_station_it_scans_and_follows_the_others()
+    {
+        var mine = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var api = new FakeOptiCloud();
+        api.Machines.Add((mine, "Montage 10"));
+        api.Machines.Add((other, "Montage 20"));
+        // Another PC scanned station 1 to another machine, and scans station 3 (no scanner here) as Bord 3.
+        api.AddRow(In(A, 1, Now.AddMinutes(-30)) with { MachineId = other });
+        api.AddRow(In(B, 3, Now.AddMinutes(-20)) with { Station = "Bord 3" });
+        var settings = FakeOptiCloud.Settings();
+        settings = settings with { Stations = [.. settings.Stations.Select(s => s.Number == 1 ? s with { MachineId = mine, ScannerSerial = "usb:1" } : s)] };
+        using var sync = Sync(api, settings: settings);
+        var renamed = new Dictionary<int, string>();
+        sync.StationsRenamed += (_, r) => { lock (renamed) foreach (var (n, name) in r) renamed[n] = name; };
+
+        sync.Start();
+
+        await Until(() => { lock (renamed) return renamed.Count == 2; });
+        lock (renamed) Assert.Equal(new Dictionary<int, string> { [1] = "Montage 10", [3] = "Bord 3" }, renamed);
+    }
+
+    [Fact(Timeout = 10000)]
     public async Task A_viewer_polls_and_tells_when_something_changed()
     {
         var api = new FakeOptiCloud();

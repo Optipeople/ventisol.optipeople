@@ -6,9 +6,11 @@ namespace Ventisol.Station.Core;
 // The name kept on this PC is what is shown until OptiPeople has been read, and whenever it can't be.
 public static class StationNames
 {
-    // The stations whose machine is called something else in OptiPeople, by number, with that name.
-    // A station without a machine, or whose machine isn't on the account or has no name, keeps its own.
-    public static IReadOnlyDictionary<int, string> Renamed(IEnumerable<StationSetup> stations, IEnumerable<(Guid Id, string Name)> machines)
+    // The stations whose name should be something else, by number, with that name: their machine's
+    // name in OptiPeople, else (scanned, for a station another PC scans) the name that PC gives it.
+    // A station with neither keeps its own.
+    public static IReadOnlyDictionary<int, string> Renamed(IEnumerable<StationSetup> stations, IEnumerable<(Guid Id, string Name)> machines,
+        IReadOnlyDictionary<int, string>? scanned = null)
     {
         var names = new Dictionary<Guid, string>();
         foreach (var (id, name) in machines)
@@ -16,8 +18,12 @@ public static class StationNames
 
         var renamed = new Dictionary<int, string>();
         foreach (var s in stations)
-            if (s.MachineId is { } id && names.TryGetValue(id, out var name) && name != s.Name)
-                renamed[s.Number] = name;
+        {
+            var name = s.MachineId is { } id && names.TryGetValue(id, out var machine) ? machine
+                : scanned is not null && scanned.TryGetValue(s.Number, out var other) ? other
+                : null;
+            if (name is not null && name != s.Name) renamed[s.Number] = name;
+        }
         return renamed;
     }
 
@@ -30,9 +36,24 @@ public static class StationNames
         return links;
     }
 
-    // The stations with a machine from the links where they have none set up themselves.
-    public static IEnumerable<StationSetup> Linked(IEnumerable<StationSetup> stations, IReadOnlyDictionary<int, Guid> links) =>
-        stations.Select(s => s.MachineId is null && links.TryGetValue(s.Number, out var m) ? s with { MachineId = m } : s);
+    // What the PC that scans each station calls it, by station number: the name on its newest scan.
+    public static Dictionary<int, string> ScanNames(IEnumerable<ScanEvent> scans)
+    {
+        var names = new Dictionary<int, string>();
+        foreach (var e in scans.Where(e => !string.IsNullOrWhiteSpace(e.Station)).OrderBy(e => e.At)) names[e.StationNo] = e.Station.Trim();
+        return names;
+    }
+
+    // Whether this PC's own setup says what a station is: it scans the station here (ShiftSchedules.ScansHere).
+    // Every other station, all of a viewer's, follows the PC whose scanner it has: that PC's machine and name.
+    public static bool SetUpHere(StationSettings settings, int station) => ShiftSchedules.ScansHere(settings, station);
+
+    // The stations with the machine they are named after. A station set up here keeps its own machine,
+    // and takes the one from its scans only when it has none. Any other station takes the machine its
+    // scans go to, so a viewer set up with an old or wrong machine still shows the scan PC's; its own
+    // machine counts only while no scan says.
+    public static IEnumerable<StationSetup> Linked(IEnumerable<StationSetup> stations, IReadOnlyDictionary<int, Guid> links, Func<int, bool> setUpHere) =>
+        stations.Select(s => links.TryGetValue(s.Number, out var m) && (s.MachineId is null || !setUpHere(s.Number)) ? s with { MachineId = m } : s);
 
     // The settings with those names, everything else as it was.
     public static StationSettings Apply(StationSettings settings, IReadOnlyDictionary<int, string> renamed) =>

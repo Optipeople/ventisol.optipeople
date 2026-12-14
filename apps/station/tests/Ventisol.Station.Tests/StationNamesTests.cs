@@ -58,11 +58,60 @@ public class StationNamesTests
         ]);
         Assert.Equal(new Dictionary<int, Guid> { [2] = Ten }, links);
 
-        // Station 1 has its own machine, so a link for it changes nothing.
-        var linked = StationNames.Linked(Stations, new Dictionary<int, Guid> { [1] = Packing, [2] = Ten }).ToList();
+        // Station 1 is scanned here and has its own machine, so a link for it changes nothing.
+        var linked = StationNames.Linked(Stations, new Dictionary<int, Guid> { [1] = Packing, [2] = Ten }, _ => true).ToList();
         Assert.Equal(Ten, linked[0].MachineId);
         Assert.Equal(Ten, linked[1].MachineId);
         Assert.Equal(new Dictionary<int, string> { [2] = "Montage 10" }, StationNames.Renamed(linked.Skip(1), [(Ten, "Montage 10")]));
+    }
+
+    [Fact]
+    public void A_station_another_pc_scans_takes_the_machine_its_scans_go_to_over_its_own()
+    {
+        // A viewer set up with an old machine for station 4 and the packing machine for station 1:
+        // the scan PC sends station 1's scans to Ten, so that is the machine it is named after.
+        var links = new Dictionary<int, Guid> { [1] = Ten };
+
+        var linked = StationNames.Linked(Stations, links, _ => false).ToList();
+
+        Assert.Equal(Ten, linked[0].MachineId);
+        Assert.Equal(Gone, linked[3].MachineId);
+        Assert.Equal(new Dictionary<int, string> { [3] = "Pakning 1" }, StationNames.Renamed(linked, [(Ten, "Station 10"), (Packing, "Pakning 1")]));
+    }
+
+    [Fact]
+    public void A_station_without_a_machine_name_takes_the_name_the_scanning_pc_gives_it()
+    {
+        var scanned = new Dictionary<int, string> { [1] = "Gammelt navn", [2] = "Montagebord A", [4] = "Station 40" };
+
+        var renamed = StationNames.Renamed(Stations, [(Ten, "Montage 10")], scanned);
+
+        // Station 1's machine name wins over its scans; station 4's machine is gone, and its scans say what it has.
+        Assert.Equal(new Dictionary<int, string> { [1] = "Montage 10", [2] = "Montagebord A" }, renamed);
+    }
+
+    [Fact]
+    public void The_newest_scan_with_a_name_says_what_a_station_is_called()
+    {
+        var now = DateTimeOffset.Now;
+        var names = StationNames.ScanNames(
+        [
+            TestScans.In("058556050103", 2, now.AddMinutes(-1)) with { Station = " Montagebord A " },
+            TestScans.In("058556050104", 2, now.AddMinutes(-10)) with { Station = "Station 20" },
+            TestScans.In("058556050105", 3, now) with { Station = "  " },
+        ]);
+
+        Assert.Equal(new Dictionary<int, string> { [2] = "Montagebord A" }, names);
+    }
+
+    [Fact]
+    public void Only_a_station_scanned_here_is_set_up_here()
+    {
+        var scan = StationSettings.Default with { Stations = [.. Stations.Select((s, i) => i == 1 ? s with { ScannerSerial = "usb:1" } : s)] };
+
+        Assert.True(StationNames.SetUpHere(scan, 2));
+        Assert.False(StationNames.SetUpHere(scan, 1));
+        Assert.False(StationNames.SetUpHere(scan with { Mode = StationMode.Viewer }, 2));
     }
 
     [Fact]

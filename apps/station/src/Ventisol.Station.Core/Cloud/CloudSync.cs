@@ -91,9 +91,11 @@ public sealed class CloudSync : IDisposable
     // The local day the journal was last pruned on. Under _gate.
     DateTimeOffset? _pruned;
     CloudStatus _status;
-    // Which machine each station scans to, learned from the scans read (StationNames.Links), under
-    // _gate. Cancelling _linked makes the names loop look again at once when a new link is learned.
+    // Which machine each station scans to (StationNames.Links) and what the PC that scans it calls it
+    // (StationNames.ScanNames), learned from the scans read, under _gate. Cancelling _linked makes the
+    // names loop look again at once when something new is learned.
     Dictionary<int, Guid> _links = [];
+    Dictionary<int, string> _scanNames = [];
     CancellationTokenSource _linked = new();
 
     // monotonic: a test's, else clock (also a test's), else the Stopwatch.
@@ -351,8 +353,8 @@ public sealed class CloudSync : IDisposable
             {
                 await RetryAsync(() => ConnectAsync(client, table, ct), ct);
                 if (Documents?.Folder is not null) uploads = RunUploadsAsync(client, Documents, inner.Token);
-                // A viewer learns its stations' machines from the scans, so it always looks.
-                if (_settings.Mode == StationMode.Viewer || _settings.Stations.Any(s => s.MachineId is not null)) names = RunNamesAsync(client, inner.Token);
+                // Always: a station with no machine of its own still learns one, or its name, from the scans.
+                names = RunNamesAsync(client, inner.Token);
 
                 // A PC switched from Scan to Viewer may still have scans to send.
                 if (_settings.Mode == StationMode.Scan || _outbox.Pending > 0) sender = _outbox.RunAsync(table.AddAsync, inner.Token, _delay);
@@ -414,12 +416,13 @@ public sealed class CloudSync : IDisposable
         {
             // Taken together: a link learned from here on wakes the wait below at once.
             Dictionary<int, Guid> links;
+            Dictionary<int, string> scanNames;
             CancellationTokenSource linked;
-            lock (_gate) (links, linked) = (_links, _linked);
+            lock (_gate) (links, scanNames, linked) = (_links, _scanNames, _linked);
             try
             {
                 var machines = await client.GetMachinesAsync(account, ct);
-                var renamed = StationNames.Renamed(StationNames.Linked(stations, links), machines.Select(m => (m.Id, m.Name)));
+                var renamed = StationNames.Renamed(StationNames.Linked(stations, links, SetUpHere), machines.Select(m => (m.Id, m.Name)), scanNames);
                 failed = null;
                 if (renamed.Count > 0)
                 {
@@ -447,25 +450,36 @@ public sealed class CloudSync : IDisposable
         }
     }
 
-    // Only the stations without a machine of their own need it; a link that changed wakes the names loop.
+    bool SetUpHere(int station) => StationNames.SetUpHere(_settings, station);
+
+    // A station set up here needs a link only when it has no machine of its own; every other station
+    // (all of a viewer's) follows its scans for its machine and its name. Anything new wakes the names loop.
     void Learn(IEnumerable<ScanEvent> events)
     {
-        var unset = _settings.Stations.Where(s => s.MachineId is null).Select(s => s.Number).ToHashSet();
-        if (unset.Count == 0) return;
-        var learned = StationNames.Links(events.Where(e => unset.Contains(e.StationNo)));
+        var linkable = _settings.Stations.Where(s => s.MachineId is null || !SetUpHere(s.Number)).Select(s => s.Number).ToHashSet();
+        var nameable = _settings.Stations.Where(s => !SetUpHere(s.Number)).Select(s => s.Number).ToHashSet();
+        if (linkable.Count == 0 && nameable.Count == 0) return;
+        var list = events as IReadOnlyCollection<ScanEvent> ?? [.. events];
+        var learned = StationNames.Links(list.Where(e => linkable.Contains(e.StationNo)));
+        var named = StationNames.ScanNames(list.Where(e => nameable.Contains(e.StationNo)));
         CancellationTokenSource? wake = null;
         lock (_gate)
         {
-            var merged = new Dictionary<int, Guid>(_links);
-            foreach (var (n, m) in learned) merged[n] = m;
-            if (merged.Count == _links.Count && merged.All(l => _links.TryGetValue(l.Key, out var was) && was == l.Value)) return;
-            _links = merged;
+            var links = new Dictionary<int, Guid>(_links);
+            foreach (var (n, m) in learned) links[n] = m;
+            var names = new Dictionary<int, string>(_scanNames);
+            foreach (var (n, name) in named) names[n] = name;
+            if (Same(links, _links) && Same(names, _scanNames)) return;
+            (_links, _scanNames) = (links, names);
             wake = _linked;
             _linked = new();
         }
         // Not disposed: the names loop may still be linking to it.
         wake.Cancel();
     }
+
+    static bool Same<T>(Dictionary<int, T> a, Dictionary<int, T> b) =>
+        a.Count == b.Count && a.All(x => b.TryGetValue(x.Key, out var was) && EqualityComparer<T>.Default.Equals(was, x.Value));
 
     void Changed(MachineOrderChange change)
     {
