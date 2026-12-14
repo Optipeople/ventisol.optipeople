@@ -16,6 +16,7 @@ function state(over: Partial<LiveState> = {}): LiveState {
     now: T0,
     loadedAt: T0,
     receivedAt: T0,
+    missedRefreshes: 0,
     lastAttemptAt: T0,
     visible: true,
     online: true,
@@ -47,7 +48,12 @@ describe("nextLiveAction", () => {
   });
 
   it("loads the whole page again when soft refreshes stop landing", () => {
-    expect(nextLiveAction(state({ now: T0 + 10 * MIN, lastAttemptAt: T0 + 10 * MIN }))).toBe("reload");
+    expect(nextLiveAction(state({ now: T0 + 10 * MIN, lastAttemptAt: T0 + 10 * MIN, missedRefreshes: 10 }))).toBe("reload");
+    expect(nextLiveAction(state({ now: T0 + 10 * MIN, lastAttemptAt: T0 + 9 * MIN, missedRefreshes: 9 }))).toBe("refresh");
+  });
+
+  it("refreshes, not reloads, a tab back after a long time hidden", () => {
+    expect(nextLiveAction(state({ now: T0 + 60 * MIN, lastAttemptAt: 0 }))).toBe("refresh");
   });
 
   it("loads the whole page again after a long time open", () => {

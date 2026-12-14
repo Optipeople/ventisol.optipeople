@@ -14,8 +14,10 @@ export const LIVE_INTERVAL_MS = 60_000;
 export const STALE_AFTER_ROUNDS = 3;
 
 /**
- * Soft refreshes have not landed for this many rounds while the server
- * answers: something in the page is stuck, so the whole page is loaded again.
+ * This many soft refreshes in a row were sent while the server answered and
+ * none landed: something in the page is stuck, so the whole page is loaded
+ * again. Counted in refreshes sent, not in time, so a tab that was hidden or
+ * offline for a while gets a soft refresh when it comes back, not a reload.
  */
 export const RELOAD_AFTER_ROUNDS = 10;
 
@@ -32,6 +34,8 @@ export type LiveState = {
   loadedAt: number;
   /** When the browser last received fresh data from the server. */
   receivedAt: number;
+  /** Soft refreshes sent (server answered the ping) since data last arrived. */
+  missedRefreshes: number;
   /** When a refresh was last started. */
   lastAttemptAt: number;
   /** The page is on screen (document.visibilityState). */
@@ -56,7 +60,7 @@ export function nextLiveAction(s: LiveState): LiveAction {
   const interval = s.intervalMs ?? LIVE_INTERVAL_MS;
   if (!s.visible || !s.online || s.pending) return "wait";
   if (s.now - s.loadedAt >= MAX_PAGE_AGE_MS) return "reload";
-  if (s.now - s.receivedAt >= RELOAD_AFTER_ROUNDS * interval) return "reload";
+  if (s.missedRefreshes >= RELOAD_AFTER_ROUNDS) return "reload";
   // A second early, so a timer that fires a little soon still counts.
   if (s.now - s.lastAttemptAt >= interval - 1000) return "refresh";
   return "wait";

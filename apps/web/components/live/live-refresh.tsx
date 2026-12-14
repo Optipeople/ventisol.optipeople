@@ -10,7 +10,8 @@
 // - Nothing showed whether the numbers were fresh. Here a small label says
 //   when they were read and turns orange when they are behind.
 // - A soft refresh that never lands was never noticed. Here the page is
-//   loaded again in full after ten missed rounds, and every six hours.
+//   loaded again in full after ten refreshes in a row that did not land,
+//   and every six hours.
 // The decisions are in lib/live/refresh-policy.ts.
 
 import { useRouter } from "next/navigation";
@@ -65,6 +66,7 @@ export function LiveRefresh({
 
   const loadedAt = useRef(0);
   const receivedAt = useRef(0);
+  const missedRefreshes = useRef(0);
   const lastAttemptAt = useRef(0);
   const pendingRef = useRef(false);
   const busy = useRef(false);
@@ -76,6 +78,7 @@ export function LiveRefresh({
   // Fresh data has arrived whenever the server's render time changes.
   useEffect(() => {
     receivedAt.current = Date.now();
+    missedRefreshes.current = 0;
   }, [renderedAt]);
 
   useEffect(() => {
@@ -83,6 +86,8 @@ export function LiveRefresh({
     loadedAt.current = start;
     lastAttemptAt.current = start;
     if (!receivedAt.current) receivedAt.current = start;
+    // A ping still out when the page goes away must not act on the next page.
+    let cancelled = false;
 
     const tick = async (urgent: boolean) => {
       setStale(isStale(receivedAt.current, Date.now(), intervalMs));
@@ -91,6 +96,7 @@ export function LiveRefresh({
         now: Date.now(),
         loadedAt: loadedAt.current,
         receivedAt: receivedAt.current,
+        missedRefreshes: missedRefreshes.current,
         // Back on screen or back online: due at once.
         lastAttemptAt: urgent ? 0 : lastAttemptAt.current,
         visible: pageVisible(),
@@ -102,9 +108,13 @@ export function LiveRefresh({
       busy.current = true;
       lastAttemptAt.current = Date.now();
       try {
-        if (!(await pingServer())) return;
-        if (action === "reload") window.location.reload();
-        else startTransition(() => router.refresh());
+        if (!(await pingServer()) || cancelled) return;
+        if (action === "reload") {
+          window.location.reload();
+          return;
+        }
+        missedRefreshes.current += 1;
+        startTransition(() => router.refresh());
       } finally {
         busy.current = false;
       }
@@ -118,6 +128,7 @@ export function LiveRefresh({
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", onOnline);
     return () => {
+      cancelled = true;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onOnline);
@@ -151,11 +162,12 @@ export function LiveRefresh({
 export function AutoRetry({ retry, intervalMs = LIVE_INTERVAL_MS }: { retry: () => void; intervalMs?: number }) {
   useEffect(() => {
     let busy = false;
+    let cancelled = false;
     const attempt = async () => {
       if (busy || !pageVisible() || !navigator.onLine) return;
       busy = true;
       try {
-        if (await pingServer()) retry();
+        if ((await pingServer()) && !cancelled) retry();
       } finally {
         busy = false;
       }
@@ -164,6 +176,7 @@ export function AutoRetry({ retry, intervalMs = LIVE_INTERVAL_MS }: { retry: () 
     const onOnline = () => void attempt();
     window.addEventListener("online", onOnline);
     return () => {
+      cancelled = true;
       window.clearInterval(timer);
       window.removeEventListener("online", onOnline);
     };
@@ -173,18 +186,31 @@ export function AutoRetry({ retry, intervalMs = LIVE_INTERVAL_MS }: { retry: () 
 
 /**
  * On a page that stands in for another while the backend is away: loads
- * `href` again by itself every minute while on screen and online.
+ * `href` again by itself every minute while on screen and the server answers.
+ * The ping comes first for the same reason as in LiveRefresh: a navigation
+ * that cannot reach the host leaves the browser's own error page on screen,
+ * with no script left to try again.
  */
 export function AutoReturn({ href, intervalMs = LIVE_INTERVAL_MS }: { href: string; intervalMs?: number }) {
   useEffect(() => {
-    const go = () => {
-      if (pageVisible() && navigator.onLine) window.location.assign(href);
+    let busy = false;
+    let cancelled = false;
+    const go = async () => {
+      if (busy || !pageVisible() || !navigator.onLine) return;
+      busy = true;
+      try {
+        if ((await pingServer()) && !cancelled) window.location.assign(href);
+      } finally {
+        busy = false;
+      }
     };
-    const timer = window.setInterval(go, intervalMs);
-    window.addEventListener("online", go);
+    const onTimer = () => void go();
+    const timer = window.setInterval(onTimer, intervalMs);
+    window.addEventListener("online", onTimer);
     return () => {
+      cancelled = true;
       window.clearInterval(timer);
-      window.removeEventListener("online", go);
+      window.removeEventListener("online", onTimer);
     };
   }, [href, intervalMs]);
   return null;
