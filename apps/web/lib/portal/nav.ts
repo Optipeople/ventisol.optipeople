@@ -27,6 +27,7 @@ const NAV: ReadonlyArray<NavEntry> = [
     needs: "reports.view",
   },
   { label: "Ugeplan", href: "/ugeplan", needs: "reports.view" },
+  { label: "Kapacitet", href: "/kapacitet", needs: "reports.view" },
   { label: "Ledelse", href: "/ledelse", needs: "ledelse.view" },
   { label: "Chat", href: "/chat", needs: "chat.use" },
   { label: "Indstillinger", href: "/indstillinger", needs: "settings.view" },

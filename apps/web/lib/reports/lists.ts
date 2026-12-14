@@ -2,16 +2,18 @@
 // the baseline suggestion for normal times) and the two chat questions that
 // have no data yet (capacity plan, staffing). SQL: rpt.missing_scan_outs,
 // rpt.incomplete_packed_orders, rpt.baseline_suggestion, rpt.capacity_plan,
-// rpt.staffing. All four roles may call these: none of them returns a
-// calculated time.
+// rpt.staffing, and the capacity view (rpt.capacity_weeks). All four roles
+// may call these: none of them returns a calculated time.
 
 import { z } from "zod";
 import type { Claims } from "@/lib/db";
 import { formatClock, isoWeek, startOfWeek } from "@/lib/time";
 import {
   clockSchema,
+  dayOf,
   daySchema,
   duration,
+  fromDb,
   nowSchema,
   pageShape,
   paged,
@@ -25,6 +27,7 @@ import type {
   BaselineSuggestionRow,
   CapacityDay,
   CapacityPlan,
+  CapacityWeeks,
   IncompletePackedOrder,
   MissingScanOut,
   Paged,
@@ -209,6 +212,48 @@ export async function getCapacityPlan(claims: Claims, params: z.input<typeof cap
       ),
       assemblyStations: raw[0]?.assemblyStations ?? 0,
       openOrdersDue: raw[0]?.openOrdersDue ?? 0,
+    };
+  });
+}
+
+export const capacityWeeksParams = z.object({
+  /** Any day of the first week. Default: today. */
+  day: daySchema.optional(),
+  weeks: z.number().int().min(1).max(12).default(6),
+  /** "Now", for today and the rate window (the 8 full weeks before this week). Default: the clock. */
+  now: nowSchema.optional(),
+});
+
+/**
+ * Elements due per week against the elements the factory measurably makes
+ * in the week's shift time (/kapacitet). Elements only, no calculated times,
+ * so every role that sees /ugeplan may see it. Definitions: the header of
+ * rpt.capacity_weeks.
+ */
+export async function getCapacityWeeks(
+  claims: Claims,
+  params: z.input<typeof capacityWeeksParams>
+): Promise<CapacityWeeks> {
+  requireCapability(claims, "reports.view");
+  const p = capacityWeeksParams.parse(params);
+  const today = dayOf(p.now ?? Date.now());
+  const from = startOfWeek(p.day ?? today);
+  return report(claims, undefined, async (db) => {
+    const [row] = await db.query<{ result: unknown }>(
+      "select rpt.capacity_weeks($1::date, $2::integer, $3::date) as result",
+      [from, p.weeks, today]
+    );
+    const r = fromDb<CapacityWeeks>(row?.result);
+    const num = (v: unknown): number | null => (v == null ? null : Number(v));
+    return {
+      from: r.from,
+      weeks: r.weeks.map((w) => ({ ...w, capacityElements: num(w.capacityElements) })),
+      orders: r.orders,
+      elementsPerShiftHour: num(r.elementsPerShiftHour),
+      rateFrom: r.rateFrom,
+      rateTo: r.rateTo,
+      rateElements: num(r.rateElements),
+      rateShiftSeconds: num(r.rateShiftSeconds),
     };
   });
 }

@@ -9,11 +9,13 @@ import { PACKING, pass, scan } from "@/lib/test-helpers";
 import {
   getBaselineSuggestion,
   getCapacityPlan,
+  getCapacityWeeks,
   getStaffingAnalysis,
   getStationDay,
   getStationDetail,
   listIncompletePackedOrders,
   listMissingScanOuts,
+  ReportAccessError,
 } from "./index";
 import { CET, element, IN_PROGRESS_ORDERS, local, NOW, seedConfig, seedOctober, TYPE_A } from "./test-support";
 
@@ -275,6 +277,114 @@ describe("getCapacityPlan", () => {
     ]);
     expect(plan.days[2].closedName).toBe("Lukket");
     expect(plan.days.every((d) => d.plannedOrders === null && d.plannedLoadSeconds === null)).toBe(true);
+  });
+});
+
+describe("getCapacityWeeks", () => {
+  /** A production list: header customer, positions with a quantity and their fields. */
+  const list = (orderNo: number, week: number, printDate: string, positions: { quantity: number; fields: number }[]) => ({
+    file_name: `${orderNo}.pdf`,
+    order_no: orderNo,
+    print_date: printDate,
+    parsed: {
+      header: { customer: [`Kunde ${orderNo}`, "Vej 1"], deliveryWeek: String(week) },
+      positions: positions.map((p, i) => ({
+        number: i + 1,
+        quantity: p.quantity,
+        fields: Array.from({ length: p.fields }, () => ({ opening: "DK" })),
+      })),
+    },
+  });
+
+  beforeEach(async () => {
+    const docs = [
+      list(50006, 45, "2026-10-20", [{ quantity: 2, fields: 1 }]), // started, overdue, 1 of 2 assembled
+      list(50007, 48, "2026-11-02", [{ quantity: 1, fields: 1 }]), // started, its one element assembled
+      list(50009, 47, "2026-11-02", [{ quantity: 2, fields: 1 }]), // started, 1 of 2 assembled
+      // Not scanned: the position without fields is no element.
+      list(60001, 48, "2026-11-10", [
+        { quantity: 2, fields: 1 },
+        { quantity: 1, fields: 2 },
+        { quantity: 5, fields: 0 },
+      ]),
+      list(60002, 44, "2026-10-01", [{ quantity: 4, fields: 1 }]), // not scanned and past due: left out
+    ];
+    await db.withService((tx) =>
+      tx.query(
+        `insert into raw.order_documents (file_name, order_no, print_date, parsed)
+         select file_name, order_no, print_date, parsed
+           from jsonb_to_recordset($1::jsonb) as d(file_name text, order_no integer, print_date date, parsed jsonb)`,
+        [JSON.stringify(docs)]
+      )
+    );
+  });
+
+  it("puts the elements still to make in their delivery week, overdue ones in the first", async () => {
+    const c = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 3, now: NOW });
+    expect(c.from).toBe("2026-11-16");
+    // The 8 full weeks before NOW's week. Through assembly in it: 50001, 50002,
+    // 50003, 50004 in October and 50009's first element on 12 November.
+    // 40 shift hours a week (Mon-Fri 06-14): 5 / 320 h.
+    expect([c.rateFrom, c.rateTo, c.rateElements, c.rateShiftSeconds]).toEqual(["2026-09-21", "2026-11-15", 5, 320 * 3600]);
+    expect(c.elementsPerShiftHour).toBe(0.016);
+    expect(c.weeks.map((w) => [w.weekStart, w.isoWeek, w.shiftSeconds, w.capacityElements, w.loadElements, w.orders])).toEqual([
+      ["2026-11-16", 47, 144000, 0.6, 2, 2],
+      ["2026-11-23", 48, 144000, 0.6, 3, 2],
+      ["2026-11-30", 49, 144000, 0.6, 0, 0],
+    ]);
+    expect(c.orders).toEqual([
+      {
+        weekStart: "2026-11-16",
+        orderNo: "50006",
+        name: "Hansen Byg",
+        deliveryDate: "2026-11-02",
+        elements: 2,
+        finishedElements: 1,
+        remainingElements: 1,
+        started: true,
+        overdue: true,
+      },
+      expect.objectContaining({ orderNo: "50009", weekStart: "2026-11-16", remainingElements: 1, overdue: false }),
+      expect.objectContaining({ orderNo: "50007", weekStart: "2026-11-23", remainingElements: 0, started: true }),
+      expect.objectContaining({
+        orderNo: "60001",
+        name: "Kunde 60001",
+        deliveryDate: "2026-11-23",
+        elements: 3,
+        finishedElements: 0,
+        started: false,
+        overdue: false,
+      }),
+    ]);
+  });
+
+  it("places a week 53 printed in the next ISO year in the year before", async () => {
+    await db.withService((tx) =>
+      tx.query(
+        `insert into raw.order_documents (file_name, order_no, print_date, parsed)
+         values ('60003.pdf', 60003, '2027-01-05',
+                 '{"header": {"deliveryWeek": "53"}, "positions": [{"number": 1, "quantity": 1, "fields": [{}]}]}')`
+      )
+    );
+    const c = await getCapacityWeeks(viewer, { day: "2026-12-28", weeks: 1, now: NOW });
+    // Load 3: 60003's element, and 50006 and 50009 carried in, started and unfinished.
+    expect(c.weeks.map((w) => [w.weekStart, w.isoWeek, w.loadElements])).toEqual([["2026-12-28", 53, 3]]);
+    expect(c.orders.find((o) => o.orderNo === "60003")).toMatchObject({
+      weekStart: "2026-12-28",
+      deliveryDate: "2026-12-28",
+      overdue: false,
+    });
+  });
+
+  it("measures the rate from scanning go-live on, and needs a portal role", async () => {
+    // Today 5 October: the window would start 10 August, the first assembly day is 15 September.
+    const c = await getCapacityWeeks(viewer, { weeks: 1, now: local("2026-10-05", "12:00") });
+    expect(c.from).toBe("2026-10-05");
+    // 50005 on 15 September; 14 weekdays of 8 hours.
+    expect([c.rateFrom, c.rateTo, c.rateElements, c.rateShiftSeconds]).toEqual(["2026-09-15", "2026-10-04", 1, 14 * 8 * 3600]);
+    // The function checks the role itself (it is security definer): another account is refused.
+    const stranger = { ...viewer, accountId: "00000000-0000-4000-8000-000000000000" };
+    await expect(getCapacityWeeks(stranger, { now: NOW })).rejects.toBeInstanceOf(ReportAccessError);
   });
 });
 

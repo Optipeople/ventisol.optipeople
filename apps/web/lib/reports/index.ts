@@ -86,6 +86,8 @@ export {
   listIncompletePackedOrders,
   getBaselineSuggestion,
   getCapacityPlan,
+  getCapacityWeeks,
+  capacityWeeksParams,
   getStaffingAnalysis,
 } from "./lists";
 

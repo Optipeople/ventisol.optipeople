@@ -888,6 +888,58 @@ export interface CapacityPlan {
   openOrdersDue: number;
 }
 
+/** One week of /kapacitet: elements due against measured element capacity. */
+export interface CapacityWeek {
+  /** Monday. */
+  weekStart: Day;
+  isoWeek: number;
+  /** Calendar shift time of the week, closed days removed. */
+  shiftSeconds: number;
+  /** elementsPerShiftHour × the week's shift hours, 1 decimal; null when no rate was measured. */
+  capacityElements: number | null;
+  /** Elements due this week minus those already finished on started orders; overdue orders count in the first week. */
+  loadElements: number;
+  /** Orders in the week. */
+  orders: number;
+}
+
+/** One order behind a week's load. */
+export interface CapacityOrder {
+  /** The week it counts in: its delivery week, or the first week when it is overdue. */
+  weekStart: Day;
+  orderNo: string;
+  /** The customer, from the order or its production list. */
+  name: string | null;
+  /** Monday of the delivery week (3E gives a week, not a day). */
+  deliveryDate: Day | null;
+  /** Elements on the production list. */
+  elements: number;
+  /** Through assembly (all of them once packed). */
+  finishedElements: number;
+  remainingElements: number;
+  /** Has scans. */
+  started: boolean;
+  /** Delivery week before the current week, with elements remaining. */
+  overdue: boolean;
+}
+
+/** The capacity view (rpt.capacity_weeks). */
+export interface CapacityWeeks {
+  /** Monday of the first week. */
+  from: Day;
+  weeks: CapacityWeek[];
+  orders: CapacityOrder[];
+  /** Elements through the final assembly step per shift hour; null when nothing could be measured. */
+  elementsPerShiftHour: number | null;
+  /** The window the rate was measured over: 8 full weeks before the current week, from scanning go-live on. */
+  rateFrom: Day;
+  rateTo: Day;
+  /** Elements counted in that window; null when nothing could be measured. */
+  rateElements: number | null;
+  /** Shift time of that window; null when nothing could be measured. */
+  rateShiftSeconds: number | null;
+}
+
 export interface StaffingDay {
   stationNo: number;
   stationName: string;
