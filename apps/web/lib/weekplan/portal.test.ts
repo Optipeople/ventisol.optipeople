@@ -11,10 +11,21 @@ import { IN_PROGRESS_ORDERS, NOW, seedConfig, seedOctober } from "@/lib/reports/
 import { documentFrameType } from "./classify";
 import { handleWeekPlan } from "./handler";
 import { readWeekPlanTables } from "./mdb";
-import { initialsOf, mergeWeekPlans, orderFromDocument, portalWeekPlan } from "./portal";
+import { dayLabel, proposalBasis, weekPlanProposal } from "./batches";
+import { initialsOf, mergeWeekPlans, orderFromDocument, portalWeekPlan, weekPlanFor } from "./portal";
 import { tables } from "./test-support";
 import type { WeekPlan } from "./types";
-import { defaultPlanWeek, mondayOf, parseWeekParam, shiftWeek, weekParam } from "./week";
+import {
+  defaultPlanWeek,
+  mondayOf,
+  parseWeekParam,
+  shiftWeek,
+  weekChoiceLabel,
+  weekChoices,
+  weekParam,
+  weekRange,
+  weekRangeWithYear,
+} from "./week";
 
 /** A production list of week 48 as the parser leaves it: a two-leaf stable door, two top hung windows, a rail. */
 function productionList(orderNo: number) {
@@ -162,6 +173,23 @@ describe("from the production lists", () => {
     expect(mondayOf({ year: 2026, week: 48 })).toBe("2026-11-23");
     expect(defaultPlanWeek(NOW)).toEqual({ year: 2026, week: 48 });
   });
+
+  it("labels weeks with their dates, also across New Year", () => {
+    expect(weekRange({ year: 2026, week: 48 })).toBe("23/11–29/11");
+    expect(weekRangeWithYear({ year: 2026, week: 48 })).toBe("23/11–29/11 2026");
+    expect(weekRangeWithYear({ year: 2026, week: 53 })).toBe("28/12 2026–03/01 2027");
+    expect(weekRangeWithYear({ year: 2026, week: 1 })).toBe("29/12 2025–04/01 2026");
+    expect(weekChoiceLabel({ year: 2026, week: 48 }, 2026)).toBe("Uge 48 (23/11–29/11)");
+    expect(weekChoiceLabel({ year: 2027, week: 1 }, 2026)).toBe("Uge 1, 2027 (04/01–10/01)");
+    expect(weekChoiceLabel({ year: 2026, week: 53 }, 2026)).toBe("Uge 53 (28/12–03/01)");
+
+    const around = { year: 2026, week: 52 };
+    const near = weekChoices(around, { year: 2026, week: 52 }, 1, 2).map(weekParam);
+    expect(near).toEqual(["2026-51", "2026-52", "2026-53", "2027-01"]);
+    // A week outside the list is added in its place.
+    const far = weekChoices(around, { year: 2026, week: 10 }, 1, 1).map(weekParam);
+    expect(far).toEqual(["2026-10", "2026-51", "2026-52", "2026-53"]);
+  });
 });
 
 describe("handleWeekPlan", () => {
@@ -262,6 +290,55 @@ describe("handleWeekPlan", () => {
       tx.query<{ action: string; subject: string }>("select action, subject from app.audit_log")
     );
     expect(log).toEqual([{ action: "export.weekplan", subject: "ugeplan-uge-48-2026.xlsx" }]);
+  });
+
+  it("gives the plain download the page's plan and batch proposal, whatever the role", async () => {
+    // The page: loadPortalWeekPlan is weekPlanFor as the user, then weekPlanProposal.
+    const pagePlan = await db.withUser(admin, (tx) => weekPlanFor(tx, 2026, 48));
+    const { proposal, monday } = weekPlanProposal(pagePlan);
+    expect(proposal.batches.length).toBeGreaterThan(1);
+    // The download's input without a 3E file is the same plan, for a viewer too (hours aside, which the proposal does not read).
+    const downloadPlan = await db.withUser(viewer, (tx) => weekPlanFor(tx, 2026, 48, null));
+    const noHours = (p: WeekPlan) => ({ ...p, orders: p.orders.map((o) => ({ ...o, hours: null })) });
+    expect(noHours(downloadPlan)).toEqual(noHours(pagePlan));
+    expect(weekPlanProposal(downloadPlan)).toEqual({ proposal, monday });
+
+    const res = await handleWeekPlan(get(), as(viewer));
+    const sheet = await readSheet(Buffer.from(await res.arrayBuffer()), "Batchforslag");
+    expect(sheet[1][0]).toContain(proposalBasis(pagePlan));
+    const head = sheet[2];
+    const col = (name: string) => head.indexOf(name);
+    const rows = sheet.slice(3, 3 + proposal.batches.length);
+    const cells = (r: unknown[]) => ({
+      no: r[col("Forslag nr.")],
+      day: r[col("Dag")],
+      category: r[col("Kategori")],
+      orders: r[col("Ordrer")],
+      doors: r[col("Døre")] ?? 0,
+      windows: r[col("Vinduer")] ?? 0,
+      units: r[col("Enheder")] ?? 0,
+      welds: r[col("Svejs. (ca.)")] ?? 0,
+    });
+    expect(rows.map(cells)).toEqual(
+      proposal.batches.map((b) => ({
+        no: b.no,
+        day: dayLabel(b.day, monday),
+        category: b.category,
+        orders: b.orders.map((o) => String(o.orderNo)).join(", "),
+        doors: b.doors,
+        windows: b.windows,
+        units: b.units,
+        welds: b.welds,
+      }))
+    );
+    expect(sheet[3 + proposal.batches.length][0]).toBe("I alt");
+    const perDay = sheet.filter((r) => typeof r[1] === "string" && r[1].includes(" batches, ")).map((r) => [r[0], r[1]]);
+    expect(perDay).toEqual(
+      proposal.days.map((d) => [
+        dayLabel(d.day, monday),
+        `${d.batches.length} batches, ${d.doors} døre, ${d.units} enheder, ca. ${d.welds} svejsninger`,
+      ])
+    );
   });
 
   it("puts the 3E file on top, and takes its week when the URL has none", async () => {

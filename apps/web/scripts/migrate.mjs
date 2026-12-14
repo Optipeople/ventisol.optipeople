@@ -15,9 +15,10 @@
 // lock (works through the transaction pooler), and is skipped when its version
 // is already recorded, so two builds at once apply each file only once.
 
+import { realpathSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import pg from "pg";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -38,12 +39,17 @@ function connectionString(env) {
 }
 
 // Supabase's root CA lives in lib/db/supabase-ca.ts as a template literal.
-// Read it from there rather than keep a second copy.
+// Read it from there rather than keep a second copy. Match the PEM block
+// itself, so whitespace or newlines around it inside the literal do not matter.
+export function extractCa(source) {
+  const match = source.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/);
+  return match ? match[0] : null;
+}
+
 async function supabaseCa() {
-  const source = await readFile(CA_FILE, "utf8");
-  const match = source.match(/`(-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----)\s*`/);
-  if (!match) throw new Error(`no certificate found in ${CA_FILE}`);
-  return match[1].trim();
+  const ca = extractCa(await readFile(CA_FILE, "utf8"));
+  if (!ca) throw new Error(`no certificate found in ${CA_FILE}`);
+  return ca;
 }
 
 // TLS as lib/db/postgres.ts sslFor has it.
@@ -132,7 +138,20 @@ async function main(env = process.env) {
   }
 }
 
-main().catch((error) => {
-  console.error(`[migrate] ${error.message}`);
-  process.exit(1);
-});
+// Only as a script (`node scripts/migrate.mjs`): importing extractCa must not
+// migrate. Node names the main module by its real path, so compare that.
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
+  main().catch((error) => {
+    console.error(`[migrate] ${error.message}`);
+    process.exit(1);
+  });
+}
