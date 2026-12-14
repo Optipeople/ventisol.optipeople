@@ -153,3 +153,38 @@ export function addWorkingSeconds(
   }
   return null;
 }
+
+/** A piece of an interval: inside a shift, or outside one (overtime). */
+export interface ShiftSegment {
+  start: number;
+  end: number;
+  inShift: boolean;
+}
+
+/**
+ * [a, b) cut at every shift edge, in order. Pieces inside a shift have
+ * inShift true; the rest is overtime. Empty when b <= a.
+ */
+export function splitByShift(a: number, b: number, calendar: WorkCalendar): ShiftSegment[] {
+  if (!(b > a)) return [];
+  const out: ShiftSegment[] = [];
+  let at = a;
+  const last = dayKey(b);
+  for (let day = dayKey(a); day <= last; day = addDays(day, 1)) {
+    for (const [s, e] of shiftBlocksOn(day, calendar)) {
+      const start = Math.max(s, a);
+      const end = Math.min(e, b);
+      if (end <= start) continue;
+      if (start > at) out.push({ start: at, end: start, inShift: false });
+      out.push({ start, end, inShift: true });
+      at = end;
+    }
+  }
+  if (b > at) out.push({ start: at, end: b, inShift: false });
+  return out;
+}
+
+/** Time outside the shifts between two instants, in milliseconds. */
+export function overtimeMsBetween(a: number, b: number, calendar: WorkCalendar): number {
+  return b > a ? b - a - workingMsBetween(a, b, calendar) : 0;
+}

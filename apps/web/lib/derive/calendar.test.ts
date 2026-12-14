@@ -6,8 +6,10 @@ import {
   isoWeekMonday,
   isoWeekday,
   localInstant,
+  overtimeMsBetween,
   parseClock,
   shiftBlocksOn,
+  splitByShift,
   workingMsBetween,
   workingSecondsBetween,
 } from "./calendar";
@@ -158,5 +160,33 @@ describe("addWorkingSeconds", () => {
   it("gives null for a calendar with no shifts, and the start for zero seconds", () => {
     expect(addWorkingSeconds(0, 60, { shifts: {}, closedDays: [] })).toBeNull();
     expect(addWorkingSeconds(123, 0, cal)).toBe(123);
+  });
+});
+
+describe("splitByShift", () => {
+  it("cuts a pass that runs past the shift end into shift time and overtime", () => {
+    // Wednesday 13:20 to 15:10 local (CEST, UTC+2 in October).
+    const a = utc("2026-10-21T11:20:00Z");
+    const b = utc("2026-10-21T13:10:00Z");
+    expect(splitByShift(a, b, cal)).toEqual([
+      { start: a, end: utc("2026-10-21T12:00:00Z"), inShift: true },
+      { start: utc("2026-10-21T12:00:00Z"), end: b, inShift: false },
+    ]);
+    expect(overtimeMsBetween(a, b, cal)).toBe(70 * 60_000);
+  });
+
+  it("gives a whole weekend pass as overtime and nothing for an empty span", () => {
+    const a = utc("2026-10-24T08:00:00Z");
+    const b = utc("2026-10-24T10:00:00Z");
+    expect(splitByShift(a, b, cal)).toEqual([{ start: a, end: b, inShift: false }]);
+    expect(splitByShift(b, a, cal)).toEqual([]);
+  });
+
+  it("has overtime before, inside and after for a pass over the night", () => {
+    const a = utc("2026-10-21T11:00:00Z");
+    const b = utc("2026-10-22T05:00:00Z");
+    const parts = splitByShift(a, b, cal);
+    expect(parts.map((p) => p.inShift)).toEqual([true, false, true]);
+    expect(parts.reduce((s, p) => s + p.end - p.start, 0)).toBe(b - a);
   });
 });
