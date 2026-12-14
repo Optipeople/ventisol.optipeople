@@ -59,7 +59,11 @@ public sealed partial class StationViewModel : ObservableObject
 
     public StationConfig Config => _state.Station;
     public int Number => config.Number;
+    // Its name from OptiPeople, "" while this PC has none (StationNames).
     public string Name => _state.Station.Name;
+    public bool HasName => !string.IsNullOrWhiteSpace(Name);
+    // What a tile shows to tell the station: its name, or only its number while it has none.
+    public string Label => _state.Station.Label;
 
     // Its machine's name in OptiPeople changed (StationNames).
     public void Rename(string name)
@@ -67,6 +71,8 @@ public sealed partial class StationViewModel : ObservableObject
         if (name == Name) return;
         _state.Rename(name);
         OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(HasName));
+        OnPropertyChanged(nameof(Label));
         OnPropertyChanged(nameof(Config));
     }
 

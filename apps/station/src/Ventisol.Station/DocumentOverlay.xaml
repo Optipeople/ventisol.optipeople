@@ -50,7 +50,7 @@
                             <DropShadowEffect Color="Black" BlurRadius="30" ShadowDepth="0" Opacity="0.5" />
                         </Border.Effect>
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource TextBase}" FontSize="26" FontWeight="Bold" Foreground="{StaticResource Dark}" Text="{Binding Name}" />
+                            <TextBlock Style="{StaticResource TextBase}" FontSize="26" FontWeight="Bold" Foreground="{StaticResource Dark}" Text="{Binding Label}" />
                             <TextBlock Style="{StaticResource TextBase}" FontSize="26" Foreground="{StaticResource Dark}" Text="  ·  " />
                             <TextBlock Style="{StaticResource TextBase}" FontSize="26" FontWeight="Bold" Foreground="{StaticResource Dark}" Text="{Binding FlashTitle}" />
                             <TextBlock Style="{StaticResource TextBase}" FontSize="22" Foreground="{StaticResource Dark}" Margin="20,0,0,0"

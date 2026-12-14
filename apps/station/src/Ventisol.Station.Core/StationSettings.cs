@@ -4,7 +4,9 @@ namespace Ventisol.Station.Core;
 // Viewer: any other screen, which only shows what OptiCloud holds.
 public enum StationMode { Scan, Viewer }
 
-// One station as set up on the setup screen. MachineId is the station's machine in OptiCloud,
+// One station as set up on the setup screen. Name is not set up: it is this PC's saved copy of the name
+// of the station's machine in OptiPeople (StationNames), kept so it is shown after a restart and offline,
+// and "" until this PC has read it. Nothing typed on a PC is ever a station's name. MachineId is the station's machine in OptiCloud,
 // ScannerSerial the scanner id of the cradle that belongs to it: the USB port it is plugged into
 // ("usb:" + location path, see UsbPort), or "keyboard". COM port numbers move, the USB port doesn't.
 // Either is null until it has been set up. MaxActive is "Max i gang" (see StationConfig), 1 to

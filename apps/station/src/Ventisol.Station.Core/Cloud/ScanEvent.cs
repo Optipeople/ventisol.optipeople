@@ -48,6 +48,8 @@ public sealed record ScanEvent(
 
     // What a station's scan becomes. Null for a rejected scan: those are only shown, never stored.
     // A Mark carries no time, so no DurationSec. A ScanId fixed on the result (a ShiftEnd stop) is kept.
+    // Station is the station's name from OptiPeople, "" while this PC has none: StationNo says which
+    // station it is, and nothing reads the name back as a station's name (StationNames).
     public static ScanEvent? From(ScanResult r, Guid? machineId, string? device = null) => r.Kind switch
     {
         ScanKind.In => new(r.ScanId ?? Guid.NewGuid(), r.Barcode, r.Station.Number, r.Station.Name, r.Station.Kind, machineId, ScanDirection.In, r.At, null, device ?? Environment.MachineName, r.Event),
@@ -98,7 +100,7 @@ public sealed record ScanEvent(
 
         var kind = Enum.TryParse<StationKind>(Get("StationKind"), ignoreCase: true, out var k) && Enum.IsDefined(k) ? k : StationKind.Assembly;
         Guid? machine = Guid.TryParse(Get("MachineId"), out var m) && m != Guid.Empty ? m : null;
-        scan = new ScanEvent(id, barcode, no, Get("Station") ?? $"Station {no}", kind, machine, direction, at,
+        scan = new ScanEvent(id, barcode, no, Get("Station") ?? "", kind, machine, direction, at,
             JsonRead.ToInt(Get("DurationSec")), Get("Device") ?? "", ReadEvent(Get("Event")));
         return true;
     }

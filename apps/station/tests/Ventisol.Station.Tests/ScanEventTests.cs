@@ -99,7 +99,7 @@ public class ScanEventTests
     [Fact]
     public void From_a_station_result_switched_is_not_stored()
     {
-        var s = new StationState(StationConfig.Defaults[0]);
+        var s = new StationState(TestStations.Named[0]);
         var start = ScanEvent.From(s.Scan(Code("058556050103"), T0), null, "PC1");
         var switched = ScanEvent.From(s.Scan(Code("058556050102"), T0.AddMinutes(1)), null, "PC1");
         var end = ScanEvent.From(s.Scan(Code("058556050102"), T0.AddMinutes(3)), null, "PC1");
@@ -126,7 +126,7 @@ public class ScanEventTests
     public void An_enkel_station_writes_the_rows_of_today()
     {
         var id = Guid.NewGuid();
-        var s = new StationState(StationConfig.Defaults[0]);
+        var s = new StationState(TestStations.Named[0]);
         var @in = ScanEvent.From(s.Scan(Code("058556050103"), T0), id, "PC1")!;
         var @out = ScanEvent.From(s.Scan(Code("058556050103"), T0.AddMinutes(2)), id, "PC1")!;
 
@@ -260,7 +260,7 @@ public class ScanEventTests
     [Fact]
     public void From_a_mark_result_is_a_mark_row_with_no_time()
     {
-        var r = new ScanResult(ScanKind.Mark, StationConfig.Defaults[0], Code("058556050103"), T0, TimeSpan.FromMinutes(5)) { Event = ScanEventKind.ShiftEnd };
+        var r = new ScanResult(ScanKind.Mark, TestStations.Named[0], Code("058556050103"), T0, TimeSpan.FromMinutes(5)) { Event = ScanEventKind.ShiftEnd };
 
         var e = ScanEvent.From(r, null, "PC1")!;
         var v = e.ToValues();
@@ -280,7 +280,7 @@ public class ScanEventTests
     [InlineData(ScanKind.Out, ScanEventKind.ShiftEnd)]
     public void From_a_result_copies_its_event(ScanKind kind, ScanEventKind @event)
     {
-        var r = new ScanResult(kind, StationConfig.Defaults[0], Code("058556050103"), T0, kind == ScanKind.Out ? TimeSpan.FromSeconds(90) : null) { Event = @event };
+        var r = new ScanResult(kind, TestStations.Named[0], Code("058556050103"), T0, kind == ScanKind.Out ? TimeSpan.FromSeconds(90) : null) { Event = @event };
 
         var e = ScanEvent.From(r, null, "PC1")!;
 
@@ -293,7 +293,7 @@ public class ScanEventTests
     [Fact]
     public void A_check_out_is_an_Out_at_packing_with_its_duration_written_even_when_zero()
     {
-        var packing = StationConfig.Defaults[6];
+        var packing = TestStations.Named[6];
         var r = new ScanResult(ScanKind.Out, packing, Code("058556050103"), T0, TimeSpan.Zero) { Event = ScanEventKind.CheckedOut };
 
         var e = ScanEvent.From(r, null, "PC1")!;
@@ -315,7 +315,7 @@ public class ScanEventTests
     [Fact]
     public void An_undo_is_a_Mark_with_no_duration()
     {
-        var packing = StationConfig.Defaults[6];
+        var packing = TestStations.Named[6];
         var r = new ScanResult(ScanKind.Mark, packing, Code("058556050103"), T0, TimeSpan.FromSeconds(30)) { Event = ScanEventKind.Undo };
 
         var e = ScanEvent.From(r, null, "PC1")!;

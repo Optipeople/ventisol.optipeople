@@ -294,7 +294,7 @@ public partial class MainWindow : Window
             if (_settings.Mode != StationMode.Scan || _demoShift is null && !ShiftSchedules.ScansHere(_settings, s.Number)) continue;
             // Elements scanned ready (Session) and never started go with the shift; nothing was stored.
             if (s.State.ReadyOutlivedShift(schedule, now, zone) && s.ClearReady(now) is var cleared and > 0)
-                Log.Write($"{s.Name}: {cleared} klar-elementer fjernet ved vagtskifte, tiden blev ikke startet");
+                Log.Write($"{s.Label}: {cleared} klar-elementer fjernet ved vagtskifte, tiden blev ikke startet");
 
             var check = _shiftEnd.Check(s.State, schedule, _recorded, ShiftEndGrace, now, zone);
             switch (check.Verdict)
@@ -304,7 +304,7 @@ public partial class MainWindow : Window
                     break;
                 case ShiftEndVerdict.EndedElsewhere:
                     // Another PC ended (or started again) an element here: nothing is written, the station follows the rows.
-                    Log.Write($"{s.Name}: stop ved vagtskifte ikke skrevet, OptiCloud har allerede en scanning efter elementets start");
+                    Log.Write($"{s.Label}: stop ved vagtskifte ikke skrevet, OptiCloud har allerede en scanning efter elementets start");
                     var rows = ScanReplay.Replay(_shiftEnd.Rows.Concat(_recorded), _vm.Stations.Select(x => x.Config));
                     s.Restore(rows.InProgress.GetValueOrDefault(s.Number) ?? [], rows.Paused.GetValueOrDefault(s.Number) ?? [], now);
                     s.ShiftEndComing(null, now);
@@ -315,7 +315,7 @@ public partial class MainWindow : Window
                     if (_shiftEndLogged.GetValueOrDefault(s.Number) != check.Due!.StopAt)
                     {
                         _shiftEndLogged[s.Number] = check.Due.StopAt;
-                        Log.Write($"{s.Name}: vagten sluttede {ShiftEndTexts.Clock(check.Due.ShiftEnd)}, stopper {ShiftEndTexts.Clock(check.Due.DueAt)} hvis intet sker (stop ved {ShiftEndTexts.Clock(check.Due.StopAt)})");
+                        Log.Write($"{s.Label}: vagten sluttede {ShiftEndTexts.Clock(check.Due.ShiftEnd)}, stopper {ShiftEndTexts.Clock(check.Due.DueAt)} hvis intet sker (stop ved {ShiftEndTexts.Clock(check.Due.StopAt)})");
                     }
                     s.ShiftEndComing(check.Due, now);
                     break;
@@ -336,7 +336,7 @@ public partial class MainWindow : Window
         var rows = _vm.ShiftEnd(s.Number, due.StopAt, now);
         var end = due.StopAt == due.ShiftEnd ? "" : $" (vagten sluttede {ShiftEndTexts.Clock(due.ShiftEnd)})";
         foreach (var r in rows)
-            Log.Write($"{s.Name}: ordre {r.Barcode.Order} ({r.Barcode.Raw}) stoppet ved vagtskifte {ShiftEndTexts.Clock(due.StopAt)}{end}");
+            Log.Write($"{s.Label}: ordre {r.Barcode.Order} ({r.Barcode.Raw}) stoppet ved vagtskifte {ShiftEndTexts.Clock(due.StopAt)}{end}");
         return rows.Count > 0;
     }
 
@@ -363,7 +363,7 @@ public partial class MainWindow : Window
         if (sender is not FrameworkElement { DataContext: StationViewModel s }) return;
         var now = DateTimeOffset.Now;
         NoteActivity(s.Number, now);
-        Log.Write($"{s.Name}: arbejder videre efter vagtslut");
+        Log.Write($"{s.Label}: arbejder videre efter vagtslut");
         CheckShiftEnd(now);
     }
 
@@ -426,8 +426,8 @@ public partial class MainWindow : Window
         _confirm = null;
         var paused = s.State.FindPaused(barcode.Raw) is not null;
         var others = s.State.Active.Count + s.State.Paused.Count - 1;
-        StopStation.Text = s.Name.ToUpperInvariant();
-        StopTitle.Text = $"Stop ordre {barcode.Order} på {s.Name}?";
+        StopStation.Text = s.Label.ToUpperInvariant();
+        StopTitle.Text = s.HasName ? $"Stop ordre {barcode.Order} på {s.Name}?" : $"Stop ordre {barcode.Order}?";
         StopDetail.Text = $"{barcode.PositionLabel} · stk. {barcode.Piece} · {(paused ? "på pause" : "i gang")} {elapsed}\n"
             + (others > 0 ? $"Kun dette element stoppes. {others} andre er stadig i gang eller på pause."
                 : paused ? "Elementet afsluttes, og stationen bliver ledig." : "Stationen bliver ledig, og ordren stoppes i OptiPeople.");
@@ -478,7 +478,7 @@ public partial class MainWindow : Window
         }
         CloseMenu();
         _confirm = act;
-        StopStation.Text = s.Name.ToUpperInvariant();
+        StopStation.Text = s.Label.ToUpperInvariant();
         StopTitle.Text = title;
         StopDetail.Text = detail;
         StopConfirm.Content = button;
@@ -492,7 +492,7 @@ public partial class MainWindow : Window
     void CheckOutByHand(StationViewModel s, IReadOnlyList<Barcode> pieces)
     {
         var now = DateTimeOffset.Now;
-        Log.Write($"{s.Name}: {pieces.Count} stk. tjekket ud manuelt: {string.Join(", ", pieces.Select(p => p.Raw))}");
+        Log.Write($"{s.Label}: {pieces.Count} stk. tjekket ud manuelt: {string.Join(", ", pieces.Select(p => p.Raw))}");
         foreach (var p in pieces) _vm.Scan(s.Number, p.Raw, now);
         SendMachineOrders();
     }
@@ -500,7 +500,7 @@ public partial class MainWindow : Window
     void CloseByHand(StationViewModel s)
     {
         if (s.Packing?.Close() is not { } order) return;
-        Log.Write($"{s.Name}: ordre {order} lukket manuelt på pakkelisten");
+        Log.Write($"{s.Label}: ordre {order} lukket manuelt på pakkelisten");
         SavePacking();
         SendMachineOrders();
         _vm.RefreshSoon();
@@ -522,10 +522,10 @@ public partial class MainWindow : Window
         var (station, barcode) = stop;
         if (!_vm.Stop(station.Number, barcode.Raw, StopReason.Manual, DateTimeOffset.Now))
         {
-            Log.Write($"{station.Name}: ordre {barcode.Order} ({barcode.Raw}) ikke stoppet, den var ikke længere i gang");
+            Log.Write($"{station.Label}: ordre {barcode.Order} ({barcode.Raw}) ikke stoppet, den var ikke længere i gang");
             return;
         }
-        Log.Write($"{station.Name}: ordre {barcode.Order} ({barcode.Raw}) stoppet manuelt");
+        Log.Write($"{station.Label}: ordre {barcode.Order} ({barcode.Raw}) stoppet manuelt");
         SendMachineOrders();
         FollowDocument();
     }
@@ -691,7 +691,7 @@ public partial class MainWindow : Window
             if (!SetupRules.EndsPaused(s.Config, saved.Select(x => x.Config), out var mode)) continue;
             var why = mode is { } m ? $"arbejdsform skiftet til {OutcomeTexts.ModeName(m)}" : "stationen er fjernet";
             foreach (var r in _vm.EndPaused(s.Number, now))
-                Log.Write($"{s.Name}: ordre {r.Barcode.Order} ({r.Barcode.Raw}) afsluttet fra pause, {why}");
+                Log.Write($"{s.Label}: ordre {r.Barcode.Order} ({r.Barcode.Raw}) afsluttet fra pause, {why}");
         }
     }
 
@@ -768,10 +768,10 @@ public partial class MainWindow : Window
     DocumentTarget TargetFor(int station, string? pick = null)
     {
         var s = _vm.Stations.First(x => x.Number == station);
-        if (pick is not null && s.State.Find(pick) is { } picked) return new(s.Name, picked.Barcode, true, picked.Since);
-        if (s.State.Current is { } current) return new(s.Name, current, true, s.State.StartedAt);
-        if (_vm.LastDoneAt(station) is { } last) return new(s.Name, last.Barcode, false, last.End);
-        return new(s.Name, null, false, null);
+        if (pick is not null && s.State.Find(pick) is { } picked) return new(s.Label, picked.Barcode, true, picked.Since);
+        if (s.State.Current is { } current) return new(s.Label, current, true, s.State.StartedAt);
+        if (_vm.LastDoneAt(station) is { } last) return new(s.Label, last.Barcode, false, last.End);
+        return new(s.Label, null, false, null);
     }
 
     // A station's document; with pick, that element of the ones in progress there.
@@ -1093,7 +1093,7 @@ public partial class MainWindow : Window
         if (hidden.Count > 0)
         {
             PickerItems.Children.Add(PickerHeader("Skjulte stationer"));
-            foreach (var s in hidden) PickerItems.Children.Add(PickerItem(s.Name, () => ShowStation(s)));
+            foreach (var s in hidden) PickerItems.Children.Add(PickerItem(s.Label, () => ShowStation(s)));
             PickerItems.Children.Add(PickerHeader("Widgets"));
         }
         foreach (var (label, kind, metric, columns, rows) in WidgetViewModel.Catalog)
@@ -1101,12 +1101,12 @@ public partial class MainWindow : Window
         // A station's element document, one entry per station: a screen can show one next to its tile.
         PickerItems.Children.Add(PickerHeader("Dokument for station"));
         foreach (var s in _vm.Stations)
-            PickerItems.Children.Add(PickerItem(s.Name, () => AddWidget(new WidgetSpec(NewWidgetId(), WidgetKind.Document, Station: s.Number), 4, 3)));
+            PickerItems.Children.Add(PickerItem(s.Label, () => AddWidget(new WidgetSpec(NewWidgetId(), WidgetKind.Document, Station: s.Number), 4, 3)));
         // A Pakning station's checklist (docs/plan-packing-checklist.md §2.2), about 8 x 4 cells.
         var packing = _vm.Stations.Where(s => s.IsPakning).ToList();
         if (packing.Count > 0) PickerItems.Children.Add(PickerHeader("Pakkeliste"));
         foreach (var s in packing)
-            PickerItems.Children.Add(PickerItem(s.Name, () => AddWidget(new WidgetSpec(NewWidgetId(), WidgetKind.Packing, Station: s.Number), 8, 4)));
+            PickerItems.Children.Add(PickerItem(s.Label, () => AddWidget(new WidgetSpec(NewWidgetId(), WidgetKind.Packing, Station: s.Number), 8, 4)));
     }
 
     static string NewWidgetId() => $"widget-{Guid.NewGuid():N}"[..15];

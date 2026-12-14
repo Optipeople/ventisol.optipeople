@@ -7,7 +7,7 @@ namespace Ventisol.Station.Tests;
 public class PackingStoreTests
 {
     static readonly DateTimeOffset T0 = new(2026, 11, 25, 10, 0, 0, TimeSpan.FromHours(1));
-    static readonly StationConfig Pack = StationConfig.Defaults[6] with { WorkMode = StationWorkMode.Pakning };
+    static readonly StationConfig Pack = TestStations.Named[6] with { WorkMode = StationWorkMode.Pakning };
 
     [Fact]
     public void Open_orders_their_ticks_and_the_active_order_come_back()

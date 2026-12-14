@@ -88,7 +88,7 @@ public static class ScanReplay
         // Check-outs an Undo cancelled (indexes into records).
         var undone = new HashSet<int>();
 
-        StationConfig StationOf(ScanEvent e) => known.GetValueOrDefault(e.StationNo) ?? new StationConfig(e.StationNo, e.Station, e.StationKind);
+        StationConfig StationOf(ScanEvent e) => known.GetValueOrDefault(e.StationNo) ?? new StationConfig(e.StationNo, "", e.StationKind);
 
         int Add((int Station, string Barcode) key, WorkRecord record)
         {

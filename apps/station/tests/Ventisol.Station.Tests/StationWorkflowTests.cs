@@ -758,7 +758,7 @@ public class StationWorkflowTests
 
         Assert.Equal((OutcomeKind.Rejected, OutcomeReason.NotUsedHere), (o.Kind, o.Reason));
         Assert.Empty(o.Records);
-        Assert.Equal(new OutcomeFlash(true, "Kortet bruges ikke her", "Pakning kører Pakning"), OutcomeTexts.Flash(o, s.Station, false));
+        Assert.Equal(new OutcomeFlash(true, "Kortet bruges ikke her", "Stationen kører Pakning"), OutcomeTexts.Flash(o, s.Station, false));
     }
 
     [Theory]

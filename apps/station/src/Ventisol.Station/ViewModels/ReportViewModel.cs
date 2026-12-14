@@ -42,7 +42,7 @@ public sealed partial class ReportViewModel(MainViewModel main) : ObservableObje
         {
             var fill = Math.Round(s.Utilization, 2);
             return new StationRow(
-                s.Station.Name,
+                s.Station.Label,
                 s.Done.ToString(),
                 s.Average is { } a ? Format.Duration(a) : "-",
                 $"{Math.Round(s.Utilization * 100)} %",

@@ -13,7 +13,10 @@ public static class StationSettingsJson
     // MaxActive and MarkAfterHours came later: a file without them reads as 1 and 4 (0 is "not given").
     // WorkMode came later too, and is text, not the enum: an enum value this app doesn't know (a newer
     // app wrote it) would make the whole file unreadable. Missing or unknown reads as Enkel.
-    sealed record FileStation(int Number, string? Name, StationKind Kind, Guid? MachineId, string? ScannerSerial, int MaxActive = 1,
+    // CloudName is the saved copy of the station's name from OptiPeople (StationSetup.Name). Files from
+    // before it have "name" instead, typed on the PC or written from OptiPeople, which can't be told
+    // apart: it is never read, so such a PC shows no names until it has read OptiPeople.
+    sealed record FileStation(int Number, string? CloudName, StationKind Kind, Guid? MachineId, string? ScannerSerial, int MaxActive = 1,
         string? WorkMode = null);
 
     // PackingSound ("Lyd ved pakning") came with Pakning: a file without it reads as on.
@@ -57,7 +60,7 @@ public static class StationSettingsJson
                 return StationWorkMode.Enkel;
             }
             var stations = (f.Stations ?? []).Where(t => t is not null)
-                .Select(t => new StationSetup(t.Number, t.Name ?? "", t.Kind, t.MachineId, t.ScannerSerial, t.MaxActive, Mode(t))).ToList();
+                .Select(t => new StationSetup(t.Number, t.CloudName ?? "", t.Kind, t.MachineId, t.ScannerSerial, t.MaxActive, Mode(t))).ToList();
             if (unknown.Count > 0) log?.Invoke($"settings.json: unknown Arbejdsform read as Enkel ({string.Join(", ", unknown)})");
             StandardShift? standard = null;
             if (f.StandardShift is { } fs && (!string.IsNullOrWhiteSpace(fs.Start) || !string.IsNullOrWhiteSpace(fs.End)))
@@ -93,7 +96,7 @@ public static class StationSettingsJson
     }
 
     // Always the stations of StationConfig.Defaults, in order, each once: missing ones come back
-    // as their default, unknown numbers are dropped, blank names get the default name, and a
+    // as their default (without a name), unknown numbers are dropped, names are trimmed (blank is none), and a
     // scanner sits on one station at most (the first). Blank texts become the default or null.
     // "Max i gang" is kept to 1 .. StationConfig.MaxActiveLimit, "Marker efter" to 1 .. 48 hours (0 or
     // less: the default 4). An Arbejdsform outside the enum is Enkel; Pakning stays, though not offered
@@ -107,8 +110,8 @@ public static class StationSettingsJson
         var stations = new List<StationSetup>();
         foreach (var d in StationConfig.Defaults)
         {
-            var t = given.GetValueOrDefault(d.Number) ?? new StationSetup(d.Number, d.Name, d.Kind);
-            var name = string.IsNullOrWhiteSpace(t.Name) ? d.Name : t.Name.Trim();
+            var t = given.GetValueOrDefault(d.Number) ?? new StationSetup(d.Number, "", d.Kind);
+            var name = t.Name?.Trim() ?? "";
             var scanner = string.IsNullOrWhiteSpace(t.ScannerSerial) ? null : t.ScannerSerial.Trim();
             if (scanner is not null && !usedScanners.Add(scanner)) scanner = null;
             stations.Add(t with

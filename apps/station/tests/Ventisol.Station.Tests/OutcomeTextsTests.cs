@@ -28,8 +28,8 @@ public class OutcomeTextsTests
         }
     }
 
-    static Tile Enkel(int max = 1) => new(StationConfig.Defaults[0] with { MaxActive = max });
-    static Tile Session(int max = 4) => new(StationConfig.Defaults[2] with { MaxActive = max, WorkMode = StationWorkMode.Session });
+    static Tile Enkel(int max = 1) => new(TestStations.Named[0] with { MaxActive = max });
+    static Tile Session(int max = 4) => new(TestStations.Named[2] with { MaxActive = max, WorkMode = StationWorkMode.Session });
 
     // ----- Enkel: the words it had before Arbejdsform
 

@@ -5,7 +5,7 @@ namespace Ventisol.Station.Tests;
 public class DayReportTests
 {
     static readonly DateTimeOffset T0 = new(2026, 10, 21, 8, 0, 0, TimeSpan.FromHours(2));
-    static readonly StationConfig S10 = StationConfig.Defaults[0], S20 = StationConfig.Defaults[1];
+    static readonly StationConfig S10 = TestStations.Named[0], S20 = TestStations.Named[1];
     static Barcode Code(string raw) => Barcode.TryParse(raw, out var b) ? b : throw new ArgumentException(raw);
     static WorkRecord Done(StationConfig s, string raw, int fromMin, int toMin) => new(s, Code(raw), T0.AddMinutes(fromMin), T0.AddMinutes(toMin));
 
@@ -37,7 +37,7 @@ public class DayReportTests
     [Fact]
     public void An_order_shows_where_it_is_worked_on_else_where_it_was_last_never_packed()
     {
-        var pack = StationConfig.Defaults[6];
+        var pack = TestStations.Named[6];
         var done = new[] { Done(S10, "058556050103", 0, 10), Done(pack, "058556050103", 12, 15) };
 
         // Through packing and nothing in progress: still only where it was last, not "Pakket".
@@ -53,7 +53,7 @@ public class DayReportTests
     [Fact]
     public void Totals_count_elements_once_and_average_per_station_visit()
     {
-        var pack = StationConfig.Defaults[6];
+        var pack = TestStations.Named[6];
         var done = new[] { Done(S10, "058556050103", 0, 10), Done(pack, "058556050103", 12, 16) };
         var s20 = new StationState(S20);
         s20.Scan(Code("058557020102"), T0.AddMinutes(18));
@@ -155,7 +155,7 @@ public class DayReportTests
     [Fact]
     public void Several_in_progress_at_one_station_each_count_for_their_order()
     {
-        var s30 = new StationState(StationConfig.Defaults[2] with { MaxActive = 4 });
+        var s30 = new StationState(TestStations.Named[2] with { MaxActive = 4 });
         s30.Scan(Code("058556050101"), T0);
         s30.Scan(Code("058556050102"), T0.AddMinutes(10));
         s30.Scan(Code("058557010101"), T0.AddMinutes(20));
@@ -175,7 +175,7 @@ public class DayReportTests
     [Fact]
     public void Time_with_several_in_progress_at_a_station_counts_once_for_its_utilization()
     {
-        var s30cfg = StationConfig.Defaults[2] with { MaxActive = 4 };
+        var s30cfg = TestStations.Named[2] with { MaxActive = 4 };
         // Station 30: two done that overlap, 0-30 and 10-40. Station 10 gives the day its start at 0.
         var done = new[]
         {
@@ -238,7 +238,7 @@ public class DayReportTests
     [Fact]
     public void An_element_on_pause_counts_its_time_so_far_and_shows_where_it_waits()
     {
-        var s30 = new StationState(StationConfig.Defaults[2] with { MaxActive = 4, WorkMode = StationWorkMode.Session });
+        var s30 = new StationState(TestStations.Named[2] with { MaxActive = 4, WorkMode = StationWorkMode.Session });
         var flow = StationWorkflow.For(s30);
         flow.Handle(ScanCodes.Classify("058557020102", null), T0);
         flow.Handle(ScanCodes.Classify("VS-START", null), T0);
@@ -261,7 +261,7 @@ public class DayReportTests
     [Fact]
     public void A_check_out_counts_as_done_but_not_in_the_average_time()
     {
-        var pack = StationConfig.Defaults[6];
+        var pack = TestStations.Named[6];
         var check = new WorkRecord(pack, Code("058556050103"), T0.AddMinutes(30), T0.AddMinutes(30), ScanEventKind.CheckedOut);
         var done = new[] { Done(S10, "058556050103", 0, 10), Done(pack, "058556050102", 12, 16), check };
 

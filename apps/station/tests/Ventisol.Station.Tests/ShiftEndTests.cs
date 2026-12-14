@@ -208,7 +208,7 @@ public class ShiftEndTests
     [Fact]
     public void Max_i_gang_3_stops_every_element_at_one_x()
     {
-        var s = new StationState(StationConfig.Defaults[2] with { MaxActive = 3 });
+        var s = new StationState(TestStations.Named[2] with { MaxActive = 3 });
         s.Scan(Code("058556050101"), Local(11, 23, 10));
         s.Scan(Code("058556050102"), Local(11, 23, 12));
         s.Scan(Code("058556050103"), Local(11, 23, 13));
@@ -257,11 +257,11 @@ public class ShiftEndTests
         var @in = In("058556050103", 1, Local(11, 23, 13, 20));
 
         // Before: noted when the In was recorded. After a restart: from the replay of the rows.
-        var before = new StationState(StationConfig.Defaults[0]);
+        var before = new StationState(TestStations.Named[0]);
         before.Scan(@in.Barcode, @in.At);
         Assert.True(before.NoteInScanId(@in.Barcode.Raw, @in.ScanId));
-        var after = new StationState(StationConfig.Defaults[0]);
-        after.Restore(ScanReplay.Replay([@in], StationConfig.Defaults).InProgress[1]);
+        var after = new StationState(TestStations.Named[0]);
+        after.Restore(ScanReplay.Replay([@in], TestStations.Named).InProgress[1]);
 
         var first = ScanEvent.From(Assert.Single(before.StopAll(E, ScanEventKind.ShiftEnd)), null, "PC1")!;
         var second = ScanEvent.From(Assert.Single(after.StopAll(E, ScanEventKind.ShiftEnd)), null, "PC2")!;

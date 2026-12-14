@@ -180,7 +180,11 @@
                                         <local:StatusDot x:Name="Dot" Fill="{StaticResource Ok}" />
                                     </Viewbox>
                                     <TextBlock Style="{StaticResource Left}">
-                                        <Run Text="Scanner" /> <Run Text="{Binding Number, Mode=OneWay}" /><Run Text="  ·  " Foreground="{StaticResource Quiet}" /><Run Text="{Binding Name, Mode=OneWay}" Foreground="{StaticResource Ink3}" />
+                                        <Run Text="Scanner" /> <Run Text="{Binding Number, Mode=OneWay}" />
+                                    </TextBlock>
+                                    <!-- The station's name from OptiPeople, nothing while it has none -->
+                                    <TextBlock Style="{StaticResource Left}" Visibility="{Binding HasName, Converter={x:Static vm:Present.Instance}}">
+                                        <Run Text="  ·  " Foreground="{StaticResource Quiet}" /><Run Text="{Binding Name, Mode=OneWay}" Foreground="{StaticResource Ink3}" />
                                     </TextBlock>
                                 </DockPanel>
                             </Border>

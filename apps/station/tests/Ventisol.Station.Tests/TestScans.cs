@@ -3,13 +3,28 @@ using Ventisol.Station.Core.Cloud;
 
 namespace Ventisol.Station.Tests;
 
+// The stations with names, as if read from OptiPeople: the app's own have none until it has read them.
+static class TestStations
+{
+    public static IReadOnlyList<StationConfig> Named { get; } =
+    [
+        new(1, "Station 10"),
+        new(2, "Station 20"),
+        new(3, "Station 30"),
+        new(4, "Station 40"),
+        new(5, "Montagebord 1"),
+        new(6, "Montagebord 2"),
+        new(7, "Pakning", StationKind.Packing),
+    ];
+}
+
 static class TestScans
 {
     public static Barcode Code(string raw) => Barcode.TryParse(raw, out var b) ? b : throw new ArgumentException(raw);
 
     public static ScanEvent Scan(string barcode, int station, ScanDirection direction, DateTimeOffset at, int? duration = null)
     {
-        var s = StationConfig.Defaults.FirstOrDefault(c => c.Number == station) ?? new StationConfig(station, $"Station {station}");
+        var s = TestStations.Named.FirstOrDefault(c => c.Number == station) ?? new StationConfig(station, $"Station {station}");
         return new ScanEvent(Guid.NewGuid(), Code(barcode), station, s.Name, s.Kind, null, direction, at, duration, "TEST-PC");
     }
 

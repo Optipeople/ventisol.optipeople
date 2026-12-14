@@ -22,14 +22,26 @@ public class StationNamesTests
     {
         var renamed = StationNames.Renamed(Stations, [(Ten, " Montage 10 "), (Packing, "Pakning")]);
 
-        Assert.Equal(new Dictionary<int, string> { [1] = "Montage 10" }, renamed);
+        // Station 4's machine is gone from the account: it has no name now.
+        Assert.Equal(new Dictionary<int, string> { [1] = "Montage 10", [4] = "" }, renamed);
     }
 
     [Fact]
-    public void Without_a_machine_or_a_name_in_OptiPeople_the_local_name_stays()
+    public void A_name_kept_on_the_pc_never_outlives_its_machine_in_OptiPeople()
     {
-        // Station 2 has no machine, station 4's machine is not on the account, station 3's has no name.
-        Assert.Empty(StationNames.Renamed(Stations, [(Packing, "  "), (Guid.NewGuid(), "Station 20")]));
+        // Station 1's machine is not on the account, station 3's has no name: their names go. Station 2
+        // has no machine and nothing says what it scans to, so it keeps its saved copy for now.
+        var renamed = StationNames.Renamed(Stations, [(Packing, "  "), (Guid.NewGuid(), "Station 20")]);
+
+        Assert.Equal(new Dictionary<int, string> { [1] = "", [3] = "", [4] = "" }, renamed);
+    }
+
+    [Fact]
+    public void A_station_whose_scans_go_to_no_machine_has_no_name()
+    {
+        var renamed = StationNames.Renamed(Stations, [(Ten, "Station 10"), (Packing, "Pakning"), (Gone, "Station 40")], n => n == 2);
+
+        Assert.Equal(new Dictionary<int, string> { [2] = "" }, renamed);
     }
 
     [Fact]
@@ -63,7 +75,7 @@ public class StationNamesTests
         var linked = StationNames.Linked(Stations, new Dictionary<int, Guid?> { [1] = Packing, [2] = Ten }, _ => true).ToList();
         Assert.Equal(Ten, linked[0].MachineId);
         Assert.Equal(Ten, linked[1].MachineId);
-        Assert.Equal(new Dictionary<int, string> { [2] = "Montage 10" }, StationNames.Renamed(linked.Skip(1), [(Ten, "Montage 10")]));
+        Assert.Equal(new Dictionary<int, string> { [2] = "Montage 10", [3] = "", [4] = "" }, StationNames.Renamed(linked.Skip(1), [(Ten, "Montage 10")]));
     }
 
     [Fact]
@@ -77,36 +89,25 @@ public class StationNamesTests
 
         Assert.Equal(Ten, linked[0].MachineId);
         Assert.Equal(Gone, linked[3].MachineId);
-        Assert.Equal(new Dictionary<int, string> { [3] = "Pakning 1" }, StationNames.Renamed(linked, [(Ten, "Station 10"), (Packing, "Pakning 1")]));
+        Assert.Equal(new Dictionary<int, string> { [3] = "Pakning 1", [4] = "" }, StationNames.Renamed(linked, [(Ten, "Station 10"), (Packing, "Pakning 1")]));
     }
 
     [Fact]
-    public void A_station_without_a_machine_name_takes_the_name_the_scanning_pc_gives_it()
-    {
-        var scanned = new Dictionary<int, string> { [1] = "Gammelt navn", [2] = "Montagebord A", [4] = "Station 40" };
-
-        var renamed = StationNames.Renamed(Stations, [(Ten, "Montage 10")], scanned);
-
-        // Station 1's machine name wins over its scans; station 4's machine is gone, and its scans say what it has.
-        Assert.Equal(new Dictionary<int, string> { [1] = "Montage 10", [2] = "Montagebord A" }, renamed);
-    }
-
-    [Fact]
-    public void The_newest_scan_with_a_name_says_what_a_station_is_called()
+    public void The_name_on_a_scan_row_is_never_a_stations_name()
     {
         var now = DateTimeOffset.Now;
-        var names = StationNames.ScanNames(
-        [
-            TestScans.In("058556050103", 2, now.AddMinutes(-1)) with { Station = " Montagebord A " },
-            TestScans.In("058556050104", 2, now.AddMinutes(-10)) with { Station = "Station 20" },
-            TestScans.In("058556050105", 3, now) with { Station = "  " },
-        ]);
+        // The scan PC calls station 2 "Montagebord A" on its rows, and sends them to no machine.
+        List<ScanEvent> scans = [TestScans.In("058556050103", 2, now) with { Station = "Montagebord A" }];
+        var links = StationNames.Links(scans);
 
-        Assert.Equal(new Dictionary<int, string> { [2] = "Montagebord A" }, names);
+        var renamed = StationNames.Renamed(StationNames.Linked(Stations, links, _ => false), [(Ten, "Montage 10")], links.ContainsKey);
+
+        Assert.Equal("", renamed[2]);
+        Assert.DoesNotContain("Montagebord A", renamed.Values);
     }
 
     [Fact]
-    public void Only_scans_in_say_a_stations_machine_and_name()
+    public void Only_scans_in_say_a_stations_machine()
     {
         var now = DateTimeOffset.Now;
         // The scan PC scans station 2 in to Ten as Montagebord A; later another scan PC stops it by hand
@@ -119,17 +120,16 @@ public class StationNamesTests
         ];
 
         Assert.Equal(new Dictionary<int, Guid?> { [2] = Ten }, StationNames.Links(scans));
-        Assert.Equal(new Dictionary<int, string> { [2] = "Montagebord A" }, StationNames.ScanNames(scans));
     }
 
     [Fact]
-    public void A_scan_to_no_machine_takes_the_name_the_scanning_pc_gives_it_over_a_viewers_own_machine()
+    public void A_scan_to_no_machine_leaves_no_name_over_a_viewers_own_machine()
     {
-        var linked = StationNames.Linked(Stations, new Dictionary<int, Guid?> { [1] = null }, _ => false).ToList();
+        var links = new Dictionary<int, Guid?> { [1] = null };
+        var linked = StationNames.Linked(Stations, links, _ => false).ToList();
 
         Assert.Null(linked[0].MachineId);
-        Assert.Equal(new Dictionary<int, string> { [1] = "Bord 1" },
-            StationNames.Renamed(linked.Take(1), [(Ten, "Montage 10")], new Dictionary<int, string> { [1] = "Bord 1" }));
+        Assert.Equal(new Dictionary<int, string> { [1] = "" }, StationNames.Renamed(linked.Take(1), [(Ten, "Montage 10")], links.ContainsKey));
     }
 
     [Fact]

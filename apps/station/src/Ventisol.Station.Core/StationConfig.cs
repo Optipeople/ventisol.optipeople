@@ -18,15 +18,19 @@ public sealed record StationConfig(int Number, string Name, StationKind Kind = S
     // The most "Max i gang" can be set to. On the floor it is up to 4, at most 6.
     public const int MaxActiveLimit = 20;
 
-    // The stations in the proposal. Moves to the setup screen later.
+    // What a screen shows to tell the station: its name, or only its number while it has no name.
+    public string Label => string.IsNullOrWhiteSpace(Name) ? Number.ToString(System.Globalization.CultureInfo.InvariantCulture) : Name;
+
+    // The stations in the proposal, without names: a station's name only ever comes from its machine
+    // in OptiPeople (StationNames), so a PC that has not read OptiPeople yet shows none.
     public static IReadOnlyList<StationConfig> Defaults { get; } =
     [
-        new(1, "Station 10"),
-        new(2, "Station 20"),
-        new(3, "Station 30"),
-        new(4, "Station 40"),
-        new(5, "Montagebord 1"),
-        new(6, "Montagebord 2"),
-        new(7, "Pakning", StationKind.Packing),
+        new(1, ""),
+        new(2, ""),
+        new(3, ""),
+        new(4, ""),
+        new(5, ""),
+        new(6, ""),
+        new(7, "", StationKind.Packing),
     ];
 }

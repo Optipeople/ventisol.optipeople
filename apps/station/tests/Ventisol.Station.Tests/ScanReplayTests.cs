@@ -9,7 +9,7 @@ public class ScanReplayTests
     static readonly DateTimeOffset T0 = new(2026, 10, 21, 6, 0, 0, TimeSpan.Zero);
     const string A = "058556050103", B = "058556050102", C = "058556050101";
 
-    static ReplayResult Replay(params ScanEvent[] events) => ScanReplay.Replay(events, StationConfig.Defaults);
+    static ReplayResult Replay(params ScanEvent[] events) => ScanReplay.Replay(events, TestStations.Named);
 
     [Fact]
     public void An_in_without_an_out_is_in_progress_since_the_in()
@@ -27,8 +27,8 @@ public class ScanReplayTests
 
         Assert.Empty(r.InProgress);
         Assert.Equal(2, r.Done.Count);
-        Assert.Equal(new WorkRecord(StationConfig.Defaults[1], Code(B), T0.AddMinutes(1), T0.AddMinutes(3)), r.Done[0]);
-        Assert.Equal(new WorkRecord(StationConfig.Defaults[0], Code(A), T0, T0.AddMinutes(12)), r.Done[1]);
+        Assert.Equal(new WorkRecord(TestStations.Named[1], Code(B), T0.AddMinutes(1), T0.AddMinutes(3)), r.Done[0]);
+        Assert.Equal(new WorkRecord(TestStations.Named[0], Code(A), T0, T0.AddMinutes(12)), r.Done[1]);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public class ScanReplayTests
     {
         var r = Replay(Scan(A, 1, ScanDirection.Out, T0.AddMinutes(10), duration: 600));
 
-        Assert.Equal(new WorkRecord(StationConfig.Defaults[0], Code(A), T0, T0.AddMinutes(10)), Assert.Single(r.Done));
+        Assert.Equal(new WorkRecord(TestStations.Named[0], Code(A), T0, T0.AddMinutes(10)), Assert.Single(r.Done));
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public class ScanReplayTests
             In(A, 1, midnight.AddHours(-2)),
             In(B, 2, midnight.AddHours(-3)), Out(B, 2, T0),
             In(C, 3, midnight.AddHours(-5)), Out(C, 3, midnight.AddHours(-4)),
-        ], StationConfig.Defaults, midnight);
+        ], TestStations.Named, midnight);
 
         Assert.Equal(midnight.AddHours(-2), Assert.Single(r.InProgress[1]).Since);
         var done = Assert.Single(r.Done);
@@ -120,18 +120,19 @@ public class ScanReplayTests
     }
 
     [Fact]
-    public void A_station_the_settings_do_not_know_is_taken_from_the_scan()
+    public void A_station_the_settings_do_not_know_is_taken_from_the_scan_without_its_name()
     {
-        var r = ScanReplay.Replay([In(A, 9, T0), Out(A, 9, T0.AddMinutes(1))], StationConfig.Defaults);
+        // The name on a scan row is never a station's name: only OptiPeople's machine names one.
+        var r = ScanReplay.Replay([In(A, 9, T0), Out(A, 9, T0.AddMinutes(1))], TestStations.Named);
 
-        Assert.Equal(new StationConfig(9, "Station 9"), r.Done[0].Station);
+        Assert.Equal(new StationConfig(9, ""), r.Done[0].Station);
     }
 
     [Fact]
     public void State_restored_from_a_replay_carries_on_like_before()
     {
         var r = Replay(In(A, 1, T0));
-        var s = new StationState(StationConfig.Defaults[0]);
+        var s = new StationState(TestStations.Named[0]);
         s.Restore(r.InProgress[1]);
 
         var end = s.Scan(Code(A), T0.AddMinutes(4));
@@ -143,7 +144,7 @@ public class ScanReplayTests
     [Fact]
     public void Reset_clears_a_station()
     {
-        var s = new StationState(StationConfig.Defaults[0]);
+        var s = new StationState(TestStations.Named[0]);
         s.Restore(Code(A), T0);
 
         s.Reset();
@@ -155,7 +156,7 @@ public class ScanReplayTests
     [Fact]
     public void A_station_set_up_for_several_keeps_its_latest_open_ins_up_to_its_max()
     {
-        StationConfig[] stations = [.. StationConfig.Defaults.Select(s => s.Number == 3 ? s with { MaxActive = 2 } : s)];
+        StationConfig[] stations = [.. TestStations.Named.Select(s => s.Number == 3 ? s with { MaxActive = 2 } : s)];
 
         var r = ScanReplay.Replay([In(A, 3, T0), In(B, 3, T0.AddMinutes(5)), In(C, 3, T0.AddMinutes(10)), In(A, 1, T0), In(B, 1, T0.AddMinutes(1))], stations);
 
@@ -181,7 +182,7 @@ public class ScanReplayTests
         Assert.Equal(new ActiveElement(Code(A), T0), Assert.Single(open.InProgress[1]));
         Assert.Empty(open.Done);
         Assert.Empty(closed.InProgress);
-        Assert.Equal(new WorkRecord(StationConfig.Defaults[0], Code(A), T0, T0.AddMinutes(10)), Assert.Single(closed.Done));
+        Assert.Equal(new WorkRecord(TestStations.Named[0], Code(A), T0, T0.AddMinutes(10)), Assert.Single(closed.Done));
     }
 
     // --- Session: chains and pauses (docs/plan-scan-commands.md §7.5)
@@ -214,7 +215,7 @@ public class ScanReplayTests
     [Fact]
     public void After_a_restart_while_paused_the_station_is_paused_and_start_resumes_with_the_time_before()
     {
-        var station = StationConfig.Defaults[2] with { MaxActive = 4, WorkMode = StationWorkMode.Session };
+        var station = TestStations.Named[2] with { MaxActive = 4, WorkMode = StationWorkMode.Session };
         var inA = In(A, 3, T0);
         var rows = new[] { inA, In(B, 3, T0.AddMinutes(5)), PauseOut(A, 3, T0.AddMinutes(30), 1800), PauseOut(B, 3, T0.AddMinutes(30), 1500) };
 
@@ -235,7 +236,7 @@ public class ScanReplayTests
     [Fact]
     public void After_a_restart_while_running_again_an_element_keeps_its_time_before_and_ends_as_one_record()
     {
-        var station = StationConfig.Defaults[2] with { MaxActive = 4, WorkMode = StationWorkMode.Session };
+        var station = TestStations.Named[2] with { MaxActive = 4, WorkMode = StationWorkMode.Session };
         var rows = new[] { In(A, 3, T0), PauseOut(A, 3, T0.AddMinutes(30), 1800), ResumeIn(A, 3, T0.AddMinutes(40)) };
 
         var r = ScanReplay.Replay(rows, [station]);
@@ -396,13 +397,13 @@ public class ScanReplayTests
         Assert.Equal((T0.AddHours(2), ScanEventKind.ShiftEnd), (record.End, record.EndEvent));
 
         // With today after the stop: the stop is not today's, and the late Out makes nothing.
-        Assert.Empty(ScanReplay.Replay([In(A, 1, T0), ShiftEndOut(A, 1, T0.AddHours(2), 7200), late], StationConfig.Defaults, T0.AddHours(10)).Done);
+        Assert.Empty(ScanReplay.Replay([In(A, 1, T0), ShiftEndOut(A, 1, T0.AddHours(2), 7200), late], TestStations.Named, T0.AddHours(10)).Done);
     }
 
     [Fact]
     public void A_late_out_moves_a_stop_from_before_today_into_today()
     {
-        var r = ScanReplay.Replay([In(A, 1, T0), ShiftEndOut(A, 1, T0.AddHours(2), 7200), Out(A, 1, T0.AddHours(5))], StationConfig.Defaults, T0.AddHours(4));
+        var r = ScanReplay.Replay([In(A, 1, T0), ShiftEndOut(A, 1, T0.AddHours(2), 7200), Out(A, 1, T0.AddHours(5))], TestStations.Named, T0.AddHours(4));
 
         var record = Assert.Single(r.Done);
         Assert.Equal((T0, T0.AddHours(5)), (record.Start, record.End));

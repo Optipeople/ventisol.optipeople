@@ -163,7 +163,7 @@
                     <StackPanel Width="340">
                         <StackPanel>
                             <!-- Clear of the corner buttons when the tile is tight; a long name is cut with … -->
-                            <TextBlock Style="{StaticResource TextBase}" FontSize="24" Margin="44,0" Text="{Binding Name}" />
+                            <TextBlock Style="{StaticResource TextBase}" FontSize="24" Margin="44,0" Text="{Binding Label}" />
                             <!-- A Session station (Start / Pause / Hold), told from an Enkel one -->
                             <TextBlock Style="{StaticResource Kicker}" Text="SESSION" Margin="0,2,0,0"
                                        Visibility="{Binding IsSession, Converter={x:Static vm:Present.Instance}}" />
@@ -216,7 +216,7 @@
                              so a long header such as "Ingen scanner" scales down before it reaches them -->
                         <Viewbox DockPanel.Dock="Top" StretchDirection="DownOnly" Margin="44,0">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                <TextBlock Style="{StaticResource TextBase}" FontSize="26" VerticalAlignment="Center" Margin="0,0,22,0" Text="{Binding Name}" />
+                                <TextBlock Style="{StaticResource TextBase}" FontSize="26" VerticalAlignment="Center" Margin="0,0,22,0" Text="{Binding Label}" />
                                 <TextBlock Style="{StaticResource Kicker}" Text="SESSION" VerticalAlignment="Center" Margin="-12,0,22,0"
                                            Visibility="{Binding IsSession, Converter={x:Static vm:Present.Instance}}" />
                                 <TextBlock Style="{StaticResource Kicker}" Text="PAKNING" VerticalAlignment="Center" Margin="-12,0,22,0"

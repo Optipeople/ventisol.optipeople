@@ -538,7 +538,7 @@ public sealed class MachineOrdersTests : IDisposable
     public async Task A_stop_at_shift_end_clears_the_machine_after_settle()
     {
         var setups = new[] { new StationSetup(1, "Station 10", StationKind.Assembly, M1) };
-        var state = new StationState(StationConfig.Defaults[0]);
+        var state = new StationState(TestStations.Named[0]);
         state.Scan(Code(A), T0);
         var orders = new MachineOrders();
         var api = new FakeApi();
@@ -570,7 +570,7 @@ public sealed class MachineOrdersTests : IDisposable
             new StationSetup(2, "Station 20", StationKind.Assembly, M2),
             new StationSetup(3, "Station 30", StationKind.Assembly),
         };
-        var states = StationConfig.Defaults.Take(3).Select(c => new StationState(c)).ToList();
+        var states = TestStations.Named.Take(3).Select(c => new StationState(c)).ToList();
         states[0].Scan(Code(A), T0);
         states[2].Scan(Code(B), T0);
 
@@ -587,7 +587,7 @@ public sealed class MachineOrdersTests : IDisposable
     public void Scannet_ind_is_the_In_of_the_element_in_progress_also_after_a_restart()
     {
         var setups = new[] { new StationSetup(1, "Station 10", StationKind.Assembly, M1) };
-        var state = new StationState(StationConfig.Defaults[0]);
+        var state = new StationState(TestStations.Named[0]);
 
         // Rebuilt from the journal or OptiCloud: the In time comes with it, not the time of the rebuild.
         state.Restore(Code(A), T0.AddHours(-2));
@@ -1074,7 +1074,7 @@ public sealed class MachineOrdersTests : IDisposable
     public void A_station_that_switches_element_gives_its_machine_the_new_element()
     {
         var setups = new[] { new StationSetup(1, "Station 10", StationKind.Assembly, M1) };
-        var state = new StationState(StationConfig.Defaults[0]);
+        var state = new StationState(TestStations.Named[0]);
         state.Scan(Code(A), T0);
         state.Scan(Code(A2), T0.AddMinutes(1));
 
@@ -1237,7 +1237,7 @@ public sealed class MachineOrdersTests : IDisposable
     // ----- Session (docs/plan-scan-commands.md §7.7, §10 step 8): no code change, the rule holds.
     // A machine's order is the element in progress scanned in last, else none.
 
-    static readonly StationConfig SessionStation = StationConfig.Defaults[0] with { MaxActive = 4, WorkMode = StationWorkMode.Session };
+    static readonly StationConfig SessionStation = TestStations.Named[0] with { MaxActive = 4, WorkMode = StationWorkMode.Session };
     static readonly StationSetup[] SessionSetups = [new StationSetup(1, "Station 10", StationKind.Assembly, M1, MaxActive: 4, WorkMode: StationWorkMode.Session)];
 
     static StationOutcome Card(StationState state, string raw, DateTimeOffset at) =>

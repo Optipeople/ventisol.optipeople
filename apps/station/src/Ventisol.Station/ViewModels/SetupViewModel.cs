@@ -692,7 +692,6 @@ public sealed partial class SetupStationViewModel : ObservableObject
     {
         _owner = owner;
         Number = s.Number;
-        Name = s.Name;
         Kind = s.Kind;
         InitialMachineId = s.MachineId;
         InitialScanner = s.ScannerSerial;
@@ -713,9 +712,16 @@ public sealed partial class SetupStationViewModel : ObservableObject
     public SetupViewModel Owner => _owner;
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? $"station {Number}" : Name.Trim();
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DisplayName))]
-    public partial string Name { get; set; } = "";
+    // The station's name is never set up here: it is the name in OptiPeople of the machine chosen, ""
+    // for none (StationNames). While the machines have not been read, the saved copy for the machine
+    // the station already had.
+    public string Name => (Machine is null ? InitialMachineId : Machine.Id) is { } id ? NameOf(id) : "";
+
+    // Saved as shown, except that a station left without a machine of its own keeps its saved copy:
+    // its name then comes from the machine its scans go to (StationNames.Linked).
+    string SavedName => (Machine is null ? InitialMachineId : Machine.Id) is { } id ? NameOf(id) : InitialMachineId is null ? _saved.Name : "";
+
+    string NameOf(Guid id) => _owner.MachineName(id) ?? (id == InitialMachineId ? _saved.Name : "");
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAssembly), nameof(IsPacking), nameof(WorkModeNote), nameof(IsWorkModeWarning))]
@@ -751,23 +757,19 @@ public sealed partial class SetupStationViewModel : ObservableObject
     // A line under the row: what to do while identifying, or what it found.
     [ObservableProperty] public partial string? Note { get; internal set; }
 
-    partial void OnNameChanged(string value) { _owner.Changed(); OnPropertyChanged(nameof(WorkModeNote)); }
     // Pakning only at a packing station: a change of either can make or clear that problem.
     partial void OnKindChanged(StationKind value) => _owner.Changed();
     partial void OnWorkModeChanged(WorkModeOption? value) => _owner.Changed();
     partial void OnScannerChanged(ScannerOption? value) => _owner.ScannerChosen(this);
 
-    // OptiPeople names the station: picking a machine, or reading the machines, gives it that name.
+    // OptiPeople names the station: picking a machine, or reading the machines, shows that name.
     partial void OnMachineChanged(MachineOption? value)
     {
-        if (value?.Id is { } id && _owner.MachineName(id) is { } name && name != Name) Name = name;
-        OnPropertyChanged(nameof(NameFromMachine));
-        OnPropertyChanged(nameof(NameTip));
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(WorkModeNote));
+        _owner.Changed();
     }
-
-    // The name is the machine's, so it is changed in OptiPeople, not here.
-    public bool NameFromMachine => Machine?.Id is { } id && _owner.MachineName(id) is not null;
-    public string? NameTip => NameFromMachine ? "Navnet kommer fra maskinen i OptiPeople og rettes der" : null;
 
     [RelayCommand]
     void Identify() => _owner.Identify(this);
@@ -778,6 +780,6 @@ public sealed partial class SetupStationViewModel : ObservableObject
     internal void RefreshShiftSource() => OnPropertyChanged(nameof(ShiftSource));
 
     public StationSetup ToSetup() =>
-        new(Number, Name.Trim(), Kind, Machine is null ? InitialMachineId : Machine.Id, Scanner is null ? InitialScanner : Scanner.Id, MaxActive,
+        new(Number, SavedName, Kind, Machine is null ? InitialMachineId : Machine.Id, Scanner is null ? InitialScanner : Scanner.Id, MaxActive,
             WorkMode?.Mode ?? _saved.WorkMode);
 }

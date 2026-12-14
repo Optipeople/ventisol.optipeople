@@ -8,7 +8,7 @@ namespace Ventisol.Station.Tests;
 public class PackingStationTests
 {
     static readonly DateTimeOffset T0 = new(2026, 11, 25, 10, 42, 0, TimeSpan.FromHours(1));
-    static readonly StationConfig Pack = StationConfig.Defaults[6] with { WorkMode = StationWorkMode.Pakning };
+    static readonly StationConfig Pack = TestStations.Named[6] with { WorkMode = StationWorkMode.Pakning };
 
     static PackingStation WithList()
     {

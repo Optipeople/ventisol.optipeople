@@ -70,7 +70,7 @@ public static class OutcomeTexts
                     $"{element} er ikke startet"),
                 OutcomeReason.PauseFirst => new(true, "Pause – scan Start først", $"{element} er ikke startet"),
                 OutcomeReason.NothingInProgress => new(true, "Intet i gang", "Scan elementerne og Start først"),
-                OutcomeReason.NotUsedHere => new(true, "Kortet bruges ikke her", $"{station.Name} kører {ModeName(station.WorkMode)}"),
+                OutcomeReason.NotUsedHere => new(true, "Kortet bruges ikke her", $"{(string.IsNullOrWhiteSpace(station.Name) ? "Stationen" : station.Name)} kører {ModeName(station.WorkMode)}"),
                 OutcomeReason.PalletsNotReady => new(true, Packing.PackingTexts.PalletsNotReady, o.Code?.Raw ?? ""),
                 OutcomeReason.UnknownCard => new(true, IsPallet(o.Code) ? "Ukendt pallelabel" : "Ukendt kort", o.Code?.Raw ?? ""),
                 _ => new(true, "Ukendt stregkode", $"{o.Code?.Raw} er ikke en elementlabel"),

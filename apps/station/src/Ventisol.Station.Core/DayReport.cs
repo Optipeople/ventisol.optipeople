@@ -82,9 +82,9 @@ public static class DayReport
                           + here.Aggregate(TimeSpan.Zero, (t, a) => t + a.Time)
                           + waiting.Aggregate(TimeSpan.Zero, (t, p) => t + p.Time);
                 var lastSeen = here.Count > 0 ? now : mine.Select(r => r.End).Concat(waiting.Select(p => p.At)).Max();
-                var last = mine.MaxBy(r => r.End)?.Station.Name;
-                var at = here.Select(a => a.Station.Name).Distinct().ToList();
-                at.AddRange(waiting.Select(p => p.Station.Name).Distinct().Where(n => !at.Contains(n)).Select(n => $"{n} (pause)"));
+                var last = mine.MaxBy(r => r.End)?.Station.Label;
+                var at = here.Select(a => a.Station.Label).Distinct().ToList();
+                at.AddRange(waiting.Select(p => p.Station.Label).Distinct().Where(n => !at.Contains(n)).Select(n => $"{n} (pause)"));
                 return new OrderLine(order, mine.Select(r => r.Barcode.Raw).Distinct().Count(), total, at, lastSeen, last);
             })
             .OrderByDescending(o => o.LastSeen)

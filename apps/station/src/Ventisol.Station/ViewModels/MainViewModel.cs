@@ -144,7 +144,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         string? at = null;
         foreach (var s in Stations.Where(s => s != packing && (s.Has(barcode.Raw) || s.State.FindPaused(barcode.Raw) is not null)).ToList())
-            if (Stop(s.Number, barcode.Raw, StopReason.CheckedOut, now)) at ??= s.Name;
+            if (Stop(s.Number, barcode.Raw, StopReason.CheckedOut, now)) at ??= s.Label;
         return at;
     }
 
@@ -201,7 +201,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         if (r.Kind == ScanKind.In && station.Config.Kind == StationKind.Assembly)
             foreach (var p in Stations)
-                if (p.Packing?.Find(r.Barcode.Order)?.Return(r.Barcode, station.Name, r.At) == true) PackingChanged?.Invoke(this, p.Number);
+                if (p.Packing?.Find(r.Barcode.Order)?.Return(r.Barcode, station.Label, r.At) == true) PackingChanged?.Invoke(this, p.Number);
         // A row of an element on pause at another station here takes it off that paused set, as the
         // replay does (docs/plan-scan-commands.md §5.2): a START there must not resume it too.
         if (r.Kind is ScanKind.In or ScanKind.Out)

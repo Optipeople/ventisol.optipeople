@@ -36,18 +36,21 @@ public static class SetupRules
         if (ApiUrlProblem(s.ApiBaseUrl) is { } url)
             problems.Add(url == HttpsOnly ? url : "API-adressen skal være en webadresse, fx " + StationSettings.DefaultApiBaseUrl);
 
-        foreach (var t in s.Stations.Where(t => string.IsNullOrWhiteSpace(t.Name)))
-            problems.Add($"Station {t.Number} mangler et navn");
+        // No name is no problem: a station's name comes from OptiPeople, not from this screen (StationNames).
 
         foreach (var g in s.Stations.Where(t => !string.IsNullOrWhiteSpace(t.ScannerSerial))
                      .GroupBy(t => t.ScannerSerial!.Trim(), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
-            problems.Add($"Samme scanner er sat på {string.Join(" og ", g.Select(t => t.Name))}");
+            problems.Add($"Samme scanner er sat på {string.Join(" og ", g.Select(Who))}");
 
         foreach (var t in s.Stations.Where(t => !WorkModeAllowed(t.Kind, t.WorkMode)))
-            problems.Add($"{t.Name}: Pakning er kun for en pakkestation");
+            problems.Add($"{Who(t)}: Pakning er kun for en pakkestation");
 
         return problems;
     }
+
+    // A station in a sentence on the setup screen, where each row has its number: its name from
+    // OptiPeople, else its number.
+    static string Who(StationSetup t) => string.IsNullOrWhiteSpace(t.Name) ? $"station {t.Number}" : t.Name.Trim();
 
     // One scanner belongs to one station: give it to this station and take it from any other.
     public static StationSettings AssignScanner(StationSettings s, int stationNumber, string? scannerId)
@@ -106,7 +109,8 @@ public static class SetupRules
     public static string? ModeChange(StationSetup before, StationSetup after, int paused)
     {
         if (before.WorkMode == after.WorkMode || paused <= 0) return null;
-        var name = string.IsNullOrWhiteSpace(after.Name) ? $"Station {after.Number}" : after.Name.Trim();
+        var who = Who(after);
+        var name = char.ToUpperInvariant(who[0]) + who[1..];
         return paused == 1
             ? $"{name} har 1 element på pause. Det afsluttes, når du gemmer."
             : $"{name} har {paused} elementer på pause. De afsluttes, når du gemmer.";

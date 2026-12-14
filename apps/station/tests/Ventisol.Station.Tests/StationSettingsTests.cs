@@ -52,8 +52,8 @@ public class StationSettingsTests
     {
         var back = StationSettingsJson.Deserialize("""
             { "version": 1, "mode": "Scan", "apiBaseUrl": " https://test.optipeople.dk/ ", "username": "  ",
-              "stations": [ { "number": 2, "name": "  ", "kind": "Packing", "scannerSerial": "A" },
-                            { "number": 5, "name": "Bord", "scannerSerial": "a" },
+              "stations": [ { "number": 2, "cloudName": "  ", "kind": "Packing", "scannerSerial": "A" },
+                            { "number": 5, "cloudName": " Bord ", "scannerSerial": "a" },
                             { "number": 99, "name": "Ukendt" } ] }
             """);
 
@@ -61,12 +61,47 @@ public class StationSettingsTests
         Assert.Equal("https://test.optipeople.dk", back.ApiBaseUrl);
         Assert.Null(back.Username);
         Assert.Equal([1, 2, 3, 4, 5, 6, 7], back.Stations.Select(t => t.Number));
-        Assert.Equal("Station 20", back.Stations[1].Name);
+        Assert.Equal("", back.Stations[1].Name);
         Assert.Equal(StationKind.Packing, back.Stations[1].Kind);
         Assert.Equal("A", back.Stations[1].ScannerSerial);
         Assert.Equal("Bord", back.Stations[4].Name);
         Assert.Null(back.Stations[4].ScannerSerial); // the same scanner, already on station 2
-        Assert.Equal(StationConfig.Defaults[6].Name, back.Stations[6].Name);
+        Assert.Equal("", back.Stations[6].Name);
+    }
+
+    // A file from before the saved OptiPeople name has "name", typed on the PC or written from OptiPeople:
+    // it is never read, so a PC that has not read OptiPeople since the update shows no names.
+    [Fact]
+    public void A_name_from_an_older_file_is_not_read_and_the_file_still_loads()
+    {
+        var back = StationSettingsJson.Deserialize("""
+            { "version": 1, "mode": "Scan", "username": "ventisol",
+              "stations": [ { "number": 1, "name": "Min egen station", "kind": "Assembly", "machineId": "a3c9b2d0-1111-4e2f-8f00-0123456789ab" },
+                            { "number": 2, "name": "Station 20", "kind": "Assembly" } ] }
+            """);
+
+        Assert.NotNull(back);
+        Assert.Equal(Machine, back.Stations[0].MachineId);
+        Assert.All(back.Stations, t => Assert.Equal("", t.Name));
+    }
+
+    // The saved copy of the OptiPeople name is what a PC shows after a restart, offline too.
+    [Fact]
+    public void The_saved_name_from_OptiPeople_comes_back_and_is_never_written_as_a_typed_name()
+    {
+        var json = StationSettingsJson.Serialize(Configured());
+
+        Assert.Contains("\"cloudName\": \"Svejs\"", json);
+        Assert.DoesNotContain("\"name\"", json);
+        Assert.Equal("Svejs", StationSettingsJson.Deserialize(json)!.Stations[2].Name);
+    }
+
+    [Fact]
+    public void A_pc_that_has_never_read_OptiPeople_has_no_names()
+    {
+        Assert.All(StationSettings.Default.Stations, t => Assert.Equal("", t.Name));
+        Assert.All(StationSettingsJson.Normalize(StationSettings.Default with { Stations = [] }).Stations, t => Assert.Equal("", t.Name));
+        Assert.Equal("3", StationSettings.Default.Stations[2].Config.Label);
     }
 
     [Fact]
@@ -110,11 +145,11 @@ public class StationSettingsTests
             })],
         };
 
+        // No name is no problem: it comes from OptiPeople. A station without one is told by its number.
         var p = SetupRules.Problems(s);
-        Assert.Equal(3, p.Count);
+        Assert.Equal(2, p.Count);
         Assert.StartsWith("API-adressen", p[0]);
-        Assert.Equal("Station 1 mangler et navn", p[1]);
-        Assert.Equal("Samme scanner er sat på Station 20 og Station 40", p[2]);
+        Assert.Equal("Samme scanner er sat på station 2 og station 4", p[1]);
     }
 
     [Theory]
@@ -221,7 +256,7 @@ public class StationSettingsTests
         var logged = new List<string>();
         var back = StationSettingsJson.Deserialize($$"""
             { "version": 1, "mode": "Viewer", "username": "ventisol",
-              "stations": [ { "number": 3, "name": "Svejs", "kind": "Packing", "maxActive": 4, "workMode": "{{text}}" },
+              "stations": [ { "number": 3, "cloudName": "Svejs", "kind": "Packing", "maxActive": 4, "workMode": "{{text}}" },
                             { "number": 4, "name": "Station 40", "kind": "Assembly", "workMode": "Session" } ] }
             """, logged.Add)!;
 
@@ -320,7 +355,7 @@ public class StationSettingsTests
 
         Assert.Equal([3, 4], w.Keys.Order());
         Assert.Equal("Station 30 har 3 elementer på pause. De afsluttes, når du gemmer.", w[3]);
-        Assert.Equal("Station 40 har 1 element på pause. Det afsluttes, når du gemmer.", w[4]);
+        Assert.Equal("Station 4 har 1 element på pause. Det afsluttes, når du gemmer.", w[4]); // no name: its number
         Assert.Empty(SetupRules.ModeChanges(before, after, new Dictionary<int, int>()));
         Assert.Empty(SetupRules.Problems(after));
     }

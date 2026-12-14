@@ -40,7 +40,7 @@ public sealed class CloudSyncTests : IDisposable
     }
 
     // What the app does with Loaded: replays it for today.
-    static ReplayResult Today(LoadedScans l) => ScanReplay.Replay(l.Events, StationConfig.Defaults, Midnight);
+    static ReplayResult Today(LoadedScans l) => ScanReplay.Replay(l.Events, TestStations.Named, Midnight);
 
     static List<LoadedScans> Watch(CloudSync sync)
     {
@@ -287,12 +287,20 @@ public sealed class CloudSyncTests : IDisposable
         var api = new FakeOptiCloud();
         api.Machines.Add((machine, "KMW Svejser"));
         api.Machines.Add((old, "KMW"));
-        // Station 1 goes to the machine on the scan PC; station 5 has none there, and is called Bord 1 there.
+        // Station 1 goes to the machine on the scan PC; station 5 has none there, and is called Bord 1 on its rows.
         api.AddRow(In(A, 1, Now.AddMinutes(-30)) with { MachineId = machine });
         api.AddRow(In(B, 5, Now.AddMinutes(-20)) with { Station = "Bord 1" });
-        // This viewer was set up with the old machine for station 1.
+        // This viewer was set up with the old machine for station 1, and has a saved name for station 5.
         var settings = FakeOptiCloud.Settings(StationMode.Viewer);
-        settings = settings with { Stations = [.. settings.Stations.Select(s => s.Number == 1 ? s with { MachineId = old } : s)] };
+        settings = settings with
+        {
+            Stations = [.. settings.Stations.Select(s => s.Number switch
+            {
+                1 => s with { MachineId = old },
+                5 => s with { Name = "Gemt navn" },
+                _ => s,
+            })],
+        };
         using var sync = Sync(api, StationMode.Viewer, settings: settings);
         var renamed = new Dictionary<int, string>();
         sync.StationsRenamed += (_, r) => { lock (renamed) foreach (var (n, name) in r) renamed[n] = name; };
@@ -300,7 +308,8 @@ public sealed class CloudSyncTests : IDisposable
         sync.Start();
 
         await Until(() => { lock (renamed) return renamed.Count == 2; });
-        lock (renamed) Assert.Equal(new Dictionary<int, string> { [1] = "KMW Svejser", [5] = "Bord 1" }, renamed);
+        // Station 5's scans go to no machine: it has no name, never the one on its rows.
+        lock (renamed) Assert.Equal(new Dictionary<int, string> { [1] = "KMW Svejser", [5] = "" }, renamed);
     }
 
     [Fact(Timeout = 10000)]
@@ -315,7 +324,15 @@ public sealed class CloudSyncTests : IDisposable
         api.AddRow(In(A, 1, Now.AddMinutes(-30)) with { MachineId = other });
         api.AddRow(In(B, 3, Now.AddMinutes(-20)) with { Station = "Bord 3" });
         var settings = FakeOptiCloud.Settings();
-        settings = settings with { Stations = [.. settings.Stations.Select(s => s.Number == 1 ? s with { MachineId = mine, ScannerSerial = "usb:1" } : s)] };
+        settings = settings with
+        {
+            Stations = [.. settings.Stations.Select(s => s.Number switch
+            {
+                1 => s with { MachineId = mine, ScannerSerial = "usb:1" },
+                3 => s with { Name = "Gemt navn" },
+                _ => s,
+            })],
+        };
         using var sync = Sync(api, settings: settings);
         var renamed = new Dictionary<int, string>();
         sync.StationsRenamed += (_, r) => { lock (renamed) foreach (var (n, name) in r) renamed[n] = name; };
@@ -323,7 +340,7 @@ public sealed class CloudSyncTests : IDisposable
         sync.Start();
 
         await Until(() => { lock (renamed) return renamed.Count == 2; });
-        lock (renamed) Assert.Equal(new Dictionary<int, string> { [1] = "Montage 10", [3] = "Bord 3" }, renamed);
+        lock (renamed) Assert.Equal(new Dictionary<int, string> { [1] = "Montage 10", [3] = "" }, renamed);
     }
 
     [Fact(Timeout = 10000)]
