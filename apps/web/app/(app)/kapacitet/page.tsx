@@ -3,8 +3,17 @@ import { EmptyState, Note, PageHeader, PageShell, SectionCard, SectionTitle } fr
 import { WeekNav } from "@/components/weekplan/week-nav";
 import { requireCapability } from "@/lib/auth";
 import { formatNumber, getCapacityWeeks, type CapacityWeeks } from "@/lib/reports";
-import { capitalize, dayKey, formatLongDay, isoWeek, requestTime } from "@/lib/time";
-import { mondayOf, parseWeekParam, shiftWeek, weekOfDay, weekParam, type PlanWeek } from "@/lib/weekplan/week";
+import { dayKey, isoWeek, requestTime } from "@/lib/time";
+import {
+  mondayOf,
+  parseWeekParam,
+  shiftWeek,
+  weekChoiceLabel,
+  weekChoices,
+  weekOfDay,
+  weekParam,
+  type PlanWeek,
+} from "@/lib/weekplan/week";
 import { CapacityChart, CapacityOrdersTable, isOverCapacity } from "./capacity-views";
 
 export const metadata: Metadata = { title: "Kapacitet" };
@@ -36,7 +45,8 @@ export default async function CapacityPage({
 }) {
   const params = await searchParams;
   const raw = Array.isArray(params.uge) ? params.uge[0] : params.uge;
-  const week = parseWeekParam(raw) ?? weekOfDay(dayKey(requestTime()));
+  const thisWeek = weekOfDay(dayKey(requestTime()));
+  const week = parseWeekParam(raw) ?? thisWeek;
   const ctx = await requireCapability(hrefFor(week), "reports.view");
   const data = await getCapacityWeeks(ctx.claims, { day: mondayOf(week), weeks: WEEKS });
 
@@ -55,8 +65,15 @@ export default async function CapacityPage({
       />
 
       <WeekNav
-        label={label}
-        monday={capitalize(formatLongDay(mondayOf(week)))}
+        week={week.week}
+        year={week.year}
+        range={label}
+        value={weekParam(week)}
+        choices={weekChoices(thisWeek, week).map((w) => ({
+          value: weekParam(w),
+          label: weekChoiceLabel(w, thisWeek.year),
+          href: hrefFor(w),
+        }))}
         previousHref={hrefFor(shiftWeek(week, -1))}
         nextHref={hrefFor(shiftWeek(week, 1))}
       />
