@@ -228,6 +228,25 @@ export function ChatView({
     void sendMessage({ text: question, metadata: { createdAt: now } satisfies MessageMeta });
   }
 
+  // A suggestion is not sent: it goes into the field to be edited first. The
+  // order number in it is selected, so typing replaces it; with none, the
+  // cursor goes to the end. The selection waits for the field to hold the text.
+  const pendingSelection = useRef<[number, number] | null>(null);
+  function suggest(text: string) {
+    const value = text.slice(0, MAX_QUESTION);
+    const number = /\d+/.exec(value);
+    pendingSelection.current = number ? [number.index, number.index + number[0].length] : [value.length, value.length];
+    setInput(value);
+  }
+  useEffect(() => {
+    const selection = pendingSelection.current;
+    const el = field.current;
+    if (!selection || !el) return;
+    pendingSelection.current = null;
+    el.focus();
+    el.setSelectionRange(selection[0], selection[1]);
+  }, [input]);
+
   /** Asks the last question again: after an error, or for another answer. */
   function askAgain() {
     if (busy || !configured) return;
@@ -250,7 +269,7 @@ export function ChatView({
       {rows.length === 0 && (
         <SuggestionChips
           questions={dock ? suggestions(exampleOrderNo).slice(0, 3) : suggestions(exampleOrderNo)}
-          onAsk={ask}
+          onAsk={suggest}
           disabled={!configured}
           className={cn(dock && "sm:mb-6")}
         />
