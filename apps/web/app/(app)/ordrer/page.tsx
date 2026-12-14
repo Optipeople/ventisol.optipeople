@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { EmptyState, PageHeader, PageShell, PillTabs, SectionTitle } from "@optipeople/ui/blocks";
+import { AutoRefresh, EmptyState, PageHeader, PageShell, PillTabs, SectionTitle } from "@optipeople/ui/blocks";
 import { ExportMenu, type ExportEntry } from "@/components/export/export-menu";
 import { OrdersFilters, type OrdersFilterSelect } from "@/components/orders/orders-filters";
 import { OrdersSearch } from "@/components/orders/orders-search";
@@ -316,6 +316,7 @@ async function InProgressList({ view, claims, now }: { view: InProgressView; cla
 
   return (
     <>
+      <AutoRefresh />
       <SectionTitle
         title="Ordrer i gang nu"
         aside={list.rows.length > 0 ? rangeText(list.page, list.rows.length, list.total) : undefined}
