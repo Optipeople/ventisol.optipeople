@@ -27,12 +27,13 @@ public static class StationNames
         return renamed;
     }
 
-    // Which machine each station scans to, by station number, from the scans: the newest scan with a
-    // machine wins. A viewer is often set up without machines; the scan PC's scans say what they are.
-    public static Dictionary<int, Guid> Links(IEnumerable<ScanEvent> scans)
+    // Which machine each station scans to, by station number, from the scans: the newest scan decides,
+    // null when it went to no machine (the scan PC has none set up for it now). A viewer is often set
+    // up without machines; the scan PC's scans say what they are.
+    public static Dictionary<int, Guid?> Links(IEnumerable<ScanEvent> scans)
     {
-        var links = new Dictionary<int, Guid>();
-        foreach (var e in scans.Where(e => e.MachineId is not null).OrderBy(e => e.At)) links[e.StationNo] = e.MachineId!.Value;
+        var links = new Dictionary<int, Guid?>();
+        foreach (var e in Scanned(scans)) links[e.StationNo] = e.MachineId;
         return links;
     }
 
@@ -40,9 +41,15 @@ public static class StationNames
     public static Dictionary<int, string> ScanNames(IEnumerable<ScanEvent> scans)
     {
         var names = new Dictionary<int, string>();
-        foreach (var e in scans.Where(e => !string.IsNullOrWhiteSpace(e.Station)).OrderBy(e => e.At)) names[e.StationNo] = e.Station.Trim();
+        foreach (var e in Scanned(scans).Where(e => !string.IsNullOrWhiteSpace(e.Station))) names[e.StationNo] = e.Station.Trim();
         return names;
     }
+
+    // Only scans in, oldest first: those come from the PC whose scanner the station has. A stop, pause
+    // or check-out by hand can be made on another scan PC, with that PC's machine and name for the
+    // station, and would otherwise flip the name between the two.
+    static IEnumerable<ScanEvent> Scanned(IEnumerable<ScanEvent> scans) =>
+        scans.Where(e => e.Direction == ScanDirection.In && e.Event == ScanEventKind.Scan).OrderBy(e => e.At);
 
     // Whether this PC's own setup says what a station is: it scans the station here (ShiftSchedules.ScansHere).
     // Every other station, all of a viewer's, follows the PC whose scanner it has: that PC's machine and name.
@@ -50,9 +57,9 @@ public static class StationNames
 
     // The stations with the machine they are named after. A station set up here keeps its own machine,
     // and takes the one from its scans only when it has none. Any other station takes the machine its
-    // scans go to, so a viewer set up with an old or wrong machine still shows the scan PC's; its own
-    // machine counts only while no scan says.
-    public static IEnumerable<StationSetup> Linked(IEnumerable<StationSetup> stations, IReadOnlyDictionary<int, Guid> links, Func<int, bool> setUpHere) =>
+    // scans go to (none, when they go to none), so a viewer set up with an old or wrong machine still
+    // shows the scan PC's name; its own machine counts only while no scan says.
+    public static IEnumerable<StationSetup> Linked(IEnumerable<StationSetup> stations, IReadOnlyDictionary<int, Guid?> links, Func<int, bool> setUpHere) =>
         stations.Select(s => links.TryGetValue(s.Number, out var m) && (s.MachineId is null || !setUpHere(s.Number)) ? s with { MachineId = m } : s);
 
     // The settings with those names, everything else as it was.

@@ -56,10 +56,11 @@ public class StationNamesTests
             TestScans.In("058556050104", 2, now.AddMinutes(-1)) with { MachineId = Ten },
             TestScans.In("058556050105", 4, now),
         ]);
-        Assert.Equal(new Dictionary<int, Guid> { [2] = Ten }, links);
+        // Station 4's newest scan went to no machine: that is what it says.
+        Assert.Equal(new Dictionary<int, Guid?> { [2] = Ten, [4] = null }, links);
 
         // Station 1 is scanned here and has its own machine, so a link for it changes nothing.
-        var linked = StationNames.Linked(Stations, new Dictionary<int, Guid> { [1] = Packing, [2] = Ten }, _ => true).ToList();
+        var linked = StationNames.Linked(Stations, new Dictionary<int, Guid?> { [1] = Packing, [2] = Ten }, _ => true).ToList();
         Assert.Equal(Ten, linked[0].MachineId);
         Assert.Equal(Ten, linked[1].MachineId);
         Assert.Equal(new Dictionary<int, string> { [2] = "Montage 10" }, StationNames.Renamed(linked.Skip(1), [(Ten, "Montage 10")]));
@@ -70,7 +71,7 @@ public class StationNamesTests
     {
         // A viewer set up with an old machine for station 4 and the packing machine for station 1:
         // the scan PC sends station 1's scans to Ten, so that is the machine it is named after.
-        var links = new Dictionary<int, Guid> { [1] = Ten };
+        var links = new Dictionary<int, Guid?> { [1] = Ten };
 
         var linked = StationNames.Linked(Stations, links, _ => false).ToList();
 
@@ -102,6 +103,33 @@ public class StationNamesTests
         ]);
 
         Assert.Equal(new Dictionary<int, string> { [2] = "Montagebord A" }, names);
+    }
+
+    [Fact]
+    public void Only_scans_in_say_a_stations_machine_and_name()
+    {
+        var now = DateTimeOffset.Now;
+        // The scan PC scans station 2 in to Ten as Montagebord A; later another scan PC stops it by hand
+        // and pauses it, with its own machine and name for the station.
+        List<ScanEvent> scans =
+        [
+            TestScans.In("058556050103", 2, now.AddMinutes(-10)) with { MachineId = Ten, Station = "Montagebord A" },
+            TestScans.Out("058556050103", 2, now.AddMinutes(-5)) with { MachineId = Packing, Station = "Bord 2" },
+            TestScans.In("058556050104", 2, now.AddMinutes(-1)) with { MachineId = Packing, Station = "Bord 2", Event = ScanEventKind.Pause },
+        ];
+
+        Assert.Equal(new Dictionary<int, Guid?> { [2] = Ten }, StationNames.Links(scans));
+        Assert.Equal(new Dictionary<int, string> { [2] = "Montagebord A" }, StationNames.ScanNames(scans));
+    }
+
+    [Fact]
+    public void A_scan_to_no_machine_takes_the_name_the_scanning_pc_gives_it_over_a_viewers_own_machine()
+    {
+        var linked = StationNames.Linked(Stations, new Dictionary<int, Guid?> { [1] = null }, _ => false).ToList();
+
+        Assert.Null(linked[0].MachineId);
+        Assert.Equal(new Dictionary<int, string> { [1] = "Bord 1" },
+            StationNames.Renamed(linked.Take(1), [(Ten, "Montage 10")], new Dictionary<int, string> { [1] = "Bord 1" }));
     }
 
     [Fact]

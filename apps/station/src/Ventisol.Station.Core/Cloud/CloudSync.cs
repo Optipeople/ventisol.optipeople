@@ -94,7 +94,7 @@ public sealed class CloudSync : IDisposable
     // Which machine each station scans to (StationNames.Links) and what the PC that scans it calls it
     // (StationNames.ScanNames), learned from the scans read, under _gate. Cancelling _linked makes the
     // names loop look again at once when something new is learned.
-    Dictionary<int, Guid> _links = [];
+    Dictionary<int, Guid?> _links = [];
     Dictionary<int, string> _scanNames = [];
     CancellationTokenSource _linked = new();
 
@@ -415,7 +415,7 @@ public sealed class CloudSync : IDisposable
         while (!ct.IsCancellationRequested)
         {
             // Taken together: a link learned from here on wakes the wait below at once.
-            Dictionary<int, Guid> links;
+            Dictionary<int, Guid?> links;
             Dictionary<int, string> scanNames;
             CancellationTokenSource linked;
             lock (_gate) (links, scanNames, linked) = (_links, _scanNames, _linked);
@@ -465,7 +465,7 @@ public sealed class CloudSync : IDisposable
         CancellationTokenSource? wake = null;
         lock (_gate)
         {
-            var links = new Dictionary<int, Guid>(_links);
+            var links = new Dictionary<int, Guid?>(_links);
             foreach (var (n, m) in learned) links[n] = m;
             var names = new Dictionary<int, string>(_scanNames);
             foreach (var (n, name) in named) names[n] = name;
