@@ -11,11 +11,13 @@ import { z } from "zod";
 import type { Claims, Db } from "@/lib/db";
 import {
   normalForMix,
+  shiftBlocksOn,
   stationStatus,
   type ElementTypeCount,
   type StationGap,
   type StationStatusKey,
 } from "@/lib/derive";
+import { loadCalendar } from "@/lib/readmodel/config";
 import { addDays, dayEnd, dayStart, isoWeek, startOfWeek } from "@/lib/time";
 import { joinDanish, weekLabel } from "./format";
 import {
@@ -395,6 +397,13 @@ export async function getStationDetail(
       })
     );
 
+    // The working hours: the timeline marks time outside them as overtime.
+    const calendar = await loadCalendar(db);
+    const shifts = shiftBlocksOn(p.day, calendar).map(([start, end]) => ({
+      start: new Date(start).toISOString(),
+      end: new Date(end).toISOString(),
+    }));
+
     const distributionRaw = await rows<DistributionRaw>(
       db,
       "select * from rpt.station_type_distribution($1::integer, $2::date, $3::date)",
@@ -438,6 +447,8 @@ export async function getStationDetail(
       day: p.day,
       station,
       timeline,
+      calendar,
+      shifts,
       distribution,
       distributionPeriod: { from: trendFrom, to: trendTo },
       trend,

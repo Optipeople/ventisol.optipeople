@@ -278,6 +278,36 @@ describe("parallel work at a station", () => {
     expect(result.href).toBe(`/stationer/1?day=${DAY}&clock=wall`);
   });
 
+  it("station_timeline gives each pass and the day its overtime, outside the working hours", async () => {
+    const inShift = await runChatTool(ctx(admin), "station_timeline", { stationNo: 1, from: DAY, clock: "wall" });
+    const before = inShift.data as { overtimeSeconds: number; days: unknown[]; rows: { overtimeSeconds: number | null }[] };
+    expect(before.overtimeSeconds).toBe(0);
+    expect(before.days).toEqual([{ day: DAY, shifts: ["06:00 til 14:00"], overtimeSeconds: 0 }]);
+    expect(before.rows.map((r) => r.overtimeSeconds)).toEqual([0, 0]);
+
+    // The Wednesday shift ends at 07:20: 50001 (07:00 to 07:30) has 10 min after it, 50009 (07:10 to 07:40) 20 min.
+    await db.withService((tx) => tx.query("update config.calendar_shifts set end_time = time '07:20' where weekday = 3"));
+    const result = await runChatTool(ctx(admin), "station_timeline", { stationNo: 1, from: DAY, clock: "wall" });
+    const t = result.data as {
+      overtimeSeconds: number;
+      days: { day: string; shifts: string[]; overtimeSeconds: number }[];
+      rows: { orderNo: number; overtimeSeconds: number | null }[];
+    };
+    expect(t.rows.map((r) => [r.orderNo, r.overtimeSeconds])).toEqual([
+      [50001, 600],
+      [50009, 1200],
+    ]);
+    // The station: 07:20 to 07:40, the two passes counted once.
+    expect(t.days).toEqual([{ day: DAY, shifts: ["06:00 til 07:20"], overtimeSeconds: 1200 }]);
+    expect(t.overtimeSeconds).toBe(1200);
+    const table = result.views.find((v) => v.kind === "table");
+    if (table?.kind !== "table") throw new Error("expected a table view");
+    expect(table.title).toContain("overarbejde 20 min");
+    expect(table.columns.map((c) => c.label)).toEqual(["Ind", "Ud", "Element", "Type", "Tid", "Delt tid", "Overarbejde"]);
+    expect(table.rows.map((r) => r.overtime)).toEqual(["10 min", "20 min"]);
+    expect(result.views.some((v) => v.kind === "note" && v.text.startsWith("Overarbejde 20 min"))).toBe(true);
+  });
+
   it("station_timeline and missing_scan_outs report a pass stopped at shift end", async () => {
     await db.withService((tx) =>
       tx.query("update core.station_intervals set end_event = 'shift_end' where order_no = 50009 and station_no = 1")

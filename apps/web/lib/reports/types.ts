@@ -16,6 +16,7 @@ import type {
   StepKey,
   StepKind,
   StepSource,
+  WorkCalendar,
 } from "@/lib/derive";
 import type { OrderDocumentHeader, OrderPosition } from "@/lib/orderdoc/types";
 
@@ -381,6 +382,13 @@ export interface StationDetail {
   station: StationRow;
   /** The day's passes, oldest first. The day's gaps are in station.gaps. */
   timeline: TimelineInterval[];
+  /**
+   * The working hours (config.calendar_shifts and calendar_closed_days).
+   * Time outside the shifts is overtime.
+   */
+  calendar: WorkCalendar;
+  /** The day's shift blocks, in order. Empty on a day without shifts (weekend, closed day). */
+  shifts: { start: Iso; end: Iso }[];
   /** Per element type over the trend range. */
   distribution: TypeDistribution[];
   distributionPeriod: Period;

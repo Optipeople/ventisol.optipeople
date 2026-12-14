@@ -5,8 +5,11 @@
 // rpt.station_timeline, one day at a time, so the clock setting and the role
 // rules of the report layer hold. Not in REPORT_QUERIES: the drill-down
 // report is larger than the chat needs, so the tool keeps only the passes.
+// Time outside the working hours (config.calendar_shifts) is overtime: per
+// pass, and per day for the station with passes at the same time counted once.
 
 import { z } from "zod";
+import { overtimeMsBetween } from "@/lib/derive/calendar";
 import { can } from "@/lib/portal/roles";
 import {
   endEventLabel,
@@ -20,7 +23,8 @@ import {
   type TimelineInterval,
 } from "@/lib/reports";
 import { stationHref } from "@/lib/stations-view/params";
-import { addDays, dayKey, daysBetween } from "@/lib/time";
+import { stationOvertimeMs } from "@/lib/stations-view/timeline";
+import { addDays, dayEnd, dayKey, daysBetween, dayStart, formatClock } from "@/lib/time";
 import { compact } from "./compact";
 import type { ChatTool, ToolContext, ToolResult, ToolView } from "./types";
 
@@ -78,6 +82,17 @@ export interface TimelinePass {
   splitSeconds: number | null;
   /** Other passes at the station that overlapped this one. */
   overlapping: number;
+  /** Wall-clock time of the pass outside the working hours (to now while open). Null without an end. */
+  overtimeSeconds: number | null;
+}
+
+/** One day of the range: its working hours and the station's overtime. */
+export interface TimelineDay {
+  day: string;
+  /** Copenhagen time, "06:00 til 14:00". Empty: no shift that day (weekend, closed day). */
+  shifts: string[];
+  /** Station time outside the shifts that day: passes at the same time count once. */
+  overtimeSeconds: number;
 }
 
 export interface StationTimeline {
@@ -102,6 +117,9 @@ export interface StationTimeline {
   pauses: number;
   /** Passes that ended with a HOLD card. */
   held: number;
+  /** Station time outside the working hours over the range: the days' overtime summed. */
+  overtimeSeconds: number;
+  days: TimelineDay[];
   rows: TimelinePass[];
 }
 
@@ -171,6 +189,23 @@ export async function stationTimeline(ctx: ToolContext, input: StationTimelineIn
   const maxOpen = info?.maxOpen ?? 1;
   const name = info?.name ?? details[0]?.station.name ?? `Station nr. ${input.stationNo}`;
   const { perPass, maxConcurrent } = overlaps(passes, ctx.now);
+  const calendar = details[0]?.calendar;
+  const spans = passes.map((t) => {
+    const end = endMs(t, ctx.now);
+    return end == null ? null : ([Date.parse(t.startAt), end] as const);
+  });
+  const timelineDays: TimelineDay[] = details.map((d) => {
+    const from = dayStart(d.day);
+    const to = dayEnd(d.day);
+    const clipped = spans
+      .filter((s) => s != null)
+      .map(([a, b]) => [Math.max(a, from), Math.min(b, to)] as const);
+    return {
+      day: d.day,
+      shifts: d.shifts.map((s) => `${formatClock(Date.parse(s.start))} til ${formatClock(Date.parse(s.end))}`),
+      overtimeSeconds: calendar ? Math.round(stationOvertimeMs(clipped, calendar) / 1000) : 0,
+    };
+  });
 
   const rows: TimelinePass[] = passes.map((t, i) => ({
     orderNo: t.orderNo,
@@ -188,6 +223,11 @@ export async function stationTimeline(ctx: ToolContext, input: StationTimelineIn
     durationSeconds: t.duration.seconds == null ? null : Math.round(t.duration.seconds),
     splitSeconds: t.split.seconds == null ? null : Math.round(t.split.seconds),
     overlapping: perPass[i] ?? 0,
+    overtimeSeconds: (() => {
+      const span = spans[i];
+      if (span == null || !calendar) return null;
+      return Math.round(overtimeMsBetween(span[0], span[1], calendar) / 1000);
+    })(),
   }));
 
   const result: StationTimeline = {
@@ -205,6 +245,8 @@ export async function stationTimeline(ctx: ToolContext, input: StationTimelineIn
     pausedNow: rows.filter((r) => r.status === "paused").length,
     pauses: rows.filter((r) => r.endedBy === "pause").length,
     held: rows.filter((r) => r.endedBy === "hold").length,
+    overtimeSeconds: timelineDays.reduce((sum, d) => sum + d.overtimeSeconds, 0),
+    days: timelineDays,
     rows,
   };
 
@@ -250,9 +292,18 @@ function timelineViews(t: StationTimeline): ToolView[] {
       text: `${t.name} har Max i gang ${t.maxOpen}: op til ${t.maxOpen} elementer ad gangen. Delt tid er hver passages andel af stationens tid; Tid er fra ind til ud.`,
     });
   }
+  if (t.overtimeSeconds > 0) {
+    const hours = t.days
+      .map((d) => `${d.day}: ${d.shifts.length > 0 ? d.shifts.join(" og ") : "ingen arbejdstid"}`)
+      .join(", ");
+    views.push({
+      kind: "note",
+      text: `Overarbejde ${formatDuration(t.overtimeSeconds)}: stationens tid uden for arbejdstiden (${hours}). Passager samtidig tæller én gang.`,
+    });
+  }
   views.push({
     kind: "table",
-    title,
+    title: t.overtimeSeconds > 0 ? `${title}, overarbejde ${formatDuration(t.overtimeSeconds)}` : title,
     columns: [
       { key: "start", label: "Ind" },
       { key: "end", label: "Ud" },
@@ -260,6 +311,7 @@ function timelineViews(t: StationTimeline): ToolView[] {
       { key: "type", label: "Type" },
       { key: "time", label: "Tid", align: "right" },
       { key: "split", label: "Delt tid", align: "right" },
+      ...(t.overtimeSeconds > 0 ? [{ key: "overtime", label: "Overarbejde", align: "right" as const }] : []),
     ],
     rows: t.rows.slice(0, 12).map((r) => ({
       start: r.resumed ? `${r.start} (${startEventLabel("resume")})` : r.start,
@@ -268,6 +320,7 @@ function timelineViews(t: StationTimeline): ToolView[] {
       type: r.elementType ?? "",
       time: formatDuration(r.durationSeconds),
       split: formatDuration(r.splitSeconds),
+      ...(t.overtimeSeconds > 0 ? { overtime: r.overtimeSeconds ? formatDuration(r.overtimeSeconds) : "" } : {}),
     })),
     total: t.rows.length,
   });
@@ -277,7 +330,7 @@ function timelineViews(t: StationTimeline): ToolView[] {
 export const stationTimelineTool: ChatTool<typeof stationTimelineSchema> = {
   name: "station_timeline",
   description:
-    "Passagerne på én station en dag (eller op til 7 dage): ind, ud, ordre og element, tid fra ind til ud (durationSeconds, ur-tid) og delt tid (splitSeconds), og hvor mange andre passager der lå på stationen samtidig. Ved en station med Max i gang over 1 (parallel true) deles stationens tid mellem de elementer der er i gang samtidig; tid pr. stk. i de andre værktøjer er den delte tid. Kommandokort: endedBy pause (operatøren holdt pause, tiden stoppede), hold (alt stoppet) eller shift_end (stoppet ved vagtskifte); resumed true: fortsat efter en pause, samme besøg. status paused: elementet er på pause på stationen nu (start er pausen, ingen tid); pausedNow tæller dem. Brug den til 'hvad lå på stationen samtidig', 'hvorfor er tiden delt' og 'hvem holder pause'.",
+    "Passagerne på én station en dag (eller op til 7 dage): ind, ud, ordre og element, tid fra ind til ud (durationSeconds, ur-tid) og delt tid (splitSeconds), og hvor mange andre passager der lå på stationen samtidig. Overarbejde: overtimeSeconds pr. passage er dens tid uden for arbejdstiden; days giver hver dags arbejdstid og stationens overarbejde (passager samtidig tæller én gang), overtimeSeconds i toppen er summen. Ved en station med Max i gang over 1 (parallel true) deles stationens tid mellem de elementer der er i gang samtidig; tid pr. stk. i de andre værktøjer er den delte tid. Kommandokort: endedBy pause (operatøren holdt pause, tiden stoppede), hold (alt stoppet) eller shift_end (stoppet ved vagtskifte); resumed true: fortsat efter en pause, samme besøg. status paused: elementet er på pause på stationen nu (start er pausen, ingen tid); pausedNow tæller dem. Brug den til 'hvad lå på stationen samtidig', 'hvorfor er tiden delt' og 'hvem holder pause'.",
   inputSchema: stationTimelineSchema,
   run: stationTimeline,
 };

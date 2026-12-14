@@ -183,6 +183,24 @@ describe("getStationDetail", () => {
     expect(d.trend[0].timePerPiece).toEqual(NULL_DURATION);
   });
 
+  it("carries the working hours: the day's shift blocks and the calendar", async () => {
+    // Seeded calendar: Monday to Friday 06:00 to 14:00, 04:00 to 12:00 UTC in October.
+    const d = await getStationDetail(viewer, { stationNo: 1, day: "2026-10-21", weeks: 1 });
+    expect(d.shifts).toEqual([{ start: "2026-10-21T04:00:00.000Z", end: "2026-10-21T12:00:00.000Z" }]);
+    expect(d.calendar.shifts[3]).toEqual([{ start: "06:00", end: "14:00" }]);
+
+    await db.withService(async (tx) => {
+      await tx.query("update config.calendar_shifts set end_time = time '16:00' where weekday = 3");
+      await tx.query("insert into config.calendar_closed_days (day, name) values ('2026-10-22', 'Lukket')");
+    });
+    const later = await getStationDetail(viewer, { stationNo: 1, day: "2026-10-21", weeks: 1 });
+    expect(later.shifts).toEqual([{ start: "2026-10-21T04:00:00.000Z", end: "2026-10-21T14:00:00.000Z" }]);
+    const closed = await getStationDetail(viewer, { stationNo: 1, day: "2026-10-22", weeks: 1 });
+    expect(closed.shifts).toEqual([]);
+    const saturday = await getStationDetail(viewer, { stationNo: 1, day: "2026-10-24", weeks: 1 });
+    expect(saturday.shifts).toEqual([]);
+  });
+
   it("a station that is not configured is a placeholder without data", async () => {
     const d = await getStationDetail(viewer, { stationNo: 99, day: "2026-10-21", weeks: 2 });
     expect(d.station).toMatchObject({

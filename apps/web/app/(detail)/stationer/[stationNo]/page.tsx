@@ -249,7 +249,7 @@ async function StationDetail({
             <EmptyState>Ingen passager på stationen denne dag.</EmptyState>
           ) : (
             <>
-              <StationTimeline day={day} intervals={timeline} now={now} />
+              <StationTimeline day={day} intervals={timeline} now={now} calendar={detail.calendar} />
               {station.gaps.length > 0 && (
                 <div className="mt-6">
                   <p className="mb-3 text-[13px] font-bold leading-[18px] text-[var(--ds-grey-dark-09)]">
