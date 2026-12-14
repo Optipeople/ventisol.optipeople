@@ -78,6 +78,7 @@ export const UI_LABELS: Partial<UiLabels> = {
   back: "Tilbage",
   privateItem: "Privat",
   dragToReorder: "Træk for at ændre rækkefølge",
+  sectionNavMore: "Mere",
 
   // Dates: date range picker and week picker
   dateRange: "Datointerval",
