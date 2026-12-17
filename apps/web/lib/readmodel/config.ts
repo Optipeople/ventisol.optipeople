@@ -35,8 +35,9 @@ import { rulesFromConfig } from "./orderinfo";
  * rebuild: deduct_off_shift (picks x_seconds or x_working_seconds),
  * slow_threshold_percent, long_dwell_threshold_minutes,
  * standstill_threshold_minutes (all three: stationStatus in lib/derive),
- * calculation_deviation_threshold_percent, buffer_capacity and
- * weld_capacity_per_day (rpt.capacity_weeks).
+ * calculation_deviation_threshold_percent, buffer_capacity, and
+ * weld_capacity_per_day and weld_planned_per_day (rpt.capacity_weeks,
+ * rpt.capacity_welds).
  */
 export const DERIVE_TIME_SETTINGS = [
   "late_threshold",

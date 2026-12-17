@@ -888,7 +888,7 @@ export interface CapacityPlan {
   openOrdersDue: number;
 }
 
-/** One week of /kapacitet: elements due against the fixed KMW Weld capacity. */
+/** One delivery week of /kapacitet: welds still to make against what KMW Weld can make. */
 export interface CapacityWeek {
   /** Monday. */
   weekStart: Day;
@@ -897,9 +897,13 @@ export interface CapacityWeek {
   shiftSeconds: number;
   /** Days with shift time that are not closed. */
   workingDays: number;
-  /** elementsPerDay × workingDays; null when the setting is missing. */
-  capacityElements: number | null;
-  /** Elements due this week minus those already finished on started orders; overdue orders count in the first week. */
+  /** maxWeldsPerDay × workingDays; null when the setting is missing. */
+  maxWelds: number | null;
+  /** plannedWeldsPerDay × workingDays; null when the setting is missing. */
+  plannedWelds: number | null;
+  /** Welds still to make on the orders due this week; overdue orders count in the first week. */
+  loadWelds: number;
+  /** The elements those welds belong to (elements not finished). */
   loadElements: number;
   /** Orders in the week. */
   orders: number;
@@ -916,23 +920,55 @@ export interface CapacityOrder {
   deliveryDate: Day | null;
   /** Elements on the production list. */
   elements: number;
-  /** Through assembly (all of them once packed). */
+  /** All of them once packed, else the greatest of welded on KMW and scanned through assembly. */
   finishedElements: number;
+  /** What finishedElements comes from; null when it is 0. */
+  finishedSource: "packed" | "weld" | "scan" | null;
   remainingElements: number;
-  /** Has scans. */
+  /** Welds the order needs: per element its outer frame plus one per sash. */
+  welds: number;
+  /** Welds KMW has made of them. */
+  weldedWelds: number;
+  /** Elements with every weld made on KMW. */
+  weldedElements: number;
+  /** Welds still to make: the order's load. 0 once packed. */
+  remainingWelds: number;
+  /** A position has no cutting list, so its welds are estimated from its fields. */
+  weldsEstimated: boolean;
+  /** In core.orders: has scans or machine events. */
   started: boolean;
-  /** Delivery week before the current week, with elements remaining. */
+  /** Delivery week before the current week, with welds remaining. */
   overdue: boolean;
 }
 
-/** The capacity view (rpt.capacity_weeks). */
+/** One production week of /kapacitet: what KMW Weld made in it. */
+export interface CapacityProducedWeek {
+  /** Monday. */
+  weekStart: Day;
+  isoWeek: number;
+  workingDays: number;
+  maxWelds: number | null;
+  plannedWelds: number | null;
+  /** Welds made in the week (Europe/Copenhagen); null when KMW sent no data yet. */
+  welds: number | null;
+  /** Distinct elements with a weld in the week; null as welds. */
+  elements: number | null;
+}
+
+/** The capacity view (rpt.capacity_welds). */
 export interface CapacityWeeks {
   /** Monday of the first week. */
   from: Day;
   weeks: CapacityWeek[];
   orders: CapacityOrder[];
-  /** Elements KMW Weld makes per working day (config.settings weld_capacity_per_day); null when missing. */
-  elementsPerDay: number | null;
+  /** The production weeks up to and including the current one, oldest first. */
+  produced: CapacityProducedWeek[];
+  /** Welds KMW Weld can make per working day (config.settings weld_capacity_per_day); null when missing. */
+  maxWeldsPerDay: number | null;
+  /** Welds per working day the week is planned at (config.settings weld_planned_per_day); null when missing. */
+  plannedWeldsPerDay: number | null;
+  /** The first weld KMW sent (ISO instant); null when there is none. */
+  dataFrom: string | null;
 }
 
 export interface StaffingDay {

@@ -2,12 +2,12 @@
 // the baseline suggestion for normal times) and the two chat questions that
 // have no data yet (capacity plan, staffing). SQL: rpt.missing_scan_outs,
 // rpt.incomplete_packed_orders, rpt.baseline_suggestion, rpt.capacity_plan,
-// rpt.staffing, and the capacity view (rpt.capacity_weeks). All four roles
+// rpt.staffing, and the capacity view (rpt.capacity_welds). All four roles
 // may call these: none of them returns a calculated time.
 
 import { z } from "zod";
 import type { Claims } from "@/lib/db";
-import { formatClock, isoWeek, startOfWeek } from "@/lib/time";
+import { addDays, dayStart, formatClock, isoWeek, startOfWeek } from "@/lib/time";
 import {
   clockSchema,
   dayOf,
@@ -216,19 +216,23 @@ export async function getCapacityPlan(claims: Claims, params: z.input<typeof cap
   });
 }
 
+/** Production weeks shown on /kapacitet, the current one last. */
+export const CAPACITY_PRODUCED_WEEKS = 6;
+
 export const capacityWeeksParams = z.object({
   /** Any day of the first week. Default: today. */
   day: daySchema.optional(),
   weeks: z.number().int().min(1).max(12).default(6),
-  /** "Now", for today (overdue orders). Default: the clock. */
+  /** "Now", for today (overdue orders, the production weeks). Default: the clock. */
   now: nowSchema.optional(),
 });
 
 /**
- * Elements due per week against the elements KMW Weld, the bottleneck, can
- * make in the week's working days (/kapacitet). Elements only, no calculated times,
- * so every role that sees /ugeplan may see it. Definitions: the header of
- * rpt.capacity_weeks.
+ * /kapacitet, in welds: per delivery week the welds still to make against
+ * what KMW Weld, the bottleneck, can make (max and planned per working day),
+ * and per production week the welds it made. Counts only, no calculated
+ * times, so every role that sees /ugeplan may see it. Definitions: the header
+ * of rpt.capacity_welds (20261217150000_capacity_welds.sql).
  */
 export async function getCapacityWeeks(
   claims: Claims,
@@ -238,18 +242,26 @@ export async function getCapacityWeeks(
   const p = capacityWeeksParams.parse(params);
   const today = dayOf(p.now ?? Date.now());
   const from = startOfWeek(p.day ?? today);
+  // The Copenhagen instants the production weeks start at, and the end of the last (this week).
+  const firstProduced = addDays(startOfWeek(today), -7 * (CAPACITY_PRODUCED_WEEKS - 1));
+  const bounds = Array.from({ length: CAPACITY_PRODUCED_WEEKS + 1 }, (_, i) =>
+    new Date(dayStart(addDays(firstProduced, 7 * i))).toISOString()
+  );
   return report(claims, undefined, async (db) => {
     const [row] = await db.query<{ result: unknown }>(
-      "select rpt.capacity_weeks($1::date, $2::integer, $3::date) as result",
-      [from, p.weeks, today]
+      "select rpt.capacity_welds($1::date, $2::integer, $3::date, $4::timestamptz[]) as result",
+      [from, p.weeks, today, bounds]
     );
     const r = fromDb<CapacityWeeks>(row?.result);
     const num = (v: unknown): number | null => (v == null ? null : Number(v));
     return {
       from: r.from,
-      weeks: r.weeks.map((w) => ({ ...w, capacityElements: num(w.capacityElements) })),
+      weeks: r.weeks.map((w) => ({ ...w, maxWelds: num(w.maxWelds), plannedWelds: num(w.plannedWelds) })),
       orders: r.orders,
-      elementsPerDay: num(r.elementsPerDay),
+      produced: r.produced.map((w) => ({ ...w, maxWelds: num(w.maxWelds), plannedWelds: num(w.plannedWelds) })),
+      maxWeldsPerDay: num(r.maxWeldsPerDay),
+      plannedWeldsPerDay: num(r.plannedWeldsPerDay),
+      dataFrom: r.dataFrom == null ? null : new Date(r.dataFrom).toISOString(),
     };
   });
 }
