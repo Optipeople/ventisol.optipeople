@@ -1,10 +1,7 @@
 import type { ReactNode } from "react";
-import {
-  AppHeader,
-  AppHeaderBadge,
-  SectionNav,
-} from "@optipeople/ui/blocks";
+import { AppHeader, AppHeaderBadge } from "@optipeople/ui/blocks";
 import { ChatDock } from "@/components/chat/chat-dock";
+import { PortalSectionNav } from "@/components/portal-section-nav";
 import { PortalUserMenu } from "@/components/portal-user-menu";
 import { getPortalAccess, getSession } from "@/lib/auth";
 import { FIXTURE_USER, fixturesEnabled } from "@/lib/fixtures-flag";
@@ -48,7 +45,7 @@ export async function PortalChrome({ children }: { children: ReactNode }) {
         )}
       </AppHeader>
       {access && (
-        <SectionNav items={navItemsFor(access.role)} width="wide" label="Portal" />
+        <PortalSectionNav items={navItemsFor(access.role)} />
       )}
       <div className="flex-1">{children}</div>
       {/* The chat on every page. Shown by role only: the chat route checks the role itself. */}

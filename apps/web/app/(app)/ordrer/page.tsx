@@ -4,6 +4,7 @@ import { EmptyState, PageHeader, PageShell, PillTabs, SectionTitle } from "@opti
 import { ExportMenu, type ExportEntry } from "@/components/export/export-menu";
 import { OrdersFilters, type OrdersFilterSelect } from "@/components/orders/orders-filters";
 import { OrdersSearch } from "@/components/orders/orders-search";
+import { RememberOrdersHref } from "@/components/orders/remember-orders-href";
 import {
   AllOrdersTable,
   FinishedOrdersTable,
@@ -80,6 +81,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
 
   return (
     <PageShell width="wide">
+      <RememberOrdersHref href={viewHref(view)} />
       <PageHeader
         title="Ordrer"
         intro="Ordrer i gang nu, pakkede ordrer, og under Alle ordrer også dem fra produktionslisterne, der ikke er startet. Klik på en ordre for ruten, afvigelserne og produktionslisten."
