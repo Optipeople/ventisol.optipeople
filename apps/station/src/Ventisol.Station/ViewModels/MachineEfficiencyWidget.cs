@@ -8,16 +8,14 @@ namespace Ventisol.Station.ViewModels;
 // A piece of the state band as three star columns: the gap before it, itself, the rest after it.
 public sealed record BandPieceView(GridLength Before, GridLength Width, GridLength After, MachineState State);
 
-// An hour's bar as two star rows: the empty part above, the filled part below.
-public sealed record HourBarView(string Label, string Produced, GridLength Empty, GridLength Filled, bool Current, bool Future);
+// A day's bar as two star rows: the empty part above, the filled part below. Percent: its availability.
+public sealed record DayBarView(string Label, string Produced, GridLength Empty, GridLength Filled, bool Today, string Percent, EfficiencyLevel Level);
 
 public sealed record StopRow(string Reason, string Duration, string Times);
 
-public sealed record DayCell(string Label, string Percent, EfficiencyLevel Level, string Produced, bool Today);
-
 // "Maskineffektivitet": one machine's day (Schirmer 901, KMW Svejser 902) for the production manager's
-// screen: running or stopped, availability and output today, the state band over the shift, the hourly
-// output, and on a large block the top stops and the last five days. The window polls the portal
+// screen: running or stopped, availability and output today, the state band over the shift, the output
+// per workday (the last five, today last), and on a large block the top stops today. The window polls the portal
 // (MachineEfficiency.FetchAsync) and hands the answer in (Show). Update only moves the now marker and
 // the stale hint along between polls.
 public sealed partial class MachineEfficiencyWidget(WidgetSpec spec) : WidgetViewModel(spec)
@@ -47,10 +45,9 @@ public sealed partial class MachineEfficiencyWidget(WidgetSpec spec) : WidgetVie
     [ObservableProperty] public partial GridLength NowAfter { get; private set; } = new(1, GridUnitType.Star);
     [ObservableProperty] public partial string BandStart { get; private set; } = "";
     [ObservableProperty] public partial string BandEnd { get; private set; } = "";
-    [ObservableProperty] public partial IReadOnlyList<HourBarView> Hours { get; private set; } = [];
     [ObservableProperty] public partial IReadOnlyList<StopRow> Stops { get; private set; } = [];
-    [ObservableProperty] public partial IReadOnlyList<DayCell> Days { get; private set; } = [];
-    // In place of the band and bars: loading, a failed first read, or a quiet day. Null: the band and bars.
+    [ObservableProperty] public partial IReadOnlyList<DayBarView> Days { get; private set; } = [];
+    // In place of the band: loading, a failed first read, or a quiet day. Null: the band.
     [ObservableProperty] public partial string? Message { get; private set; } = "Henter data …";
     // "Data fra 10:42" once the last good answer is older than StaleAfter; else empty.
     [ObservableProperty] public partial string StaleText { get; private set; } = "";
@@ -104,16 +101,11 @@ public sealed partial class MachineEfficiencyWidget(WidgetSpec spec) : WidgetVie
         else HasNow = false;
         (BandStart, BandEnd) = d.Range(now) is { } r ? (MachineEfficiency.Clock(r.Start), MachineEfficiency.Clock(r.End)) : ("", "");
 
-        var hours = d.HourBars(now).Select(h => new HourBarView(
-            h.Label, h.Future ? "" : h.Produced.ToString(), Star(1 - h.Share), Star(h.Share), h.Current, h.Future)).ToList();
-        if (!hours.SequenceEqual(Hours)) Hours = hours;
-
         var stops = d.TopStops.Select(s => new StopRow(s.Reason, MachineEfficiency.Minutes(s.Seconds), MachineEfficiency.TimesText(s.Count))).ToList();
         if (!stops.SequenceEqual(Stops)) { Stops = stops; OnPropertyChanged(nameof(HasStops)); }
 
-        var today = d.Day ?? DateOnly.FromDateTime(now.LocalDateTime);
-        var days = d.Days.Select(x => new DayCell(MachineEfficiency.DayLabel(x.Day), MachineEfficiency.PercentText(x.Availability),
-            MachineEfficiency.Level(x.Availability), MachineEfficiency.Count(x.Produced), x.Day == today)).ToList();
+        var days = d.DayBars(now).Select(x => new DayBarView(x.Label, MachineEfficiency.Count(x.Produced), Star(1 - x.Share), Star(x.Share),
+            x.Today, MachineEfficiency.PercentText(x.Availability), MachineEfficiency.Level(x.Availability))).ToList();
         if (!days.SequenceEqual(Days)) { Days = days; OnPropertyChanged(nameof(HasDays)); }
     }
 

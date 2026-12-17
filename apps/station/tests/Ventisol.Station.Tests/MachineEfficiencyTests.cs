@@ -59,7 +59,7 @@ public class MachineEfficiencyTests
         Assert.False(d.HasActivity);
         Assert.Empty(d.Band(Now));
         Assert.Null(d.NowShare(Now));
-        Assert.Empty(d.HourBars(Now));
+        Assert.Empty(d.DayBars(Now));
     }
 
     [Theory]
@@ -113,7 +113,9 @@ public class MachineEfficiencyTests
         Assert.Equal("42 min", MachineEfficiency.Minutes(42 * 60 + 10));
         Assert.Equal("1 t 05 min", MachineEfficiency.Minutes(65 * 60));
         Assert.Equal("3×", MachineEfficiency.TimesText(3));
-        Assert.Equal("tor 17", MachineEfficiency.DayLabel(new DateOnly(2026, 12, 17)));
+        Assert.Equal("Tor 17/12", MachineEfficiency.DayLabel(new DateOnly(2026, 12, 17)));
+        Assert.Equal("Man 14/12", MachineEfficiency.DayLabel(new DateOnly(2026, 12, 14)));
+        Assert.Equal("Lør 2/1", MachineEfficiency.DayLabel(new DateOnly(2027, 1, 2)));
         Assert.Equal("", MachineEfficiency.SinceText(null));
         var since = new DateTimeOffset(2026, 12, 17, 6, 12, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 17)));
         Assert.Equal("siden 06:12", MachineEfficiency.SinceText(since));
@@ -148,18 +150,33 @@ public class MachineEfficiencyTests
     }
 
     [Fact]
-    public void Hour_bars_cover_the_shift()
+    public void Day_bars_as_sent_today_last()
     {
-        var d = MachineEfficiency.Parse(Full)!;
-        var bars = d.HourBars(Now);
-        Assert.Equal(8, bars.Count);
-        Assert.Equal((20, 0.5), (bars[0].Produced, bars[0].Share));
-        Assert.Equal((40, 1.0), (bars[1].Produced, bars[1].Share));
-        Assert.Equal(0, bars[2].Produced);
-        Assert.True(bars[4].Current);
-        Assert.False(bars[4].Future);
-        Assert.True(bars[5].Future);
-        Assert.Single(bars, b => b.Current);
+        var d = MachineEfficiency.Parse("""
+            { "day": "2026-12-17", "days": [
+                { "day": "2026-12-17", "availability": 0.9, "produced": 50 },
+                { "day": "2026-12-11", "availability": 0.5, "produced": 200 },
+                { "day": "2026-12-14", "produced": 100 },
+                { "day": "2026-12-15", "availability": 0.7, "produced": 0 },
+                { "day": "2026-12-16", "availability": 0.86, "produced": 150 },
+                { "day": "2026-12-10", "availability": 1, "produced": 999 } ] }
+            """)!;
+        var bars = d.DayBars(Now);
+        // The last five, oldest first: the 10th falls out.
+        Assert.Equal(["Fre 11/12", "Man 14/12", "Tir 15/12", "Ons 16/12", "Tor 17/12"], bars.Select(b => b.Label));
+        Assert.Equal([1.0, 0.5, 0, 0.75, 0.25], bars.Select(b => b.Share));
+        Assert.Equal([false, false, false, false, true], bars.Select(b => b.Today));
+        Assert.Null(bars[1].Availability);
+        Assert.Equal(0.86, bars[3].Availability);
+    }
+
+    [Fact]
+    public void Day_bars_all_zero_are_empty()
+    {
+        var d = MachineEfficiency.Parse("""{ "days": [ { "day": "2026-12-16", "produced": 0 }, { "day": "2026-12-17", "produced": 0 } ] }""")!;
+        var bars = d.DayBars(new DateTimeOffset(new DateTime(2026, 12, 17, 9, 0, 0, DateTimeKind.Local)));
+        Assert.All(bars, b => Assert.Equal(0, b.Share));
+        Assert.True(bars[1].Today);
     }
 
     [Fact]
@@ -178,7 +195,10 @@ public class MachineEfficiencyTests
             Assert.Equal(DateOnly.FromDateTime(now.DateTime), d.Days[^1].Day);
             Assert.NotEmpty(d.Band(now));
             Assert.NotNull(d.NowShare(now));
-            Assert.Equal(8, d.HourBars(now).Count);
+            var bars = d.DayBars(now);
+            Assert.Equal(5, bars.Count);
+            Assert.True(bars[^1].Today);
+            Assert.Equal(d.Produced, bars[^1].Produced);
         }
     }
 }

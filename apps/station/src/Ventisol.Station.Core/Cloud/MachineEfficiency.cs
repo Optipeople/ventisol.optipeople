@@ -20,8 +20,8 @@ public sealed record MachineDay(DateOnly Day, double? Availability, int Produced
 // One piece of the state band: where it starts and how wide it is, as shares (0 to 1) of the band.
 public sealed record BandPiece(double Start, double Width, MachineState State);
 
-// One hour of the production bars. Share: the bar's height against the day's best hour.
-public sealed record HourBar(DateTimeOffset HourStart, string Label, int Produced, double Share, bool Current, bool Future);
+// One workday of the production bars. Share: the bar's height against the best day shown.
+public sealed record DayBar(DateOnly Day, string Label, int Produced, double Share, bool Today, double? Availability);
 
 // A machine's day ("Maskineffektivitet"), as the portal's GET api/station/machine-efficiency?station=901
 // sends it, read without trusting its shape: unknown fields are ignored, a missing optional field reads as
@@ -153,7 +153,7 @@ public sealed record MachineEfficiency(
     // ----- Texts (Danish, as on the screen)
 
     static readonly CultureInfo Danish = CultureInfo.GetCultureInfo("da-DK");
-    static readonly string[] WeekDays = ["søn", "man", "tir", "ons", "tor", "fre", "lør"];
+    static readonly string[] WeekDays = ["Søn", "Man", "Tir", "Ons", "Tor", "Fre", "Lør"];
 
     // Before the first answer the title still needs a name: the machines by their station number.
     public static string FallbackName(int station) => station switch
@@ -207,8 +207,8 @@ public sealed record MachineEfficiency(
     // "3×", or nothing for none.
     public static string TimesText(int count) => count > 0 ? $"{count}×" : "";
 
-    // "tor 17"
-    public static string DayLabel(DateOnly day) => $"{WeekDays[(int)day.DayOfWeek]} {day.Day}";
+    // "Tor 17/12"
+    public static string DayLabel(DateOnly day) => $"{WeekDays[(int)day.DayOfWeek]} {day.Day}/{day.Month}";
 
     public static string Clock(DateTimeOffset t) => t.ToLocalTime().ToString("HH':'mm", CultureInfo.InvariantCulture);
 
@@ -252,31 +252,13 @@ public sealed record MachineEfficiency(
         return (now - start).TotalSeconds / (end - start).TotalSeconds;
     }
 
-    // An hour each, from the start of the range to its end (so the bars line up with the band), with the
-    // hours the portal sent filled in; with no range, the hours as sent. The hour now holds is Current,
-    // the hours after it Future (empty).
-    public IReadOnlyList<HourBar> HourBars(DateTimeOffset now)
+    // A bar per workday the portal sent (it picks them: the last MaxDays, oldest first), today's marked.
+    // Heights are against the best day; with nothing made anywhere every bar is empty.
+    public IReadOnlyList<DayBar> DayBars(DateTimeOffset now)
     {
-        var produced = new Dictionary<DateTimeOffset, int>();
-        foreach (var h in Hours) produced[HourOf(h.HourStart)] = produced.GetValueOrDefault(HourOf(h.HourStart)) + h.Produced;
-        var starts = new SortedSet<DateTimeOffset>(produced.Keys);
-        if (Range(now) is { } range && (range.End - range.Start).TotalHours <= 24)
-            for (var t = HourOf(range.Start); t < range.End; t = t.AddHours(1)) starts.Add(t);
-        if (starts.Count == 0) return [];
-        var best = Math.Max(1, produced.Values.DefaultIfEmpty(0).Max());
-        var thisHour = HourOf(now);
-        return [.. starts.Select(t =>
-        {
-            var n = produced.GetValueOrDefault(t);
-            return new HourBar(t, t.ToLocalTime().ToString("HH", CultureInfo.InvariantCulture), n, (double)n / best, t == thisHour, t > thisHour);
-        })];
-    }
-
-    // The whole hour a moment is in, in local time (an hour is the same everywhere but for odd zones).
-    static DateTimeOffset HourOf(DateTimeOffset t)
-    {
-        var l = t.ToLocalTime();
-        return new DateTimeOffset(l.Year, l.Month, l.Day, l.Hour, 0, 0, l.Offset);
+        var today = Day ?? DateOnly.FromDateTime(now.LocalDateTime);
+        var best = Math.Max(1, Days.Select(d => d.Produced).DefaultIfEmpty(0).Max());
+        return [.. Days.Select(d => new DayBar(d.Day, DayLabel(d.Day), d.Produced, (double)d.Produced / best, d.Day == today, d.Availability))];
     }
 
     static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;

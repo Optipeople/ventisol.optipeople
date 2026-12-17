@@ -7,11 +7,12 @@ namespace Ventisol.Station;
 
 // The "Maskineffektivitet" widget (see MachineEfficiencyWidgetView.xaml). Picks the sections by the block's
 // size, as StuckOrdersWidgetView does: the state chip and the two numbers always; the state band from a
-// medium block; the hourly bars with more height; the top stops and the last days on a large block.
+// medium block; the bars per workday with more height (4 x 3 and up), with each day's availability when
+// there is room; the top stops on a large block.
 // On a 12 x 6 grid on a full-HD screen a 2 x 2 block is about 300 x 340: state and numbers only.
 public partial class MachineEfficiencyWidgetView : UserControl
 {
-    const double BandWidth = 340, BandHeight = 320, HoursHeight = 420, ExtrasWidth = 680, ExtrasHeight = 620, NarrowWidth = 560;
+    const double BandWidth = 340, BandHeight = 320, DaysHeight = 420, PercentHeight = 480, ExtrasWidth = 680, ExtrasHeight = 620, NarrowWidth = 560;
 
     MachineEfficiencyWidget? _vm;
 
@@ -34,7 +35,7 @@ public partial class MachineEfficiencyWidgetView : UserControl
     {
         if (e.PropertyName is nameof(MachineEfficiencyWidget.Message) or nameof(MachineEfficiencyWidget.StaleText)
             or nameof(MachineEfficiencyWidget.RejectedText) or nameof(MachineEfficiencyWidget.HasNow)
-            or nameof(MachineEfficiencyWidget.Hours) or nameof(MachineEfficiencyWidget.Band)
+            or nameof(MachineEfficiencyWidget.Days) or nameof(MachineEfficiencyWidget.Band)
             or nameof(MachineEfficiencyWidget.HasStops) or nameof(MachineEfficiencyWidget.HasDays)) Fit();
     }
 
@@ -64,11 +65,11 @@ public partial class MachineEfficiencyWidgetView : UserControl
         Show(Rejected, !string.IsNullOrEmpty(vm?.RejectedText));
         Show(BandArea, day && !small && vm!.Band.Count > 0);
         Show(NowMarker, vm?.HasNow == true);
-        Show(HoursArea, day && !small && h >= HoursHeight && vm!.Hours.Count > 0);
-        var large = w >= ExtrasWidth && h >= ExtrasHeight && vm is not null && (vm.HasStops || vm.HasDays);
-        Show(Extras, large);
+        // The days stand also on a quiet day: the days before it still say something.
+        Show(DaysArea, hasData && !small && h >= DaysHeight && vm!.HasDays);
+        DaysList.Tag = h >= PercentHeight ? null : "short";
+        Show(Extras, hasData && w >= ExtrasWidth && h >= ExtrasHeight);
         Show(NoStops, vm is not null && !vm.HasStops);
-        Show(DaysArea, vm?.HasDays == true);
     }
 
     static void Show(UIElement e, bool visible) => e.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;

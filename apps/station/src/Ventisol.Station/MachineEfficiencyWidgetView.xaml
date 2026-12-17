@@ -1,7 +1,7 @@
 <!-- "Maskineffektivitet": one machine's day. Title, a state chip (Kører green, Stoppet red, Ukendt grey) with
      since when, then two big numbers: availability (coloured by MachineEfficiency.OkFrom / WarnFrom) and what
      it made today. Under them, as the block grows: the state band over the shift with a now marker, the
-     hourly output (this hour bright), and on a large block the top three stops and the last five days.
+     output per workday (today bright), and on a large block the top three stops today.
      Code-behind picks the sections by size; the two numbers scale down, never get cut. Nothing scrolls.
      DataContext is a MachineEfficiencyWidget. -->
 <UserControl x:Class="Ventisol.Station.MachineEfficiencyWidgetView"
@@ -170,101 +170,72 @@
             </DockPanel>
         </StackPanel>
 
-        <!-- Output per hour: a track for each hour of the shift, filled to the day's best hour; this hour bright -->
-        <ItemsControl x:Name="HoursArea" Grid.Row="5" Margin="0,12,0,0" ItemsSource="{Binding Hours}" Focusable="False">
-            <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                    <UniformGrid Rows="1" />
-                </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="{x:Type vm:HourBarView}">
-                    <DockPanel Margin="3,0">
-                        <TextBlock x:Name="HourLabel" DockPanel.Dock="Bottom" Style="{StaticResource Small}" FontSize="13" Margin="0,4,0,0"
-                                   Text="{Binding Label}" />
-                        <TextBlock x:Name="Count" DockPanel.Dock="Top" Style="{StaticResource Small}" FontSize="13" Margin="0,0,0,3"
-                                   Text="{Binding Produced}" />
-                        <Grid MinHeight="16">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="{Binding Empty}" />
-                                <RowDefinition Height="{Binding Filled}" />
-                            </Grid.RowDefinitions>
-                            <Border Grid.RowSpan="2" Background="{StaticResource Rule}" CornerRadius="2" />
-                            <Border x:Name="Fill" Grid.Row="1" Background="{StaticResource Ink3}" CornerRadius="2" />
-                        </Grid>
-                    </DockPanel>
-                    <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding Current}" Value="True">
-                            <Setter TargetName="Fill" Property="Background" Value="{StaticResource Ink}" />
-                            <Setter TargetName="HourLabel" Property="Foreground" Value="{StaticResource Ink}" />
-                            <Setter TargetName="HourLabel" Property="FontWeight" Value="Bold" />
-                            <Setter TargetName="Count" Property="Foreground" Value="{StaticResource Ink}" />
-                        </DataTrigger>
-                        <!-- Narrow block (view's Tag): no counts over the bars -->
-                        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="narrow">
-                            <Setter TargetName="Count" Property="Visibility" Value="Collapsed" />
-                        </DataTrigger>
-                    </DataTemplate.Triggers>
-                </DataTemplate>
-            </ItemsControl.ItemTemplate>
-        </ItemsControl>
+        <!-- Output per workday: the last five the portal sent, today last and bright; heights against the best
+             day. Under each day's label its availability, coloured as the big number, when there is room. -->
+        <DockPanel x:Name="DaysArea" Grid.Row="5" Margin="0,16,0,0">
+            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Kicker}" HorizontalAlignment="Left" FontSize="14"
+                       Foreground="{StaticResource Ink3}" Margin="0,0,0,6" Text="PR. DAG" />
+            <ItemsControl x:Name="DaysList" ItemsSource="{Binding Days}" Focusable="False">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Rows="1" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:DayBarView}">
+                        <DockPanel Margin="4,0">
+                            <TextBlock x:Name="Percent" DockPanel.Dock="Bottom" Style="{StaticResource LevelText}" FontSize="16" Margin="0,1,0,0"
+                                       Text="{Binding Percent}" />
+                            <TextBlock x:Name="DayLabel" DockPanel.Dock="Bottom" Style="{StaticResource Small}" Margin="0,4,0,0"
+                                       Text="{Binding Label}" />
+                            <TextBlock x:Name="Count" DockPanel.Dock="Top" Style="{StaticResource Small}" Margin="0,0,0,3"
+                                       Text="{Binding Produced}" />
+                            <Grid MinHeight="16">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="{Binding Empty}" />
+                                    <RowDefinition Height="{Binding Filled}" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.RowSpan="2" Background="{StaticResource Rule}" CornerRadius="2" />
+                                <Border x:Name="Fill" Grid.Row="1" Background="{StaticResource Ink3}" CornerRadius="2" />
+                            </Grid>
+                        </DockPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Today}" Value="True">
+                                <Setter TargetName="Fill" Property="Background" Value="{StaticResource Ink}" />
+                                <Setter TargetName="DayLabel" Property="Foreground" Value="{StaticResource Ink}" />
+                                <Setter TargetName="DayLabel" Property="FontWeight" Value="Bold" />
+                                <Setter TargetName="Count" Property="Foreground" Value="{StaticResource Ink}" />
+                            </DataTrigger>
+                            <!-- Little height (the list's Tag, set by code-behind): no availability line -->
+                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="short">
+                                <Setter TargetName="Percent" Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </DockPanel>
 
-        <!-- Large block: the top stops today and the last five days -->
-        <Grid x:Name="Extras" Grid.Row="6" Margin="0,20,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="32" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <StackPanel>
-                <TextBlock Style="{StaticResource Kicker}" HorizontalAlignment="Left" FontSize="14" Foreground="{StaticResource Ink3}"
-                           Margin="0,0,0,6" Text="STØRSTE STOP I DAG" />
-                <TextBlock x:Name="NoStops" Style="{StaticResource Left}" FontSize="17" Foreground="{StaticResource Quiet}" Text="Ingen stop i dag" />
-                <ItemsControl ItemsSource="{Binding Stops}" Focusable="False">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type vm:StopRow}">
-                            <Border BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="0,6">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Figures}" FontSize="18" FontWeight="Bold"
-                                               Text="{Binding Duration}" />
-                                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Small}" VerticalAlignment="Center" Margin="10,0,12,0"
-                                               Text="{Binding Times}" />
-                                    <TextBlock Style="{StaticResource Left}" FontSize="18" Foreground="{StaticResource Ink2}" Text="{Binding Reason}" />
-                                </DockPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-            <StackPanel x:Name="DaysArea" Grid.Column="2">
-                <TextBlock Style="{StaticResource Kicker}" HorizontalAlignment="Left" FontSize="14" Foreground="{StaticResource Ink3}"
-                           Margin="0,0,0,6" Text="SENESTE DAGE" />
-                <ItemsControl ItemsSource="{Binding Days}" Focusable="False">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <UniformGrid Rows="1" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type vm:DayCell}">
-                            <Border x:Name="Cell" Margin="2,0" Padding="0,6" CornerRadius="4" BorderThickness="1" BorderBrush="Transparent">
-                                <StackPanel>
-                                    <TextBlock x:Name="DayLabel" Style="{StaticResource Small}" Text="{Binding Label}" />
-                                    <TextBlock Style="{StaticResource LevelText}" FontSize="22" Text="{Binding Percent}" />
-                                    <TextBlock Style="{StaticResource Small}" Text="{Binding Produced}" />
-                                </StackPanel>
-                            </Border>
-                            <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding Today}" Value="True">
-                                    <Setter TargetName="Cell" Property="BorderBrush" Value="{StaticResource Rule}" />
-                                    <Setter TargetName="DayLabel" Property="Foreground" Value="{StaticResource Ink}" />
-                                    <Setter TargetName="DayLabel" Property="FontWeight" Value="Bold" />
-                                </DataTrigger>
-                            </DataTemplate.Triggers>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-        </Grid>
+        <!-- Large block: the top stops today -->
+        <StackPanel x:Name="Extras" Grid.Row="6" Margin="0,20,0,0">
+            <TextBlock Style="{StaticResource Kicker}" HorizontalAlignment="Left" FontSize="14" Foreground="{StaticResource Ink3}"
+                       Margin="0,0,0,6" Text="STØRSTE STOP I DAG" />
+            <TextBlock x:Name="NoStops" Style="{StaticResource Left}" FontSize="17" Foreground="{StaticResource Quiet}" Text="Ingen stop i dag" />
+            <ItemsControl ItemsSource="{Binding Stops}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:StopRow}">
+                        <Border BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="0,6">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Style="{StaticResource Figures}" FontSize="18" FontWeight="Bold"
+                                           Text="{Binding Duration}" />
+                                <TextBlock DockPanel.Dock="Right" Style="{StaticResource Small}" VerticalAlignment="Center" Margin="10,0,12,0"
+                                           Text="{Binding Times}" />
+                                <TextBlock Style="{StaticResource Left}" FontSize="18" Foreground="{StaticResource Ink2}" Text="{Binding Reason}" />
+                            </DockPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
     </Grid>
 </UserControl>
