@@ -8,7 +8,7 @@ namespace Ventisol.Station.Core;
 public enum StuckPlace { Assembly, Packing, Machine, Buffer }
 
 // An order that has sat at one station or machine too long ("Fastlåste ordrer"), as the portal sends it
-// (GET {PortalBaseUrl}/api/station/stuck-orders?hours=24, longest stuck first):
+// (GET {PortalBaseUrl}/api/station/stuck-orders?hours=48, longest stuck first):
 // [{ orderNo, customer?, caseName?, stationNo?, stationName, kind ("assembly" | "packing" | "machine" |
 // "buffer"), state ("in_progress" | "paused" | "no_scan_out" | "waiting" | "machine"), since, arrivedAt
 // (ISO), hoursStuck, elements? }]. The reader takes names in any case and numbers as strings or numbers,

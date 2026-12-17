@@ -905,7 +905,7 @@ public partial class MainWindow : Window
     // Orders stuck over a day at one station or machine, read from the portal this often while such a
     // widget is on the screen; the same waits as the week after a refused token or with no connection.
     static readonly TimeSpan StuckEvery = TimeSpan.FromSeconds(60);
-    const string StuckPath = "api/station/stuck-orders?hours=24";
+    const string StuckPath = "api/station/stuck-orders?hours=48";
     DateTimeOffset _stuckAt = DateTimeOffset.MinValue;
     TimeSpan _stuckWait = StuckEvery;
     bool _stuckReading;

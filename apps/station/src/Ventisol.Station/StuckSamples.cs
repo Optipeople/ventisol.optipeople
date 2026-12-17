@@ -14,9 +14,9 @@ static class StuckSamples
         return StuckOrders.Sort(
         [
             Order("58702", "Tømrerfirma Jensen & Søn", 4, "Montage 2", StuckPlace.Assembly, "paused", 79.5, 6),
-            Order("58714", "Byg-Nord ApS", 9, "CNC Homag", StuckPlace.Machine, "machine", 41.2, 3),
-            Order("58719", "Hansen Vinduer og Døre", null, "Mellemlager", StuckPlace.Buffer, "waiting", 30.4, null),
-            Order("58721", "Kolding Boligbyg A/S", 7, "Pakning", StuckPlace.Packing, "no_scan_out", 26.1, 12),
+            Order("58714", "Byg-Nord ApS", 9, "CNC Homag", StuckPlace.Machine, "machine", 61.2, 3),
+            Order("58719", "Hansen Vinduer og Døre", null, "Mellemlager", StuckPlace.Buffer, "waiting", 52.4, null),
+            Order("58721", "Kolding Boligbyg A/S", 7, "Pakning", StuckPlace.Packing, "no_scan_out", 49.1, 12),
         ], now);
     }
 }
