@@ -174,6 +174,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <SectionCard
           id="gennemloebstid"
+          className="flex flex-col"
+          bodyClassName="flex flex-1 flex-col"
           title={`Gennemløbstid pr. ordre, ${bucket === "week" ? "uge for uge" : "måned for måned"}`}
           description="Gennemsnit af de ordrer, der blev pakket i hver periode"
         >
