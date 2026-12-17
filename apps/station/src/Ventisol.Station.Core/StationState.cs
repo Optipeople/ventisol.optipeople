@@ -332,12 +332,14 @@ public sealed class StationState(StationConfig station)
 
     // An element on hold goes on (its row's Fortsæt, or a scan of it): an In with Resume, so its chain
     // goes on. Refused while the station is on PAUSE (scan Start first: no clock starts in a break),
-    // and beyond "Max i gang" (in progress and ready together). The session is open after it. Null
+    // while elements scanned ready wait for START (StartFirst), and beyond "Max i gang" (in progress and ready together). The session is open after it. Null
     // when it is not on hold here.
     public StationOutcome? ResumeHeld(string raw, DateTimeOffset now)
     {
         if (FindPaused(raw) is not { Held: true } p) return null;
         if (Session == SessionState.Paused) return StationOutcome.Refused(OutcomeReason.PauseFirst, p.Barcode);
+        // Elements scanned ready wait for START: resuming now would open the session past them.
+        if (Session == SessionState.Ready) return StationOutcome.Refused(OutcomeReason.StartFirst, p.Barcode);
         if (_active.Count + _ready.Count >= MaxActive) return StationOutcome.Refused(OutcomeReason.Full, p.Barcode) with { Count = MaxActive };
         _paused.Remove(p);
         Add(new ActiveElement(p.Barcode, now) { Earlier = p.Passes });

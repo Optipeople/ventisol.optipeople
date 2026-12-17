@@ -659,7 +659,7 @@ Hold is per element; the portal does not need to tell it from a break.
 | Action | Rows | State |
 |---|---|---|
 | `Hold` on a running row | Out, `Event = Pause` (its ScanId fixed in the app and marked in `held.json`) | on hold: row grey, timer frozen, `på hold siden HH:mm`, button `Fortsæt` |
-| `Fortsæt`, or scan of the element | In, `Event = Resume` (the chain goes on, one record) | running. Refused while the station is on PAUSE (`Pause – scan Start først`) and beyond "Max i gang" |
+| `Fortsæt`, or scan of the element | In, `Event = Resume` (the chain goes on, one record) | running. Refused while the station is on PAUSE (`Pause – scan Start først`), while elements scanned ready wait for START (`Scan Start først`), and beyond "Max i gang" |
 | START | none for held | held stay held; only elements paused by PAUSE resume |
 | PAUSE | Out/Pause for the running ones only | held stay held; START after it leaves them |
 | HOLD card | Mark/Hold for held too | session over: held ones end with the rest |
@@ -674,7 +674,7 @@ Hold is per element; the portal does not need to tell it from a break.
   ones (no split time while paused).
 - Replay (`ScanReplay.Replay`, `held`): a paused element is held when its Pause Out's ScanId is in
   this PC's `held.json` (kept 60 h, past the 36 h read window), or, without a mark, when another
-  element at the station was in progress at that Pause Out and still after it (PAUSE stops all at
+  element the station kept (its newest "Max i gang") was in progress at that Pause Out and still after it (PAUSE stops all at
   once, so only a hold leaves one running). Otherwise it is taken as paused by PAUSE: the old
   behaviour, and the safe side (START or the shift end ends it; no time is counted either way).
 - Limitation: viewers and other PCs have no marks. A hold of the only running element shows there

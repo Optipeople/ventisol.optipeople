@@ -184,7 +184,11 @@ public static class ScanReplay
 
             if (e.Event == ScanEventKind.Pause)
             {
-                witnesses[e.ScanId] = [.. open.Where(o => o.Key.Station == e.StationNo).Select(o => o.Value.In.ScanId)];
+                // Only the Ins the station kept then (its newest "Max i gang", this one's included): an
+                // older one is a missed scan-out.
+                var then = open.Where(o => o.Key.Station == e.StationNo).Select(o => o.Value.In);
+                if (lastIn is not null) then = then.Append(lastIn);
+                witnesses[e.ScanId] = [.. then.OrderBy(i => i.At).TakeLast(Max(e.StationNo)).Where(i => i != lastIn).Select(i => i.ScanId)];
                 paused[key] = (chain, lastIn, e);
                 continue;
             }

@@ -20,8 +20,9 @@ public enum OutcomeKind { In, Out, Switched, Started, Paused, Resumed, Held, NoC
 // UnknownCard: a VS- payload the app does not know. Unreadable: not an element label.
 // AlreadyChecked: Pakning, a piece already checked out (NoChange, nothing stored). PalletsNotReady:
 // Pakning, a pallet card or label before pallets are built at packing (refused, nothing stored).
+// StartFirst: an element on hold resumed while elements scanned ready wait for START (§13).
 public enum OutcomeReason { None, Full, NotUsedHere, PauseFirst, NothingInProgress, AlreadyRunning, AlreadyPaused, UnknownCard, Unreadable,
-    AlreadyChecked, PalletsNotReady }
+    AlreadyChecked, PalletsNotReady, StartFirst }
 
 // The answer to one scan: what the tile flashes, and the rows to record, in order (Records).
 // Element: the element scanned, if one was. Previous: the element a switch stopped. Duration: an

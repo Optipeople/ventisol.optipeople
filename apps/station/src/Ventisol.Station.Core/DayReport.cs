@@ -129,7 +129,7 @@ public static class DayReport
         static DateTimeOffset First(ActiveElement a) => a.Earlier.Count > 0 ? a.Earlier[0].From : a.Since;
         var scans = finished.Select(r => r.Start >= midnight ? r.Start : r.End)
             .Concat(all.SelectMany(s => s.Active).Select(a => First(a) >= midnight ? First(a) : now))
-            .Concat(all.SelectMany(s => s.Paused).Select(p => First(p.Element) >= midnight ? First(p.Element) : p.At)).ToList();
+            .Concat(all.SelectMany(s => s.Paused).Select(p => First(p.Element) >= midnight ? First(p.Element) : p.At >= midnight ? p.At : now)).ToList();
         var first = scans.Count > 0 ? Later(scans.Min(), midnight) : now;
         var day = Positive(now - first);
 

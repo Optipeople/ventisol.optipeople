@@ -185,6 +185,22 @@ public class StationHoldTests
     }
 
     [Fact]
+    public void A_held_element_waits_while_elements_scanned_ready_wait_for_start()
+    {
+        var s = new StationState(StationConfig.Defaults[2] with { MaxActive = 4, WorkMode = StationWorkMode.Session });
+        var flow = StationWorkflow.For(s);
+        s.Restore([], [new PausedElement(new ActiveElement(Code(A), T0), T0.AddMinutes(10)) { Held = true }]);
+        Assert.Equal(OutcomeKind.Ready, flow.Handle(Scan(C), T0.AddMinutes(20)).Kind);
+
+        var r = flow.Handle(Scan(A, Code(A)), T0.AddMinutes(21));
+
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.StartFirst), (r.Kind, r.Reason));
+        Assert.Equal("Scan Start først", OutcomeTexts.Flash(r, s.Station, true).Title);
+        Assert.Equal(OutcomeKind.Started, flow.Handle(Start, T0.AddMinutes(22)).Kind);
+        Assert.Equal(OutcomeKind.Resumed, flow.Handle(Scan(A, Code(A)), T0.AddMinutes(23)).Kind);
+    }
+
+    [Fact]
     public void The_shift_end_watch_does_not_count_down_for_held_ones_only()
     {
         var station = new StationConfig(1, "Station 10", MaxActive: 3, WorkMode: StationWorkMode.Session);
@@ -268,6 +284,23 @@ public class StationHoldTests
         Assert.True(paused[A].Held);
         Assert.False(paused[B].Held);
         Assert.False(paused[C].Held);
+    }
+
+    [Fact]
+    public void Replay_does_not_take_a_missed_scan_out_for_an_element_running_on()
+    {
+        var station = StationConfig.Defaults[2] with { MaxActive = 1, WorkMode = StationWorkMode.Session };
+        // B's In never got its Out (missed); then A ran alone and PAUSE stopped it.
+        var rows = new[]
+        {
+            new ScanResult(ScanKind.In, station, Code(B), T0.AddHours(-3)) { ScanId = Guid.NewGuid() },
+            new ScanResult(ScanKind.In, station, Code(A), T0) { ScanId = Guid.NewGuid() },
+            new ScanResult(ScanKind.Out, station, Code(A), T0.AddMinutes(30), TimeSpan.FromMinutes(30)) { Event = ScanEventKind.Pause },
+        };
+
+        var r = ScanReplay.Replay([.. rows.Select(Row)], [station]);
+
+        Assert.False(Assert.Single(r.Paused[station.Number]).Held);
     }
 
     [Fact]

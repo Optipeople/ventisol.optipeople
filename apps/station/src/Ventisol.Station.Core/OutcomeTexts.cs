@@ -79,6 +79,7 @@ public static class OutcomeTexts
                 OutcomeReason.Full => new(true, session ? $"Maks {max} i gang – scan en ud eller Hold" : $"Maks {max} i gang – scan en ud først",
                     $"{element} er ikke startet"),
                 OutcomeReason.PauseFirst => new(true, "Pause – scan Start først", $"{element} er ikke startet"),
+                OutcomeReason.StartFirst => new(true, "Scan Start først", $"{element} er stadig på hold"),
                 OutcomeReason.NothingInProgress => new(true, "Intet i gang", "Scan elementerne og Start først"),
                 OutcomeReason.NotUsedHere => new(true, "Kortet bruges ikke her", $"{(string.IsNullOrWhiteSpace(station.Name) ? "Stationen" : station.Name)} kører {ModeName(station.WorkMode)}"),
                 OutcomeReason.PalletsNotReady => new(true, Packing.PackingTexts.PalletsNotReady, o.Code?.Raw ?? ""),
