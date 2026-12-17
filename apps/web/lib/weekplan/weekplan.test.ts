@@ -90,7 +90,8 @@ describe("classify", () => {
       sv: ["SV", "FK S"],
       doors: ["SD", "FD/ID", "TD", "DK TD", "KS dør"],
       doubleDoors: ["DB SD", "DB FD/ID", "DB TD", "DB DK TD"],
-      windows: ["FK", "DK", "DB DK"],
+      turnTilt: ["DK", "DB DK"],
+      fixed: ["FK"],
       danline: ["TS", "DB TS", "FK DL", "SH", "DB SH", "TV"],
       scan: ["T26", "T10", "T16", "T20", "T41"],
     });
@@ -186,7 +187,7 @@ describe("workbook", () => {
     const kimRow = kim[2];
     expect(kimRow[kim[1].indexOf("Danline")]).toBe(4);
     expect(kimRow[kim[1].indexOf("Døre")]).toBe(1);
-    expect(kim[1].slice(8, 17)).toEqual(["SV - SJV", "Døre", "DB døre", "Vinduer SL", "Danline", "Spec.", "Påklæ", "Scanvogn", "Total antal"]);
+    expect(kim[1].slice(8, 18)).toEqual(["SV - SJV", "Døre", "DB døre", "Dr/ki", "Fast", "Danline", "Spec.", "Påklæ", "Scanvogn", "Total antal"]);
     expect(kimRow[kim[1].indexOf("Batch nr.")]).toBe("260825/260827");
     expect(kim[1].slice(-2)).toEqual(["Pakkeinfo", "Info"]);
 
@@ -213,7 +214,20 @@ describe("workbook", () => {
 
     const kim = await readSheet(buffer, "Kim_Produktion");
     expect(kim[2][kim[1].indexOf("SV - SJV")]).toBe(3);
-    expect(kim[2][kim[1].indexOf("Vinduer SL")] ?? 0).toBe(0);
+    for (const h of ["Dr/ki", "Fast"]) expect(kim[2][kim[1].indexOf(h)] ?? 0, h).toBe(0);
+  });
+
+  it("counts Dr/ki and Fast apart in Kim's sheet: a turn and tilt window is never a fixed one", async () => {
+    const plan = readWeekPlanTables(tables(), "Uge 48.MDB");
+    const base = plan.orders[0].types[0].base;
+    const kimCounts = async (types: { type: ElementType; count: number }[]) => {
+      const order = { ...plan.orders[0], types: types.map((t) => ({ ...t, base })) };
+      const kim = await readSheet(await weekPlanWorkbook({ plan: { ...plan, orders: [order] }, status: new Map(), generated: "Dannet" }), "Kim_Produktion");
+      return [kim[2][kim[1].indexOf("Dr/ki")] ?? 0, kim[2][kim[1].indexOf("Fast")] ?? 0];
+    };
+    expect(await kimCounts([{ type: "DK", count: 2 }])).toEqual([2, 0]);
+    expect(await kimCounts([{ type: "FK", count: 3 }])).toEqual([0, 3]);
+    expect(await kimCounts([{ type: "DB DK", count: 4 }])).toEqual([4, 0]);
   });
 
   it("says what to check by hand", () => {

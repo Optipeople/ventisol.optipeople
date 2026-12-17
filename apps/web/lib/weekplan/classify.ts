@@ -189,7 +189,9 @@ export const PRODUCTION_GROUPS = {
   sv: OFFICE_GROUPS.sv,
   doors: OFFICE_GROUPS.doors,
   doubleDoors: OFFICE_GROUPS.doubleDoors,
-  windows: ["FK", "DK", "DB DK"],
+  // A turn and tilt window is never a fixed one (Bente, 12-2026).
+  turnTilt: ["DK", "DB DK"],
+  fixed: ["FK"],
   danline: ["TS", "DB TS", "FK DL", "SH", "DB SH", "TV"],
   scan: ["T26", "T10", "T16", "T20", "T41"],
 } as const satisfies Record<string, readonly ElementType[]>;
