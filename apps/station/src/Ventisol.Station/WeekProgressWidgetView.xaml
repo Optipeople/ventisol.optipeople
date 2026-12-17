@@ -1,6 +1,8 @@
 <!-- "Ugens produktion" (WeekProgressWidget), for a screen read from across a room. Laid out at a fixed
      design width and scaled to the tile (WeekProgressWidgetView.Fit). A wide tile shows every column; a
-     narrow one only the order, its bar and its percent. Rows that don't fit page round. -->
+     narrow one only the order, its bar and its percent. Nothing pages or moves: packed orders fold into
+     one line, the rows shrink to fit, and what still doesn't fit becomes one "+ 6 ikke startet" line
+     (WeekBoard.Fit). -->
 <UserControl x:Class="Ventisol.Station.WeekProgressWidgetView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -16,6 +18,7 @@
         <DataTemplate x:Key="FullRow" DataType="{x:Type vm:WeekRowView}">
             <Border x:Name="Row" Height="64" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1">
                 <Grid>
+                <Grid x:Name="Line">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="6" />
                         <ColumnDefinition Width="150" />
@@ -57,6 +60,11 @@
                                    Text="{Binding Status}" />
                     </StackPanel>
                 </Grid>
+                <!-- In place of several orders: "+ 6 ikke startet", "✓ 8 ordrer pakket" -->
+                <TextBlock x:Name="Summary" Style="{StaticResource TextBase}" FontSize="27" FontWeight="Bold" HorizontalAlignment="Left"
+                           VerticalAlignment="Center" Margin="20,0,0,0" Foreground="{StaticResource Ink3}" Text="{Binding Summary}"
+                           Visibility="Collapsed" />
+                </Grid>
             </Border>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Carried}" Value="True">
@@ -82,6 +90,14 @@
                     <Setter TargetName="Check" Property="Visibility" Value="Visible" />
                     <Setter TargetName="Status" Property="Foreground" Value="{StaticResource OkText}" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding IsSummary}" Value="True">
+                    <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="Summary" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsPacked}" Value="True">
+                    <Setter TargetName="Row" Property="Opacity" Value="0.5" />
+                    <Setter TargetName="Summary" Property="Foreground" Value="{StaticResource OkText}" />
+                </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
 
@@ -89,6 +105,7 @@
         <DataTemplate x:Key="CompactRow" DataType="{x:Type vm:WeekRowView}">
             <Border x:Name="Row" Height="50" BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1">
                 <Grid>
+                <Grid x:Name="Line">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="5" />
                         <ColumnDefinition Width="128" />
@@ -109,6 +126,10 @@
                     <TextBlock x:Name="Percent" Grid.Column="3" Style="{StaticResource Figures}" FontSize="23" FontWeight="Bold" HorizontalAlignment="Right"
                                VerticalAlignment="Center" Text="{Binding Percent}" />
                 </Grid>
+                <TextBlock x:Name="Summary" Style="{StaticResource TextBase}" FontSize="25" FontWeight="Bold" HorizontalAlignment="Left"
+                           VerticalAlignment="Center" Margin="16,0,0,0" Foreground="{StaticResource Ink3}" Text="{Binding Summary}"
+                           TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                </Grid>
             </Border>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Carried}" Value="True">
@@ -122,6 +143,14 @@
                     <Setter TargetName="Row" Property="Opacity" Value="0.5" />
                     <Setter TargetName="Percent" Property="Text" Value="✓" />
                     <Setter TargetName="Percent" Property="Foreground" Value="{StaticResource OkText}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsSummary}" Value="True">
+                    <Setter TargetName="Line" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="Summary" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsPacked}" Value="True">
+                    <Setter TargetName="Row" Property="Opacity" Value="0.5" />
+                    <Setter TargetName="Summary" Property="Foreground" Value="{StaticResource OkText}" />
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -177,15 +206,12 @@
                             <Rectangle Grid.Column="1" Width="3" HorizontalAlignment="Left" Margin="-1,0,0,0" Fill="{StaticResource Ink}" RadiusX="1" RadiusY="1" />
                         </Grid>
                     </Grid>
-                    <TextBlock x:Name="PageText" Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource TextBase}" FontSize="14" HorizontalAlignment="Right"
-                               VerticalAlignment="Bottom" Margin="0,0,0,-4" Foreground="{StaticResource Quiet}" Text="{Binding PageText}" />
                 </Grid>
 
                 <!-- Narrow header: the week and its total -->
                 <Grid x:Name="SmallHeader" DockPanel.Dock="Top" Height="96" Visibility="Collapsed">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <StackPanel VerticalAlignment="Top">
@@ -203,12 +229,16 @@
                         <Border Style="{StaticResource BarTrack}" CornerRadius="3" />
                         <Border CornerRadius="3" Background="{StaticResource Ok}" />
                     </Grid>
-                    <TextBlock Grid.Row="2" Style="{StaticResource TextBase}" FontSize="12" HorizontalAlignment="Right" Margin="0,2,0,0"
-                               Foreground="{StaticResource Quiet}" Text="{Binding PageText}" />
                 </Grid>
 
                 <Grid>
-                    <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource FullRow}" />
+                    <!-- Shrunk as a whole to fit the tile (RowScale): row heights and text together -->
+                    <ItemsControl x:Name="List" HorizontalAlignment="Left" VerticalAlignment="Top" ItemsSource="{Binding Rows}"
+                                  ItemTemplate="{StaticResource FullRow}">
+                        <ItemsControl.LayoutTransform>
+                            <ScaleTransform x:Name="RowScale" />
+                        </ItemsControl.LayoutTransform>
+                    </ItemsControl>
                     <TextBlock x:Name="Message" Style="{StaticResource TextBase}" FontSize="22" HorizontalAlignment="Left" VerticalAlignment="Top"
                                Margin="0,18,0,0" TextWrapping="Wrap" Foreground="{StaticResource Ink3}" Text="{Binding Message}" />
                 </Grid>

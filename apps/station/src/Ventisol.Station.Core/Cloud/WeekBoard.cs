@@ -96,14 +96,46 @@ public static class WeekBoard
     public static bool Behind(WeekTotals t, DateTime now, DateOnly weekStart) =>
         t.Elements > 0 && Share(t) < Elapsed(now, weekStart) - BehindBy;
 
-    // Paging a list that does not fit: how many pages, and the rows on the given page (wrapped round).
-    public static (int Pages, int Start, int Count) Page(int total, int perPage, int page)
+    // ----- Fitting the list to the tile. Nothing pages or moves: packed orders fold into one line at the
+    // bottom, the rows shrink (down to a minimum) until they fit, and what still does not fit is cut from
+    // the end of the list (not started first, then in progress, carried over last) into one "+ 6 ikke
+    // startet" line. Both lines count as rows.
+
+    // Space: the height the rows have. Row: a row's normal height; MinRow: the least it may shrink to (all
+    // in the same unit, pixels on the screen). Scale: the rows' height (and text) against normal, at most 1.
+    public static WeekFit Fit(IReadOnlyList<WeekOrder> orders, double space, double row, double minRow)
     {
-        if (total <= 0) return (1, 0, 0);
-        perPage = Math.Max(1, perPage);
-        var pages = (total + perPage - 1) / perPage;
-        var p = ((page % pages) + pages) % pages;
-        var start = p * perPage;
-        return (pages, start, Math.Min(perPage, total - start));
+        var open = orders.Where(o => WeekProgress.Group(o) != 3).ToList();
+        var packed = orders.Count - open.Count;
+        var packedLine = packed == 0 ? null : packed == 1 ? "✓ 1 ordre pakket" : $"✓ {packed} ordrer pakket";
+        var extra = packedLine is null ? 0 : 1;
+        if (row <= 0 || double.IsNaN(row)) return new(open, null, packedLine, 1);
+        minRow = Math.Clamp(double.IsNaN(minRow) ? row : minRow, row / 100, row);
+        if (double.IsNaN(space)) space = double.PositiveInfinity;
+        space = Math.Max(0, space);
+
+        var room = (int)Math.Min(int.MaxValue, Math.Floor(space / minRow + 1e-9));
+        var shown = open;
+        string? rest = null;
+        if (open.Count + extra > room)
+        {
+            var keep = Math.Max(0, room - extra - 1);
+            var cut = open.Skip(keep).ToList();
+            shown = open.Take(keep).ToList();
+            rest = "+ " + string.Join(", ", cut.GroupBy(WeekProgress.Group).OrderBy(g => g.Key).Select(g => $"{g.Count()} {Kind(g.Key)}"));
+        }
+        var rows = shown.Count + (rest is null ? 0 : 1) + extra;
+        var scale = rows == 0 ? 1 : Math.Clamp(space / rows / row, minRow / row, 1);
+        return new(shown, rest, packedLine, scale);
     }
+
+    static string Kind(int group) => group switch { 0 => "overført", 1 => "i gang", _ => "ikke startet" };
+}
+
+// What the list shows: the orders with a row each (in order), the line for the ones cut from the end
+// ("+ 2 i gang, 6 ikke startet"), the line for the packed ones ("✓ 8 ordrer pakket"), and how far the
+// rows are shrunk (Scale, 1 = normal).
+public sealed record WeekFit(IReadOnlyList<WeekOrder> Shown, string? Rest, string? Packed, double Scale)
+{
+    public int Rows => Shown.Count + (Rest is null ? 0 : 1) + (Packed is null ? 0 : 1);
 }

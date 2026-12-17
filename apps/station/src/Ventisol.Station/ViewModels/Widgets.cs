@@ -120,36 +120,35 @@ public sealed partial class RecentOrdersWidget(WidgetSpec spec) : WidgetViewMode
     }
 }
 
-// A row of "Ugens produktion": the texts (WeekBoard.Line) and the bar as two star columns.
-public sealed record WeekRowView(WeekLine Line)
+// A row of "Ugens produktion": an order's texts (WeekBoard.Line) and the bar as two star columns, or a
+// line in place of several orders (Summary: "+ 6 ikke startet", or "✓ 8 ordrer pakket" when IsPacked).
+public sealed record WeekRowView(WeekLine? Line, string? Summary = null, bool IsPacked = false)
 {
-    public string Order => Line.Order;
-    public string Customer => Line.Customer;
-    public string? Tag => Line.Tag;
-    public bool Carried => Line.Tag is not null;
-    public string Percent => Line.Percent;
-    public string Figure => Line.Figure;
-    public string Status => Line.Status;
-    public WeekLineState State => Line.State;
-    public GridLength ShareDone => new(Line.Share, GridUnitType.Star);
-    public GridLength ShareLeft => new(1 - Line.Share, GridUnitType.Star);
+    public bool IsSummary => Line is null;
+    public string Order => Line?.Order ?? "";
+    public string Customer => Line?.Customer ?? "";
+    public string? Tag => Line?.Tag;
+    public bool Carried => Line?.Tag is not null;
+    public string Percent => Line?.Percent ?? "";
+    public string Figure => Line?.Figure ?? "";
+    public string Status => Line?.Status ?? "";
+    public WeekLineState State => Line?.State ?? WeekLineState.NotStarted;
+    public GridLength ShareDone => new(Line?.Share ?? 0, GridUnitType.Star);
+    public GridLength ShareLeft => new(1 - (Line?.Share ?? 0), GridUnitType.Star);
 }
 
 // "Ugens produktion", for the production manager's screen: the orders planned for this ISO week (and
 // those carried over from earlier weeks), each with how far it is, read from the portal by the window
 // (MainWindow.ReadWeek) and handed over with Apply. Keeps the last week it had when a read fails, and
-// says so. Rows that don't fit page round every PageEvery; the view says how many fit (RowsPerPage).
+// says so. Nothing pages: the view says how much room the rows have (Room), and WeekBoard.Fit folds,
+// shrinks (RowScale) and cuts the list to fit it.
 public sealed partial class WeekProgressWidget(WidgetSpec spec) : WidgetViewModel(spec)
 {
-    public static readonly TimeSpan PageEvery = TimeSpan.FromSeconds(10);
-
     WeekProgress? _data;
     PortalError? _error;
     DateTimeOffset? _updatedAt;
     bool _loaded;
-    int _page;
-    DateTimeOffset _pageAt = DateTimeOffset.Now;
-    int _rowsPerPage = 8;
+    (double Space, double Row, double MinRow) _room = (double.PositiveInfinity, 1, 1);
     DateTimeOffset _now = DateTimeOffset.Now;
 
     [ObservableProperty] public partial string Title { get; private set; } = WeekBoard.Title(WeekProgress.IsoWeek(DateTime.Today).Week);
@@ -161,30 +160,27 @@ public sealed partial class WeekProgressWidget(WidgetSpec spec) : WidgetViewMode
     // "Opdateret 10:42", or why the data is old.
     [ObservableProperty] public partial string Note { get; private set; } = "";
     [ObservableProperty] public partial bool NoteWarn { get; private set; }
-    // "Side 1 af 3", "" when all fit.
-    [ObservableProperty] public partial string PageText { get; private set; } = "";
     // Behind the even pace of the week (WeekBoard.Behind).
     [ObservableProperty] public partial bool IsBehind { get; private set; }
     [ObservableProperty] public partial bool HasTotals { get; private set; }
     // In place of the rows: loading, an empty week, or why there is nothing. Null: the rows.
     [ObservableProperty] public partial string? Message { get; private set; } = "Henter ugeplan…";
     [ObservableProperty] public partial IReadOnlyList<WeekRowView> Rows { get; private set; } = [];
+    // The rows' height and text against normal (WeekFit.Scale): 1, or shrunk to fit the tile.
+    [ObservableProperty] public partial double RowScale { get; private set; } = 1;
     [ObservableProperty] public partial GridLength ShareDone { get; private set; } = new(0, GridUnitType.Star);
     [ObservableProperty] public partial GridLength ShareLeft { get; private set; } = new(1, GridUnitType.Star);
     // The even pace: where the week's bar would be by now.
     [ObservableProperty] public partial GridLength PaceDone { get; private set; } = new(0, GridUnitType.Star);
     [ObservableProperty] public partial GridLength PaceLeft { get; private set; } = new(1, GridUnitType.Star);
 
-    public int RowsPerPage
+    // The room for the rows, from the view: the height they have, a row's normal height and the least it
+    // may shrink to, all in pixels on the screen.
+    public void Room(double space, double row, double minRow)
     {
-        get => _rowsPerPage;
-        set
-        {
-            value = Math.Max(1, value);
-            if (value == _rowsPerPage) return;
-            _rowsPerPage = value;
-            ShowRows();
-        }
+        if (_room == (space, row, minRow)) return;
+        _room = (space, row, minRow);
+        ShowRows();
     }
 
     public bool HasData => _data is not null;
@@ -196,7 +192,6 @@ public sealed partial class WeekProgressWidget(WidgetSpec spec) : WidgetViewMode
         _error = result.Error;
         if (result.Data is { } data)
         {
-            if (_data is null || _data.Year != data.Year || _data.Week != data.Week) { _page = 0; _pageAt = at; }
             _data = data;
             _updatedAt = at;
         }
@@ -208,12 +203,6 @@ public sealed partial class WeekProgressWidget(WidgetSpec spec) : WidgetViewMode
     public override void Update(DateTimeOffset now, Kpis kpis, IReadOnlyList<OrderLine> orders)
     {
         _now = now;
-        if (now - _pageAt >= PageEvery || now < _pageAt)
-        {
-            _pageAt = now;
-            _page++;
-            ShowRows();
-        }
         ShowHeader();
     }
 
@@ -264,11 +253,12 @@ public sealed partial class WeekProgressWidget(WidgetSpec spec) : WidgetViewMode
     void ShowRows()
     {
         var orders = _data?.Orders ?? [];
-        var (pages, start, count) = WeekBoard.Page(orders.Count, _rowsPerPage, _page);
-        _page %= pages;
-        PageText = pages > 1 ? $"Side {_page + 1} af {pages}" : "";
-        var rows = orders.Skip(start).Take(count).Select(o => new WeekRowView(WeekBoard.Line(o))).ToList();
-        // Only swap the list when something changed, so the rows don't rebuild every second for nothing.
+        var fit = WeekBoard.Fit(orders, _room.Space, _room.Row, _room.MinRow);
+        var rows = fit.Shown.Select(o => new WeekRowView(WeekBoard.Line(o))).ToList();
+        if (fit.Rest is { } rest) rows.Add(new WeekRowView(null, rest));
+        if (fit.Packed is { } packed) rows.Add(new WeekRowView(null, packed, IsPacked: true));
+        // Only swap the list when something changed, so the rows don't rebuild for nothing.
         if (!rows.SequenceEqual(Rows)) Rows = rows;
+        RowScale = fit.Scale;
     }
 }

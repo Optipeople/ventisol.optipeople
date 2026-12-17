@@ -168,14 +168,100 @@ public class WeekProgressTests
         Assert.False(WeekBoard.Behind(t, new DateTime(2026, 12, 15, 12, 0, 0), monday));
     }
 
-    [Fact]
-    public void Pages_wrap_round()
+    // A sorted week: 2 carried over, 3 in progress, 6 not started, 8 packed.
+    static IReadOnlyList<WeekOrder> Crowded(int carried = 2, int going = 3, int waiting = 6, int packed = 8)
     {
-        Assert.Equal((3, 0, 8), WeekBoard.Page(20, 8, 0));
-        Assert.Equal((3, 16, 4), WeekBoard.Page(20, 8, 2));
-        Assert.Equal((3, 0, 8), WeekBoard.Page(20, 8, 3));
-        Assert.Equal((1, 0, 5), WeekBoard.Page(5, 8, 7));
-        Assert.Equal((1, 0, 0), WeekBoard.Page(0, 8, 0));
+        var n = 100;
+        IEnumerable<WeekOrder> Make(int count, WeekOrderStatus status, bool carry = false) =>
+            Enumerable.Range(0, count).Select(_ => Order((n++).ToString(), status, carry, carry ? "2026-12-07" : "2026-12-14")).ToList();
+        return WeekProgress.Sorted([.. Make(carried, WeekOrderStatus.InProgress, true), .. Make(going, WeekOrderStatus.InProgress),
+            .. Make(waiting, WeekOrderStatus.NotStarted), .. Make(packed, WeekOrderStatus.Packed)]);
+    }
+
+    [Fact]
+    public void Everything_fits_at_normal_size()
+    {
+        // 11 open rows and the packed line, 12 rows of 64 = 768.
+        var fit = WeekBoard.Fit(Crowded(), space: 800, row: 64, minRow: 38);
+
+        Assert.Equal(11, fit.Shown.Count);
+        Assert.Null(fit.Rest);
+        Assert.Equal("✓ 8 ordrer pakket", fit.Packed);
+        Assert.Equal(1, fit.Scale);
+        Assert.Equal(12, fit.Rows);
+    }
+
+    [Fact]
+    public void Rows_shrink_to_fit_before_anything_is_cut()
+    {
+        var fit = WeekBoard.Fit(Crowded(), space: 600, row: 64, minRow: 38);
+
+        Assert.Equal(11, fit.Shown.Count);
+        Assert.Null(fit.Rest);
+        Assert.Equal(50, fit.Scale * 64, 6);
+        Assert.True(fit.Rows * 64 * fit.Scale <= 600);
+    }
+
+    [Fact]
+    public void What_does_not_fit_at_the_least_size_is_cut_from_the_end_into_one_line()
+    {
+        // Room for 8 rows of 38: 6 orders, the cut line and the packed line.
+        var fit = WeekBoard.Fit(Crowded(), space: 310, row: 64, minRow: 38);
+
+        Assert.Equal(["100", "101", "102", "103", "104", "105"], fit.Shown.Select(o => o.OrderNo));
+        Assert.Equal("+ 5 ikke startet", fit.Rest);
+        Assert.Equal("✓ 8 ordrer pakket", fit.Packed);
+        Assert.Equal(8, fit.Rows);
+        Assert.Equal(310.0 / 8 / 64, fit.Scale, 6);
+    }
+
+    [Fact]
+    public void The_cut_reaches_into_in_progress_and_says_so_the_carried_over_stay()
+    {
+        // Room for 5 rows: the 2 carried over, 1 in progress, the cut line and the packed line.
+        var fit = WeekBoard.Fit(Crowded(), space: 5 * 38 + 10, row: 64, minRow: 38);
+
+        Assert.Equal(["100", "101", "102"], fit.Shown.Select(o => o.OrderNo));
+        Assert.All(fit.Shown.Take(2), o => Assert.True(o.CarriedOver));
+        Assert.Equal("+ 2 i gang, 6 ikke startet", fit.Rest);
+        Assert.Equal(5, fit.Rows);
+
+        var tight = WeekBoard.Fit(Crowded(), space: 3 * 38, row: 64, minRow: 38);
+        Assert.Equal(["100"], tight.Shown.Select(o => o.OrderNo));
+        Assert.Equal("+ 1 overført, 3 i gang, 6 ikke startet", tight.Rest);
+    }
+
+    [Fact]
+    public void No_packed_orders_no_packed_line()
+    {
+        var fit = WeekBoard.Fit(Crowded(packed: 0), space: 4 * 38, row: 64, minRow: 38);
+
+        Assert.Null(fit.Packed);
+        Assert.Equal(["100", "101", "102"], fit.Shown.Select(o => o.OrderNo));
+        Assert.Equal("+ 2 i gang, 6 ikke startet", fit.Rest);
+        Assert.Equal(4, fit.Rows);
+    }
+
+    [Fact]
+    public void All_packed_is_one_line()
+    {
+        var fit = WeekBoard.Fit(Crowded(0, 0, 0, 30), space: 300, row: 64, minRow: 38);
+
+        Assert.Empty(fit.Shown);
+        Assert.Null(fit.Rest);
+        Assert.Equal("✓ 30 ordrer pakket", fit.Packed);
+        Assert.Equal((1, 1.0), (fit.Rows, fit.Scale));
+        Assert.Equal("✓ 1 ordre pakket", WeekBoard.Fit(Crowded(0, 0, 0, 1), 300, 64, 38).Packed);
+    }
+
+    [Fact]
+    public void Before_the_tile_is_measured_everything_shows()
+    {
+        var fit = WeekBoard.Fit(Crowded(), double.PositiveInfinity, 64, 38);
+
+        Assert.Equal((11, (string?)null, 1.0), (fit.Shown.Count, fit.Rest, fit.Scale));
+        Assert.Empty(WeekBoard.Fit([], 300, 64, 38).Shown);
+        Assert.Null(WeekBoard.Fit([], 300, 64, 38).Packed);
     }
 
     [Fact]
