@@ -95,7 +95,7 @@ export async function manualStatesOn(db: Db, orderNos: number[]): Promise<Map<nu
   if (list.length === 0) return out;
   const rows = await db.query<EventRaw>(
     `select e.id, e.order_no, e.kind, e.step, e.station_no, e.note, e.created_at, e.created_by_name,
-            coalesce(o.manual_move_at = e.created_at, false) as in_effect
+            coalesce(o.manual_move_at = date_trunc('milliseconds', e.created_at), false) as in_effect
        from app.order_manual_events e
        left join core.orders o on o.order_no = e.order_no
       where e.order_no = any($1::int[]) and e.undone_at is null
