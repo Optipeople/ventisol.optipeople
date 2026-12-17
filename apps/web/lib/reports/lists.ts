@@ -232,7 +232,8 @@ export const capacityWeeksParams = z.object({
  * what KMW Weld, the bottleneck, can make (max and planned per working day),
  * and per production week the welds it made. Counts only, no calculated
  * times, so every role that sees /ugeplan may see it. Definitions: the header
- * of rpt.capacity_welds (20261217150000_capacity_welds.sql).
+ * of rpt.capacity_welds (20261217150000_capacity_welds.sql, changed in
+ * 20261217160000_capacity_welds_pre_kmw.sql).
  */
 export async function getCapacityWeeks(
   claims: Claims,
@@ -258,7 +259,12 @@ export async function getCapacityWeeks(
       from: r.from,
       weeks: r.weeks.map((w) => ({ ...w, maxWelds: num(w.maxWelds), plannedWelds: num(w.plannedWelds) })),
       orders: r.orders,
-      produced: r.produced.map((w) => ({ ...w, maxWelds: num(w.maxWelds), plannedWelds: num(w.plannedWelds) })),
+      produced: r.produced.map((w) => ({
+        ...w,
+        maxWelds: num(w.maxWelds),
+        plannedWelds: num(w.plannedWelds),
+        partial: w.partial === true,
+      })),
       maxWeldsPerDay: num(r.maxWeldsPerDay),
       plannedWeldsPerDay: num(r.plannedWeldsPerDay),
       dataFrom: r.dataFrom == null ? null : new Date(r.dataFrom).toISOString(),

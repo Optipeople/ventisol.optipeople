@@ -14,6 +14,12 @@ describe("weldAxis", () => {
     expect(weldAxis(null, null)).toEqual({ max: 900, ticks: [0, 150, 300, 450, 600, 750, 900] });
     expect(weldAxis(0, null).max).toBe(900);
   });
+
+  it("is sized for the greater rate when planned is stored above max", () => {
+    expect(weldAxis(90, 120)).toEqual(weldAxis(120, 90));
+    // Planned 200 a day is 1000 a week: on the axis, where 1.5 × max (675) would have left it off.
+    expect(weldAxis(90, 200).max).toBe(1500);
+  });
 });
 
 describe("axisHeight", () => {
@@ -24,5 +30,15 @@ describe("axisHeight", () => {
     expect(axisHeight(900, axis)).toEqual({ percent: 100, cut: false });
     expect(axisHeight(1200, axis)).toEqual({ percent: 100, cut: true });
     expect(axisHeight(0, axis)).toEqual({ percent: 0, cut: false });
+  });
+
+  it("caps a column above the axis at full height, however little it is over", () => {
+    expect(axisHeight(901, axis)).toEqual({ percent: 100, cut: true });
+    expect(axisHeight(538, axis)).toEqual({ percent: (538 / 900) * 100, cut: false });
+    // A smaller axis (100 a day: 0 to 750) cuts what the 0 to 900 one shows whole.
+    const small = weldAxis(100, 90);
+    expect(axisHeight(800, small)).toEqual({ percent: 100, cut: true });
+    expect(axisHeight(800, axis).cut).toBe(false);
+    expect(axisHeight(-5, small)).toEqual({ percent: 0, cut: false });
   });
 });

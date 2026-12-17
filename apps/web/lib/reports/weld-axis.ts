@@ -23,11 +23,14 @@ export interface WeldAxis {
  * The axis for the given settings: from 0 to the first round step at or
  * above 1.5 × the max capacity of a 5-day week (120 a day: 0 to 900, a tick
  * every 150). Without a max capacity the planned rate stands in; without
- * both, 0 to 900.
+ * both, 0 to 900. Should the planned rate be stored above the max, the axis
+ * is sized for the greater, so both lines stay on it.
  */
 export function weldAxis(maxWeldsPerDay: number | null, plannedWeldsPerDay: number | null): WeldAxis {
-  const perDay = [maxWeldsPerDay, plannedWeldsPerDay].find((v) => v != null && Number.isFinite(v) && v > 0);
-  const raw = perDay == null ? AXIS_FALLBACK_MAX : perDay * AXIS_WEEK_DAYS * AXIS_HEADROOM;
+  const rates = [maxWeldsPerDay, plannedWeldsPerDay].filter(
+    (v): v is number => v != null && Number.isFinite(v) && v > 0
+  );
+  const raw = rates.length === 0 ? AXIS_FALLBACK_MAX : Math.max(...rates) * AXIS_WEEK_DAYS * AXIS_HEADROOM;
   // About six intervals, on a round step.
   const rough = raw / 6;
   const magnitude = 10 ** Math.floor(Math.log10(rough));

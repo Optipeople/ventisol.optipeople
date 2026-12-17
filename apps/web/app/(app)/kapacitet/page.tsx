@@ -14,7 +14,8 @@ import {
   weekParam,
   type PlanWeek,
 } from "@/lib/weekplan/week";
-import { CapacityChart, CapacityOrdersTable, ProducedChart, ProducedTable, loadLevel } from "./capacity-views";
+import { loadLevel } from "@/lib/reports/capacity";
+import { CapacityChart, CapacityOrdersTable, ProducedChart, ProducedTable } from "./capacity-views";
 import { weldAxis } from "@/lib/reports/weld-axis";
 
 export const metadata: Metadata = { title: "Kapacitet" };
@@ -59,7 +60,9 @@ function levelText(data: CapacityWeeks): string | undefined {
 // is the welds still to make on the orders due in the week: an element is its
 // outer frame plus one weld per sash, and it is done when KMW has welded all
 // of it (or, without KMW data, when it is scanned through assembly or the
-// order is packed). Capacity is two lines: config.settings
+// order is packed). An order due before the week KMW data starts in, with no
+// KMW frame at all, was welded before the data: no load ("før KMW-data").
+// Capacity is two lines: config.settings
 // weld_planned_per_day (90) and weld_capacity_per_day (120) welds per working
 // day, times the week's working days. Below: what KMW made per production
 // week. Both charts share one fixed axis (lib/reports/weld-axis.ts). Figures from
@@ -116,9 +119,14 @@ export default async function CapacityPage({
 
       <SectionTitle title="Svejset pr. uge" aside="Efter produktionsdato på KMW svejsning" />
       <SectionCard>
-        <ProducedChart weeks={data.produced} axis={axis} currentWeekStart={currentWeekStart} />
+        <ProducedChart
+          weeks={data.produced}
+          axis={axis}
+          currentWeekStart={currentWeekStart}
+          dataFromDay={dataFromDay}
+        />
       </SectionCard>
-      <ProducedTable weeks={data.produced} currentWeekStart={currentWeekStart} />
+      <ProducedTable weeks={data.produced} currentWeekStart={currentWeekStart} dataFromDay={dataFromDay} />
 
       <SectionTitle title="Ordrer pr. uge" aside="Efter leveringsuge, fra produktionslisterne i portalen" />
       {data.orders.length === 0 ? (
@@ -138,13 +146,17 @@ export default async function CapacityPage({
         Belastningen er de svejsninger, der mangler på ordrerne med levering i ugen. Den ligger i leveringsugen, da
         ordrerne ikke har en planlagt produktionsdato. Et element er færdigt, når alle dets svejsninger er lavet på
         KMW. Uden data fra KMW{dataFromDay ? ` (før ${formatDisplayDay(dataFromDay)})` : ""} tæller de elementer,
-        der er scannet gennem montage, og en pakket ordre er helt færdig. Annullerede ordrer tælles ikke med, og kun
+        der er scannet gennem montage, og en pakket ordre er helt færdig. En ordre med levering før den uge, hvor
+        data fra KMW begynder, og helt uden svejsninger i KMW-data regnes som svejset, før data begyndte: den står
+        som &quot;før KMW-data&quot;, mangler ingen svejsninger og er ikke forsinket her. Annullerede ordrer tælles
+        ikke med, og kun
         ordrer med en produktionsliste i portalen er med. Startede ordrer med levering før den første uge og
         svejsninger tilbage står i den første uge som forsinkede.
       </Note>
       <Note>
         Svejset pr. uge er de svejsninger, KMW har lavet i ugen, og de elementer, de hører til, uanset ordre og
-        leveringsuge. Begge diagrammer har samme faste skala, så samme antal altid har samme højde.
+        leveringsuge. Ugen, hvor data fra KMW begynder, er ikke en hel uge og er mærket &quot;data fra&quot; med
+        datoen. Begge diagrammer har samme faste skala, så samme antal altid har samme højde.
       </Note>
     </PageShell>
   );

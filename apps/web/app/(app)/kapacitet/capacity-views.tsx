@@ -19,30 +19,12 @@ import {
   type CapacityProducedWeek,
   type CapacityWeek,
 } from "@/lib/reports";
+import { loadLevel, producedHint, type CapacityLevel } from "@/lib/reports/capacity";
 import { formatDisplayDay } from "@/lib/time";
 import type { WeldAxis } from "@/lib/reports/weld-axis";
 import { WeldChart } from "./weld-chart";
 
 const muted = "text-[var(--ds-grey-medium-05)]";
-
-/** Where a week's welds stand against the two lines: over max, over planned (a warning), or within. */
-export type CapacityLevel = "over_max" | "over_planned" | "ok";
-
-/** A line without a figure (the setting is missing) is never passed. */
-export function capacityLevel(
-  welds: number | null,
-  lines: { maxWelds: number | null; plannedWelds: number | null }
-): CapacityLevel {
-  if (welds == null) return "ok";
-  if (lines.maxWelds != null && welds > lines.maxWelds) return "over_max";
-  if (lines.plannedWelds != null && welds > lines.plannedWelds) return "over_planned";
-  return "ok";
-}
-
-/** The level of a delivery week's load. */
-export function loadLevel(w: CapacityWeek): CapacityLevel {
-  return capacityLevel(w.loadWelds, w);
-}
 
 function LevelTag({ level }: { level: CapacityLevel }) {
   if (level === "over_max") {
@@ -77,19 +59,25 @@ export function CapacityChart({ weeks, axis }: { weeks: CapacityWeek[]; axis: We
   );
 }
 
-/** Welds made per production week against the same two lines, on the same axis. */
+/**
+ * Welds made per production week against the same two lines, on the same
+ * axis. The week KMW data starts in is marked "data fra ...": not a whole week.
+ */
 export function ProducedChart({
   weeks,
   axis,
   currentWeekStart,
+  dataFromDay,
 }: {
   weeks: CapacityProducedWeek[];
   axis: WeldAxis;
   currentWeekStart: string;
+  /** The factory's day of the first KMW frame. */
+  dataFromDay: string | null;
 }) {
   return (
     <WeldChart
-      weeks={weeks.map((w) => ({ ...w, hint: w.weekStart === currentWeekStart ? "indtil nu" : undefined }))}
+      weeks={weeks.map((w) => ({ ...w, hint: producedHint(w, currentWeekStart, dataFromDay) }))}
       axis={axis}
       title="Svejsninger lavet mod kapacitet, pr. produktionsuge"
       valueLabel="Svejset"
@@ -105,10 +93,13 @@ const percent = (part: number, whole: number | null) =>
 export function ProducedTable({
   weeks,
   currentWeekStart,
+  dataFromDay,
 }: {
   weeks: CapacityProducedWeek[];
   currentWeekStart: string;
+  dataFromDay: string | null;
 }) {
+  const hints = new Map(weeks.map((w) => [w.weekStart, producedHint(w, currentWeekStart, dataFromDay)]));
   return (
     <TableFrame>
       <DataTable>
@@ -126,7 +117,7 @@ export function ProducedTable({
             <DataTableRow key={w.weekStart}>
               <DataTableCell className="whitespace-nowrap">
                 <span className="font-bold">Uge {w.isoWeek}</span>
-                {w.weekStart === currentWeekStart && <span className={`ml-2 ${muted}`}>indtil nu</span>}
+                {hints.get(w.weekStart) && <span className={`ml-2 ${muted}`}>{hints.get(w.weekStart)}</span>}
               </DataTableCell>
               <DataTableCell align="right" className="tabular-nums">
                 {formatNumber(w.workingDays)}
@@ -164,6 +155,8 @@ export function ProducedTable({
 
 const SOURCE_LABELS: Record<NonNullable<CapacityOrder["finishedSource"]>, string> = {
   packed: "pakket",
+  // Not seen welded: due before KMW sent data and no KMW frame, so taken as welded back then.
+  pre_kmw: "før KMW-data",
   weld: "svejset",
   scan: "scannet",
 };

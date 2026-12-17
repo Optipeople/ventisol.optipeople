@@ -920,10 +920,16 @@ export interface CapacityOrder {
   deliveryDate: Day | null;
   /** Elements on the production list. */
   elements: number;
-  /** All of them once packed, else the greatest of welded on KMW and scanned through assembly. */
+  /**
+   * All of them once packed, or when the order was welded before KMW sent data; else the greatest of
+   * welded on KMW and scanned through assembly.
+   */
   finishedElements: number;
-  /** What finishedElements comes from; null when it is 0. */
-  finishedSource: "packed" | "weld" | "scan" | null;
+  /**
+   * What finishedElements comes from; null when it is 0. "pre_kmw": delivery week before the week KMW
+   * data starts in and not one KMW frame, so taken as welded before the data, not seen welded.
+   */
+  finishedSource: "packed" | "pre_kmw" | "weld" | "scan" | null;
   remainingElements: number;
   /** Welds the order needs: per element its outer frame plus one per sash. */
   welds: number;
@@ -931,7 +937,7 @@ export interface CapacityOrder {
   weldedWelds: number;
   /** Elements with every weld made on KMW. */
   weldedElements: number;
-  /** Welds still to make: the order's load. 0 once packed. */
+  /** Welds still to make: the order's load. 0 once packed or welded before KMW data. */
   remainingWelds: number;
   /** A position has no cutting list, so its welds are estimated from its fields. */
   weldsEstimated: boolean;
@@ -953,6 +959,8 @@ export interface CapacityProducedWeek {
   welds: number | null;
   /** Distinct elements with a weld in the week; null as welds. */
   elements: number | null;
+  /** KMW data starts inside the week, after its Monday: the figures are not a whole week's. */
+  partial: boolean;
 }
 
 /** The capacity view (rpt.capacity_welds). */

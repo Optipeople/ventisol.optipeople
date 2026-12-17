@@ -17,6 +17,7 @@ import {
   listMissingScanOuts,
   ReportAccessError,
 } from "./index";
+import { loadLevel } from "./capacity";
 import { CET, element, IN_PROGRESS_ORDERS, local, NOW, seedConfig, seedOctober, TYPE_A } from "./test-support";
 
 const viewer = testClaims("viewer");
@@ -287,6 +288,8 @@ describe("getCapacityWeeks", () => {
     fields: string[];
     /** The fields (1-based) with a sash; null for a position without a cutting list. Default: every field. */
     sashes?: number[] | null;
+    /** Position number and sub-number, as 3E prints a split position (1.2). Default: its place in the list, no sub-number. */
+    at?: [number, number];
   };
 
   /** A production list: header customer, positions with a quantity, their fields and their cutting list. */
@@ -299,8 +302,8 @@ describe("getCapacityWeeks", () => {
       positions: positions.map((p, i) => {
         const sashes = p.sashes === undefined ? p.fields.map((_, n) => n + 1) : p.sashes;
         return {
-          number: i + 1,
-          subNumber: null,
+          number: p.at?.[0] ?? i + 1,
+          subNumber: p.at?.[1] ?? null,
           quantity: p.quantity,
           fields: p.fields.map((opening) => ({ opening })),
           ...(sashes === null
@@ -317,21 +320,49 @@ describe("getCapacityWeeks", () => {
     },
   });
 
-  /** A KMW frame: one pass of a part (scan id = element barcode + part) through the welder. */
-  const frame = (key: string, at: number, part: string | null, welded = true) => ({
+  /**
+   * A KMW frame: one pass of a part (scan id = element barcode + part) through the welder. Its function
+   * is the karm's (100) for part 02, else the ramme's (200), unless given.
+   */
+  const frame = (key: string, at: number, part: string | null, welded = true, fn?: string) => ({
     frame_key: key,
     welded,
     scan_id: part,
     element_barcode: part?.slice(0, 12) ?? null,
     order_no: part ? Number(part.slice(0, 6)) : null,
+    function: fn ?? (part == null ? null : part.endsWith("02") ? "100" : "200"),
     weld_start: welded ? new Date(at).toISOString() : null,
     left_welder: new Date(at + 120_000).toISOString(),
   });
 
+  type Frame = ReturnType<typeof frame>;
+  const insertFrames = (frames: Frame[]) =>
+    db.withService((tx) =>
+      tx.query(
+        `insert into raw.kmw_frames (frame_key, welded, scan_id, element_barcode, order_no, function, weld_start, left_welder)
+         select frame_key, welded, scan_id, element_barcode, order_no, function, weld_start, left_welder
+           from jsonb_to_recordset($1::jsonb) as f(frame_key text, welded boolean, scan_id text, element_barcode text,
+                                                   order_no integer, function text, weld_start timestamptz,
+                                                   left_welder timestamptz)`,
+        [JSON.stringify(frames)]
+      )
+    );
+  type Doc = ReturnType<typeof list>;
+  const insertDocs = (docs: Doc[]) =>
+    db.withService((tx) =>
+      tx.query(
+        `insert into raw.order_documents (file_name, order_no, print_date, parsed)
+         select file_name, order_no, print_date, parsed
+           from jsonb_to_recordset($1::jsonb) as d(file_name text, order_no integer, print_date date, parsed jsonb)`,
+        [JSON.stringify(docs)]
+      )
+    );
+
   beforeEach(async () => {
     const window = { quantity: 2, fields: ["Drej Kip V.I."] }; // karm + ramme: 2 welds each
     const docs = [
-      list(50006, 45, "2026-10-20", [window]), // started, overdue, 1 of 2 assembled
+      // Started, 1 of 2 assembled. Due before the week KMW data starts in (46) and no frame: welded before.
+      list(50006, 45, "2026-10-20", [window]),
       list(50007, 48, "2026-11-02", [{ quantity: 1, fields: ["Drej Kip V.I."] }]), // started, its one element assembled
       list(50009, 47, "2026-11-02", [window]), // started, 1 of 2 assembled
       // Not scanned, on KMW now. The position without fields is no element.
@@ -340,7 +371,7 @@ describe("getCapacityWeeks", () => {
         { quantity: 1, fields: ["Terrassedør stå.", "Terrassedør H.U."] }, // karm + 2 rammer
         { quantity: 5, fields: [] },
       ]),
-      list(60002, 44, "2026-10-01", [{ quantity: 4, fields: ["Fast karm"], sashes: [] }]), // not scanned and past due: left out
+      list(60002, 44, "2026-10-01", [{ quantity: 4, fields: ["Fast karm"], sashes: [] }]), // not scanned, due before KMW data
       // No cutting list: estimated from the fields, the fixed one has no sash.
       list(60004, 49, "2026-11-10", [{ quantity: 2, fields: ["Fast karm", "Drej Kip H.I."], sashes: null }]),
     ];
@@ -356,24 +387,11 @@ describe("getCapacityWeeks", () => {
       // Welded and taken out before the buffer: no order, still a weld made.
       frame("f6", local("2026-11-16", "09:00", CET), null),
     ];
-    await db.withService(async (tx) => {
-      await tx.query(
-        `insert into raw.order_documents (file_name, order_no, print_date, parsed)
-         select file_name, order_no, print_date, parsed
-           from jsonb_to_recordset($1::jsonb) as d(file_name text, order_no integer, print_date date, parsed jsonb)`,
-        [JSON.stringify(docs)]
-      );
-      await tx.query(
-        `insert into raw.kmw_frames (frame_key, welded, scan_id, element_barcode, order_no, weld_start, left_welder)
-         select frame_key, welded, scan_id, element_barcode, order_no, weld_start, left_welder
-           from jsonb_to_recordset($1::jsonb) as f(frame_key text, welded boolean, scan_id text, element_barcode text,
-                                                   order_no integer, weld_start timestamptz, left_welder timestamptz)`,
-        [JSON.stringify(frames)]
-      );
-    });
+    await insertDocs(docs);
+    await insertFrames(frames);
   });
 
-  it("puts the welds still to make in their delivery week, overdue ones in the first", async () => {
+  it("puts the welds still to make in their delivery week", async () => {
     const c = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 3, now: NOW });
     expect(c.from).toBe("2026-11-16");
     // KMW Weld: at most 120 and planned 90 welds a working day, 5 working days a week (Mon-Fri 06-14).
@@ -392,17 +410,18 @@ describe("getCapacityWeeks", () => {
         w.orders,
       ])
     ).toEqual([
-      ["2026-11-16", 47, 144000, 5, 600, 450, 4, 2, 2],
+      ["2026-11-16", 47, 144000, 5, 600, 450, 2, 1, 1],
       ["2026-11-23", 48, 144000, 5, 600, 450, 4, 2, 2],
       ["2026-11-30", 49, 144000, 5, 600, 450, 4, 2, 1],
     ]);
+    // 50006 (week 45, before KMW data, no frame) is not carried in: see the pre-KMW test below.
     expect(c.orders).toEqual([
-      // No KMW data: the scanned element counts, and half of the order's 4 welds remain.
+      // No KMW frame of the order: the scanned element counts, and half of its 4 welds remain.
       {
         weekStart: "2026-11-16",
-        orderNo: "50006",
-        name: "Hansen Byg",
-        deliveryDate: "2026-11-02",
+        orderNo: "50009",
+        name: expect.any(String),
+        deliveryDate: "2026-11-16",
         elements: 2,
         finishedElements: 1,
         finishedSource: "scan",
@@ -413,15 +432,8 @@ describe("getCapacityWeeks", () => {
         remainingWelds: 2,
         weldsEstimated: false,
         started: true,
-        overdue: true,
-      },
-      expect.objectContaining({
-        orderNo: "50009",
-        weekStart: "2026-11-16",
-        remainingElements: 1,
-        remainingWelds: 2,
         overdue: false,
-      }),
+      },
       expect.objectContaining({
         orderNo: "50007",
         weekStart: "2026-11-23",
@@ -467,15 +479,174 @@ describe("getCapacityWeeks", () => {
     expect(c.dataFrom).toBe(new Date(local("2026-11-10", "08:00", CET)).toISOString());
     // Six weeks up to this one. Weeks are Copenhagen weeks: Sunday 23:30 is week 46, Monday 00:30 week 47.
     expect(
-      c.produced.map((w) => [w.weekStart, w.isoWeek, w.workingDays, w.maxWelds, w.plannedWelds, w.welds, w.elements])
+      c.produced.map((w) => [
+        w.weekStart,
+        w.isoWeek,
+        w.workingDays,
+        w.maxWelds,
+        w.plannedWelds,
+        w.welds,
+        w.elements,
+        w.partial,
+      ])
     ).toEqual([
-      ["2026-10-12", 42, 5, 600, 450, null, null],
-      ["2026-10-19", 43, 5, 600, 450, null, null],
-      ["2026-10-26", 44, 5, 600, 450, null, null],
-      ["2026-11-02", 45, 5, 600, 450, null, null],
-      ["2026-11-09", 46, 5, 600, 450, 3, 2],
-      ["2026-11-16", 47, 5, 600, 450, 2, 1],
+      ["2026-10-12", 42, 5, 600, 450, null, null, false],
+      ["2026-10-19", 43, 5, 600, 450, null, null, false],
+      ["2026-10-26", 44, 5, 600, 450, null, null, false],
+      ["2026-11-02", 45, 5, 600, 450, null, null, false],
+      // The data starts on Tuesday 10 November: week 46 is not a whole week.
+      ["2026-11-09", 46, 5, 600, 450, 3, 2, true],
+      ["2026-11-16", 47, 5, 600, 450, 2, 1, false],
     ]);
+  });
+
+  it("does not call the first week partial when the data starts on its Monday", async () => {
+    await insertFrames([frame("m1", local("2026-11-09", "06:10", CET), "06000101010102")]);
+    const c = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 1, now: NOW });
+    expect(c.produced.map((w) => [w.isoWeek, w.welds, w.partial])).toEqual([
+      [42, null, false],
+      [43, null, false],
+      [44, null, false],
+      [45, null, false],
+      [46, 4, false],
+      [47, 2, false],
+    ]);
+  });
+
+  it("takes an order due before the week KMW data starts in, without one frame, as welded", async () => {
+    // KMW data starts in week 46. From week 44: 60002 (never scanned) and 50006 (1 of 2 scanned) are due
+    // before it and have no frame: no welds to make, not overdue.
+    const c = await getCapacityWeeks(viewer, { day: "2026-10-28", weeks: 2, now: NOW });
+    expect(c.weeks.map((w) => [w.isoWeek, w.loadWelds, w.loadElements, w.orders])).toEqual([
+      [44, 0, 0, 1],
+      [45, 0, 0, 1],
+    ]);
+    expect(c.orders).toEqual([
+      expect.objectContaining({
+        orderNo: "60002",
+        elements: 4,
+        finishedElements: 4,
+        finishedSource: "pre_kmw",
+        remainingElements: 0,
+        welds: 4,
+        weldedWelds: 0,
+        remainingWelds: 0,
+        started: false,
+        overdue: false,
+      }),
+      expect.objectContaining({
+        orderNo: "50006",
+        elements: 2,
+        finishedElements: 2,
+        finishedSource: "pre_kmw",
+        welds: 4,
+        weldedWelds: 0,
+        weldedElements: 0,
+        remainingWelds: 0,
+        started: true,
+        overdue: false,
+      }),
+    ]);
+    // So it is not carried into a later first week either.
+    const later = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 1, now: NOW });
+    expect(later.orders.map((o) => o.orderNo)).toEqual(["50009"]);
+
+    // One frame of the order, even one that was not welded, and KMW has seen it: it is counted as before
+    // and carried in as overdue.
+    await insertFrames([frame("p1", local("2026-11-12", "08:00", CET), "05000601010202", false)]);
+    const seen = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 1, now: NOW });
+    expect(seen.orders[0]).toMatchObject({
+      orderNo: "50006",
+      weekStart: "2026-11-16",
+      deliveryDate: "2026-11-02",
+      finishedElements: 1,
+      finishedSource: "scan",
+      remainingWelds: 2,
+      overdue: true,
+    });
+    expect(seen.weeks.map((w) => [w.isoWeek, w.loadWelds, w.loadElements, w.orders])).toEqual([[47, 4, 2, 2]]);
+  });
+
+  it("applies no pre-KMW rule without any KMW data", async () => {
+    await db.withService((tx) => tx.query("delete from raw.kmw_frames"));
+    const c = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 1, now: NOW });
+    expect(c.dataFrom).toBeNull();
+    expect(c.orders.map((o) => [o.orderNo, o.finishedSource, o.remainingWelds, o.overdue])).toEqual([
+      ["50006", "scan", 2, true],
+      ["50009", "scan", 2, false],
+    ]);
+  });
+
+  it("scales the welds left down when the scans give more finished elements than KMW", async () => {
+    // The shape of production order 58983: 10 elements and 19 welds, 4 karme welded on KMW (no element
+    // whole), 1 element scanned through assembly. 15 welds are not made; 9 of the 10 elements KMW has not
+    // finished are unfinished: ceil(15 × 9 / 10) = 14.
+    const doc = list(50009, 47, "2026-11-02", [
+      { quantity: 9, fields: ["Drej Kip V.I."] },
+      { quantity: 1, fields: ["Fast karm"], sashes: [] },
+    ]);
+    await db.withService((tx) =>
+      tx.query("update raw.order_documents set parsed = $1::jsonb where order_no = 50009", [JSON.stringify(doc.parsed)])
+    );
+    await insertFrames(
+      [1, 2, 3, 4].map((piece) => frame(`s${piece}`, local("2026-11-12", "09:00", CET), `0500090101${`0${piece}`}02`))
+    );
+    const c = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 1, now: NOW });
+    expect(c.orders.find((o) => o.orderNo === "50009")).toMatchObject({
+      elements: 10,
+      finishedElements: 1,
+      finishedSource: "scan",
+      remainingElements: 9,
+      welds: 19,
+      weldedWelds: 4,
+      weldedElements: 0,
+      remainingWelds: 14,
+    });
+  });
+
+  it("matches frames to a sub-position above 1, and counts only karm and ramme functions as parts", async () => {
+    const doc = list(60005, 48, "2026-11-10", [
+      { quantity: 1, fields: ["Drej Kip V.I."], at: [1, 1] },
+      { quantity: 1, fields: ["Drej Kip V.I."], at: [1, 2] },
+    ]);
+    await insertDocs([doc]);
+    await insertFrames([
+      // 1.2 (barcode ...0102..): karm and ramme, by the functions of the second welder.
+      frame("u1", local("2026-11-17", "08:00", CET), "06000501020102", true, "801"),
+      frame("u2", local("2026-11-17", "08:05", CET), "06000501020112", true, "802"),
+      // 1.1: the karm, and a pass with a function that is neither karm nor ramme: no part of the element.
+      frame("u3", local("2026-11-17", "08:10", CET), "06000501010102", true, "101"),
+      frame("u4", local("2026-11-17", "08:15", CET), "06000501010112", true, "900"),
+    ]);
+    const c = await getCapacityWeeks(viewer, { day: "2026-11-25", weeks: 1, now: NOW });
+    expect(c.orders.find((o) => o.orderNo === "60005")).toMatchObject({
+      elements: 2,
+      finishedElements: 1,
+      finishedSource: "weld",
+      welds: 4,
+      weldedWelds: 3,
+      weldedElements: 1,
+      remainingWelds: 1,
+    });
+    // The welds made per week count every welded frame, whatever its function.
+    const made = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 1, now: NOW });
+    expect(made.produced.at(-1)).toMatchObject({ isoWeek: 47, welds: 6, elements: 3 });
+  });
+
+  it("gives a week without working days no capacity, and its load is over it", async () => {
+    await db.withService((tx) =>
+      tx.query(
+        `insert into config.calendar_closed_days (day, name)
+         select d::date, 'Lukket' from generate_series(date '2026-11-16', date '2026-11-22', interval '1 day') d`
+      )
+    );
+    const c = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 2, now: NOW });
+    expect(c.weeks.map((w) => [w.isoWeek, w.shiftSeconds, w.workingDays, w.maxWelds, w.plannedWelds, w.loadWelds])).toEqual([
+      [47, 0, 0, 0, 0, 2],
+      [48, 144000, 5, 600, 450, 4],
+    ]);
+    expect(c.weeks.map(loadLevel)).toEqual(["over_max", "ok"]);
+    expect(c.produced.at(-1)).toMatchObject({ isoWeek: 47, workingDays: 0, maxWelds: 0, plannedWelds: 0, welds: 2 });
   });
 
   it("leaves a cancelled order out, and takes a packed one as finished", async () => {
@@ -484,8 +655,8 @@ describe("getCapacityWeeks", () => {
       await tx.query("update core.orders set status = 'packed', packed_at = now() where order_no = 50009");
     });
     const c = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 2, now: NOW });
-    expect(c.orders.map((o) => o.orderNo)).toEqual(["50006", "50009", "60001"]);
-    expect(c.orders[1]).toMatchObject({
+    expect(c.orders.map((o) => o.orderNo)).toEqual(["50009", "60001"]);
+    expect(c.orders[0]).toMatchObject({
       elements: 2,
       finishedElements: 2,
       finishedSource: "packed",
@@ -493,9 +664,15 @@ describe("getCapacityWeeks", () => {
       remainingWelds: 0,
     });
     expect(c.weeks.map((w) => [w.isoWeek, w.loadWelds, w.loadElements, w.orders])).toEqual([
-      [47, 2, 1, 2],
+      [47, 0, 0, 1],
       [48, 4, 2, 1],
     ]);
+    // Packed wins over "welded before KMW data".
+    await db.withService((tx) =>
+      tx.query("update core.orders set status = 'packed', packed_at = now() where order_no = 50006")
+    );
+    const early = await getCapacityWeeks(viewer, { day: "2026-11-04", weeks: 1, now: NOW });
+    expect(early.orders.find((o) => o.orderNo === "50006")).toMatchObject({ finishedSource: "packed", remainingWelds: 0 });
   });
 
   it("places a week 53 printed in the next ISO year in the year before", async () => {
@@ -507,10 +684,10 @@ describe("getCapacityWeeks", () => {
       )
     );
     const c = await getCapacityWeeks(viewer, { day: "2026-12-28", weeks: 1, now: NOW });
-    // 60003's element (1 weld, estimated: no cutting list), and 50006 and 50009 carried in, started and
-    // unfinished, with 2 welds each.
+    // 60003's element (1 weld, estimated: no cutting list), and 50009 carried in, started and unfinished,
+    // with 2 welds. 50006 is from before KMW data and is not carried in.
     expect(c.weeks.map((w) => [w.weekStart, w.isoWeek, w.loadWelds, w.loadElements])).toEqual([
-      ["2026-12-28", 53, 5, 3],
+      ["2026-12-28", 53, 3, 2],
     ]);
     expect(c.orders.find((o) => o.orderNo === "60003")).toMatchObject({
       weekStart: "2026-12-28",
@@ -539,7 +716,7 @@ describe("getCapacityWeeks", () => {
     await db.withService((tx) => tx.query("delete from config.settings where key = 'weld_capacity_per_day'"));
     const none = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 1, now: NOW });
     expect(none.maxWeldsPerDay).toBeNull();
-    expect(none.weeks.map((w) => [w.workingDays, w.maxWelds, w.plannedWelds, w.loadWelds])).toEqual([[4, null, 320, 4]]);
+    expect(none.weeks.map((w) => [w.workingDays, w.maxWelds, w.plannedWelds, w.loadWelds])).toEqual([[4, null, 320, 2]]);
     // The function checks the role itself (it is security definer): another account is refused.
     const stranger = { ...viewer, accountId: "00000000-0000-4000-8000-000000000000" };
     await expect(getCapacityWeeks(stranger, { now: NOW })).rejects.toBeInstanceOf(ReportAccessError);
