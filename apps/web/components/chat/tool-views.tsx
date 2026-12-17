@@ -2,6 +2,8 @@
 // prepared (ToolView in lib/tools/types.ts). Values come formatted from the
 // server, so this file knows nothing about the report types.
 
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { BarList, KpiTile, Note } from "@optipeople/ui/blocks";
 import {
   CheckIcon,
@@ -15,6 +17,7 @@ import {
 } from "@optipeople/ui";
 import { SeriesChart, type SeriesPayload } from "@optipeople/ui/reports";
 import type { ToolResult, ToolView } from "@/lib/tools/types";
+import { toolLink } from "./messages";
 
 /** What the user sees while a tool runs and above its result. */
 export const TOOL_LABELS: Record<string, string> = {
@@ -182,10 +185,12 @@ export function ToolFailedLine({ name }: { name: string }) {
 
 /**
  * One finished tool call, without a box around it: a finished step line as in
- * Opti Assist, then its views.
+ * Opti Assist, then its views and a link to the page with the same numbers.
+ * The dock lives in the portal layout, so it stays open on the new page.
  */
 export function ToolResultCard({ name, result }: { name: string; result: ToolResult | undefined }) {
   const views = result?.views ?? [];
+  const link = toolLink(result?.href);
   return (
     <div className="@container msg-in flex flex-col gap-3">
       <p className="flex items-center gap-2 text-[14px] text-[var(--color-muted-foreground)] sm:text-[15px]">
@@ -196,6 +201,15 @@ export function ToolResultCard({ name, result }: { name: string; result: ToolRes
         <p className="text-[14px] text-[var(--color-muted-foreground)] sm:text-[15px]">Data hentet.</p>
       ) : (
         views.map((view, i) => <View key={i} view={view} />)
+      )}
+      {link && (
+        <Link
+          href={link.href}
+          className="inline-flex w-fit items-center gap-1 text-[14px] font-medium text-[var(--color-brand)] underline-offset-2 hover:underline sm:text-[15px]"
+        >
+          {link.label}
+          <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        </Link>
       )}
     </div>
   );

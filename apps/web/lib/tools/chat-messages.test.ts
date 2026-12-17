@@ -4,7 +4,7 @@
 
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
-import { growthKey, toChatRow } from "@/components/chat/messages";
+import { growthKey, toChatRow, toolLink } from "@/components/chat/messages";
 
 const options = {
   toolLabel: (name: string) => `Henter ${name}`,
@@ -76,5 +76,24 @@ describe("growthKey", () => {
       growthKey([toChatRow({ id: "a", role: "assistant", parts: [{ type: "text", text }] }, options)]);
     expect(at("Hej")).not.toBe(at("Hej med dig"));
     expect(growthKey([])).toBe("0");
+  });
+});
+
+describe("toolLink", () => {
+  it("names the page by its path", () => {
+    expect(toolLink("/ugeplan?uge=2026-W51")).toEqual({ href: "/ugeplan?uge=2026-W51", label: "Åbn i Ugeplan" });
+    expect(toolLink("/indstillinger/batchregler")?.label).toBe("Åbn Batchregler");
+    expect(toolLink("/indstillinger/kalender")?.label).toBe("Åbn Indstillinger");
+    expect(toolLink("/ordre/1042")?.label).toBe("Åbn ordre 1042");
+    expect(toolLink("/stationer/30?day=2026-12-17")?.label).toBe("Åbn station 30");
+    expect(toolLink("/stationer")?.label).toBe("Åbn Stationer");
+    expect(toolLink("/")?.label).toBe("Åbn Overblik");
+    expect(toolLink("/noget-nyt")?.label).toBe("Åbn side");
+  });
+
+  it("drops anything that is not a path on this site", () => {
+    for (const href of [undefined, null, 42, "", "https://example.com", "//example.com", "/\\example.com", "javascript:alert(1)"]) {
+      expect(toolLink(href)).toBeNull();
+    }
   });
 });
