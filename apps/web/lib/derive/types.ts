@@ -154,6 +154,12 @@ export const MIN_REAL_ORDER_NO = 1000;
  */
 export const KMW_DATA_START = Date.parse("2026-12-01T00:00:00Z");
 
+/**
+ * Data before this (around go-live) is not trusted: an order whose last
+ * activity is older is unknown, not stuck. A fixed date, not rolling.
+ */
+export const RELIABLE_DATA_FROM = Date.parse("2026-12-03T00:00:00Z");
+
 export type MachineName = "schirmer" | "kmw_welding" | "kmw_corner_cleaning" | "buffer";
 export type MachineEventType = "part" | "run" | "running" | "stopped" | "stop" | "fill_level" | "counter_hour";
 /** config.stations.kind of a machine station. */

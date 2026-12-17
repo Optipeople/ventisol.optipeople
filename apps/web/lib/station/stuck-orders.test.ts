@@ -7,7 +7,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, testClaims, type TestDb } from "@/lib/db/testing";
 import { IN_PROGRESS_ORDERS, NOW, seedConfig, seedOctober } from "@/lib/reports/test-support";
-import { KMW_DATA_START, getStuckOrders, listStuckOrders } from "./stuck-orders";
+import { KMW_DATA_START, RELIABLE_DATA_FROM, getStuckOrders as getStuckOrdersReliable, listStuckOrders as listReliable } from "./stuck-orders";
+
+// The shared scenario lies before RELIABLE_DATA_FROM: these tests switch the cutoff off.
+const OLD = { reliableFrom: 0 };
+const getStuckOrders = (params: Parameters<typeof getStuckOrdersReliable>[0]) => getStuckOrdersReliable(params, OLD);
+const listStuckOrders = (claims: Parameters<typeof listReliable>[0], params: Parameters<typeof listReliable>[1]) =>
+  listReliable(claims, params, OLD);
 
 let db: TestDb;
 
@@ -129,6 +135,41 @@ describe("stuck orders", () => {
     await atMachine("kmw", "2026-12-01T06:00:00Z", null);
     expect((await getStuckOrders({ now: later })).filter((r) => r.orderNo === 50008)).toMatchObject([
       { stationNo: 902, stationName: "KMW Svejser", state: "machine" },
+    ]);
+  });
+
+  it("leaves out every row whose last activity is before RELIABLE_DATA_FROM (3 Dec, fixed): unknown, not stuck", async () => {
+    expect(new Date(RELIABLE_DATA_FROM).toISOString()).toBe("2026-12-03T00:00:00.000Z");
+    const later = Date.parse("2026-12-20T12:00:00Z");
+
+    // Station rows: the whole scenario is from November.
+    expect(await getStuckOrdersReliable({ now: NOW, thresholdHours: 0 })).toEqual([]);
+    expect(await getStuckOrdersReliable({ now: later, thresholdHours: 0 })).toEqual([]);
+    expect(keys(await getStuckOrders({ now: NOW }))).toEqual(["50008@1"]);
+
+    // A hold since before the cutoff, and one after it.
+    await db.withService((tx) =>
+      tx.query(
+        `update core.station_intervals set status = 'done', end_event = 'hold', end_at = '2026-12-02T23:00:00Z'
+          where order_no = 50006 and station_no = 2`
+      )
+    );
+    expect((await getStuckOrdersReliable({ now: later })).filter((r) => r.orderNo === 50006)).toEqual([]);
+    await db.withService((tx) =>
+      tx.query("update core.station_intervals set end_at = '2026-12-03T06:00:00Z' where order_no = 50006 and station_no = 2")
+    );
+    expect((await getStuckOrdersReliable({ now: later })).filter((r) => r.orderNo === 50006)).toMatchObject([
+      { stationNo: 2, state: "hold", since: "2026-12-03T06:00:00.000Z" },
+    ]);
+
+    // Machine and wait_kmw: after KMW_DATA_START but before the cutoff, left out.
+    await atMachine("wait_kmw", "2026-12-02T06:00:00Z", null);
+    expect((await getStuckOrdersReliable({ now: later })).filter((r) => r.orderNo === 50008)).toEqual([]);
+    await atMachine("buffer", "2026-12-02T06:00:00Z", null);
+    expect((await getStuckOrdersReliable({ now: later })).filter((r) => r.orderNo === 50008)).toEqual([]);
+    await atMachine("buffer", "2026-12-04T06:00:00Z", null);
+    expect((await getStuckOrdersReliable({ now: later })).filter((r) => r.orderNo === 50008)).toMatchObject([
+      { stationNo: 904, state: "machine" },
     ]);
   });
 });

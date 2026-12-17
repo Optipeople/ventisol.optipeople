@@ -27,12 +27,16 @@
 // a wait_kmw/kmw step that started before KMW_DATA_START (no welds were
 // recorded before then, so those orders never leave wait_kmw).
 //
+// Nothing (station, hold, machine or wait_kmw) whose `since` is before
+// RELIABLE_DATA_FROM: data before go-live is not trusted, so those orders are
+// unknown, not stuck.
+//
 // Wall clock: a weekend counts. Names come from config.stations, as
 // rpt.stations() gives them to the portal.
 
 import { z } from "zod";
 import { withService, withUser, type Claims, type Db } from "@/lib/db";
-import { KMW_DATA_START } from "@/lib/derive/types";
+import { KMW_DATA_START, RELIABLE_DATA_FROM } from "@/lib/derive/types";
 import { nowSchema, rows } from "@/lib/reports/shared";
 
 export type StuckStationKind = "assembly" | "packing" | "machine" | "buffer";
@@ -70,6 +74,13 @@ export const stuckOrdersParams = z.object({
 
 /** KMW frame data starts here: wait_kmw/kmw steps that began earlier never got their welds. */
 export { KMW_DATA_START };
+/** Rows whose last activity is before this are left out: unknown, not stuck. */
+export { RELIABLE_DATA_FROM };
+
+export interface StuckOrdersOptions {
+  /** Overrides RELIABLE_DATA_FROM (tests on older fixtures). */
+  reliableFrom?: number;
+}
 
 /**
  * Machine route steps and the config.stations row of each (docs/machine-data.md).
@@ -173,9 +184,14 @@ const STATE_RANK: StuckState[] = ["in_progress", "hold", "paused", "no_scan_out"
 const hoursBetween = (now: number, iso: string) => Math.round((now - Date.parse(iso)) / 360_000) / 10;
 
 /** The stuck orders on an open transaction: longest stuck first. */
-export async function stuckOrdersOn(db: Db, params: z.input<typeof stuckOrdersParams> = {}): Promise<StuckOrderRow[]> {
+export async function stuckOrdersOn(
+  db: Db,
+  params: z.input<typeof stuckOrdersParams> = {},
+  options: StuckOrdersOptions = {}
+): Promise<StuckOrderRow[]> {
   const p = stuckOrdersParams.parse(params);
   const now = p.now ?? Date.now();
+  const reliableFrom = options.reliableFrom ?? RELIABLE_DATA_FROM;
   const cutoff = new Date(now - p.thresholdHours * 3_600_000);
 
   const stationRaw = await rows<StationRaw>(db, STATION_SQL, [new Date(now), cutoff, p.includeWaiting]);
@@ -218,19 +234,28 @@ export async function stuckOrdersOn(db: Db, params: z.input<typeof stuckOrdersPa
     });
   }
 
-  out.sort(
-    (a, b) =>
-      Date.parse(a.since) - Date.parse(b.since) || a.orderNo - b.orderNo || (a.stationNo ?? 0) - (b.stationNo ?? 0)
-  );
-  return out.slice(0, p.limit);
+  return out
+    .filter((r) => Date.parse(r.since) >= reliableFrom)
+    .sort(
+      (a, b) =>
+        Date.parse(a.since) - Date.parse(b.since) || a.orderNo - b.orderNo || (a.stationNo ?? 0) - (b.stationNo ?? 0)
+    )
+    .slice(0, p.limit);
 }
 
 /** Portal: as the signed-in user (RLS: any portal role). */
-export function listStuckOrders(claims: Claims, params: z.input<typeof stuckOrdersParams> = {}): Promise<StuckOrderRow[]> {
-  return withUser(claims, (db) => stuckOrdersOn(db, params));
+export function listStuckOrders(
+  claims: Claims,
+  params: z.input<typeof stuckOrdersParams> = {},
+  options: StuckOrdersOptions = {}
+): Promise<StuckOrderRow[]> {
+  return withUser(claims, (db) => stuckOrdersOn(db, params, options));
 }
 
 /** Station app: no portal login, so as service (core tables only, no rpt role check). */
-export function getStuckOrders(params: z.input<typeof stuckOrdersParams> = {}): Promise<StuckOrderRow[]> {
-  return withService((db) => stuckOrdersOn(db, params));
+export function getStuckOrders(
+  params: z.input<typeof stuckOrdersParams> = {},
+  options: StuckOrdersOptions = {}
+): Promise<StuckOrderRow[]> {
+  return withService((db) => stuckOrdersOn(db, params, options));
 }
