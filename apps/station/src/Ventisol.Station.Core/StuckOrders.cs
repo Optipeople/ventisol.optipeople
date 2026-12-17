@@ -10,7 +10,7 @@ public enum StuckPlace { Assembly, Packing, Machine, Buffer }
 // An order that has sat at one station or machine too long ("Fastlåste ordrer"), as the portal sends it
 // (GET {PortalBaseUrl}/api/station/stuck-orders?hours=48, longest stuck first):
 // [{ orderNo, customer?, caseName?, stationNo?, stationName, kind ("assembly" | "packing" | "machine" |
-// "buffer"), state ("in_progress" | "paused" | "no_scan_out" | "waiting" | "machine"), since, arrivedAt
+// "buffer"), state ("in_progress" | "paused" | "hold" | "no_scan_out" | "waiting" | "machine"), since, arrivedAt
 // (ISO), hoursStuck, elements? }]. The reader takes names in any case and numbers as strings or numbers,
 // and skips a row it cannot make sense of rather than failing the list. State is kept as sent.
 public sealed record StuckOrder(
@@ -22,8 +22,16 @@ public sealed record StuckOrder(
     public TimeSpan Age(DateTimeOffset now) =>
         Since is { } s && now > s ? now - s : TimeSpan.FromHours(Math.Max(0, HoursStuck));
 
-    // A machine or a buffer, not a person's station: the widget marks these.
+    // A machine or a buffer, not a person's station.
     public bool AtMachine => Kind is StuckPlace.Machine or StuckPlace.Buffer;
+
+    // Put on hold at the station (the portal's "hold"; a pause is not).
+    public bool OnHold => string.Equals(State, "hold", StringComparison.OrdinalIgnoreCase);
+
+    // A hold left this long is likely forgotten.
+    public static readonly TimeSpan ForgottenAfter = TimeSpan.FromDays(7);
+
+    public bool Forgotten(DateTimeOffset now) => OnHold && Age(now) >= ForgottenAfter;
 }
 
 public static class StuckOrders
@@ -98,13 +106,9 @@ public static class StuckOrders
     // The summary row in place of the folded rows: "+ 6 mere (26–40 t)".
     public static string FoldedText(int count, TimeSpan least, TimeSpan most) => $"+ {count} mere ({Range(least, most)})";
 
-    // The small marker beside the place's name: a machine or a buffer; none for a station.
-    public static string KindText(StuckPlace kind) => kind switch
-    {
-        StuckPlace.Machine => "Maskine",
-        StuckPlace.Buffer => "Buffer",
-        _ => "",
-    };
+    // The tag beside the station's name: "På hold", "På hold · glemt?" once held a week or more; none else.
+    public static string HoldText(StuckOrder order, DateTimeOffset now) =>
+        !order.OnHold ? "" : order.Forgotten(now) ? "På hold · glemt?" : "På hold";
 
     // "3 elem.", or nothing when the portal doesn't know.
     public static string ElementsText(int? elements) => elements is { } n ? $"{n} elem." : "";

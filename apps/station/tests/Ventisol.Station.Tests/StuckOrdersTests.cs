@@ -49,4 +49,39 @@ public class StuckOrdersTests
     [InlineData(76, "3 d 4 t")]
     public void Duration_reads_as_hours_then_days(double hours, string text) =>
         Assert.Equal(text, StuckOrders.Duration(TimeSpan.FromHours(hours)));
+
+    [Fact]
+    public void A_hold_is_tagged_and_marked_forgotten_after_a_week()
+    {
+        var list = StuckOrders.Parse("""
+            [
+              { "orderNo": 58935, "stationNo": 7, "stationName": "Station 70", "kind": "packing", "state": "hold",
+                "since": "2026-12-02T10:00:00Z", "hoursStuck": 360, "elements": 1 },
+              { "orderNo": 59034, "stationNo": 7, "stationName": "Station 70", "kind": "packing", "state": "HOLD",
+                "since": "2026-12-14T08:00:00Z", "hoursStuck": 74, "elements": 1 },
+              { "orderNo": 58702, "stationNo": 4, "stationName": "Montage 2", "kind": "assembly", "state": "paused",
+                "since": "2026-12-01T08:00:00Z", "hoursStuck": 386, "elements": 6 }
+            ]
+            """, Now);
+        var (held, fresh, paused) = (list.Single(o => o.OrderNo == "58935"), list.Single(o => o.OrderNo == "59034"), list.Single(o => o.OrderNo == "58702"));
+
+        Assert.True(held.OnHold);
+        Assert.True(held.Forgotten(Now));
+        Assert.Equal("På hold · glemt?", StuckOrders.HoldText(held, Now));
+        Assert.True(fresh.OnHold);
+        Assert.False(fresh.Forgotten(Now));
+        Assert.Equal("På hold", StuckOrders.HoldText(fresh, Now));
+        // A pause is not a hold, however old.
+        Assert.False(paused.OnHold);
+        Assert.False(paused.Forgotten(Now));
+        Assert.Equal("", StuckOrders.HoldText(paused, Now));
+    }
+
+    [Fact]
+    public void A_hold_turns_forgotten_at_seven_days()
+    {
+        var o = new StuckOrder("1", null, null, 7, "Station 70", StuckPlace.Packing, "hold", Now.AddDays(-7).AddMinutes(1), null, 0, 1);
+        Assert.False(o.Forgotten(Now));
+        Assert.True(o.Forgotten(Now.AddMinutes(1)));
+    }
 }

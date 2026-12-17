@@ -4,7 +4,9 @@
 //
 // Where an element is: its latest pass in core.station_intervals. It is still
 // at that station while the pass is open, paused (a paused row, or a done
-// pass that ended in pause, hold or shift_end), or a missing scan-out that
+// pass that ended in pause or shift_end), on hold (a done pass that ended in
+// hold: its own state, so a hold left for weeks shows as one), or a missing
+// scan-out that
 // went stale. Not current_station_nos or open passes alone: an open pass older
 // than staleOpenSeconds (36 h) is written as missing_out/stale and drops out
 // of current_station_nos. A pass that was scanned out (or superseded by a
@@ -19,6 +21,11 @@
 // Machines: an order with no element at a station whose open route step is a
 // machine step (schirmer, wait_kmw, kmw, buffer in core.order_steps) is at that
 // machine since the later of the step's start and the order's last scan.
+// Not listed there: a buffer step all of whose parts have left the buffer
+// (step end_at set: core.order_steps closes it once every raw.kmw_parts row
+// has left_buffer, so the open step only means no station scan followed), and
+// a wait_kmw/kmw step that started before KMW_DATA_START (no welds were
+// recorded before then, so those orders never leave wait_kmw).
 //
 // Wall clock: a weekend counts. Names come from config.stations, as
 // rpt.stations() gives them to the portal.
@@ -29,8 +36,8 @@ import { nowSchema, rows } from "@/lib/reports/shared";
 
 export type StuckStationKind = "assembly" | "packing" | "machine" | "buffer";
 
-/** in_progress: open pass. paused: pause, hold or shift end. no_scan_out: an In never scanned Out. waiting: scanned Out, next station not yet. machine: an open machine step. */
-export type StuckState = "in_progress" | "paused" | "no_scan_out" | "waiting" | "machine";
+/** in_progress: open pass. paused: pause or shift end. hold: put on hold. no_scan_out: an In never scanned Out. waiting: scanned Out, next station not yet. machine: an open machine step. */
+export type StuckState = "in_progress" | "paused" | "hold" | "no_scan_out" | "waiting" | "machine";
 
 export interface StuckOrderRow {
   orderNo: number;
@@ -60,10 +67,17 @@ export const stuckOrdersParams = z.object({
   limit: z.number().int().min(1).max(1000).default(200),
 });
 
-/** Machine route steps and the config.stations row of each (docs/machine-data.md). */
-const MACHINE_STEPS: Record<string, { stationNo: number; name: string; kind: StuckStationKind }> = {
+/** KMW frame data (raw.kmw_frames) starts here: wait_kmw/kmw steps that began earlier never got their welds. */
+export const KMW_DATA_START = Date.parse("2026-12-01T00:00:00Z");
+
+/**
+ * Machine route steps and the config.stations row of each (docs/machine-data.md).
+ * ownName: the step's own label, never the station's name: wait_kmw means cut at
+ * Schirmer with nothing recorded since, not at the KMW welder.
+ */
+const MACHINE_STEPS: Record<string, { stationNo: number; name: string; kind: StuckStationKind; ownName?: boolean }> = {
   schirmer: { stationNo: 901, name: "Schirmer", kind: "machine" },
-  wait_kmw: { stationNo: 902, name: "KMW Svejser", kind: "machine" },
+  wait_kmw: { stationNo: 902, name: "Venter før KMW", kind: "machine", ownName: true },
   kmw: { stationNo: 902, name: "KMW Svejser", kind: "machine" },
   buffer: { stationNo: 904, name: "KMW Buffer", kind: "buffer" },
 };
@@ -106,7 +120,8 @@ const STATION_SQL = `
     select l.*,
            case
              when l.status = 'open' then 'in_progress'
-             when l.status = 'paused' or (l.status = 'done' and l.end_event in ('pause', 'hold', 'shift_end')) then 'paused'
+             when l.status = 'done' and l.end_event = 'hold' then 'hold'
+             when l.status = 'paused' or (l.status = 'done' and l.end_event in ('pause', 'shift_end')) then 'paused'
              when l.status = 'missing_out' and l.missing_reason = 'stale' then 'no_scan_out'
              else 'waiting'
            end as state
@@ -139,7 +154,8 @@ const STATION_SQL = `
     left join config.stations c on c.station_no = g.station_no
    where a.since <= $2::timestamptz`;
 
-// In progress, no element at a station, the open step a machine step.
+// In progress, no element at a station, the open step a machine step; a
+// buffer step only while a part is still in the buffer (end_at null).
 const MACHINE_SQL = `
   select o.order_no, nullif(btrim(o.customer), '') as customer, nullif(btrim(o.case_name), '') as case_name,
          s.step, s.start_at as step_start_at, greatest(s.start_at, o.last_scan_at) as since
@@ -148,9 +164,10 @@ const MACHINE_SQL = `
    where o.status = 'in_progress'
      and o.current_step in ('schirmer', 'wait_kmw', 'kmw', 'buffer')
      and greatest(s.start_at, o.last_scan_at) <= $1::timestamptz
+     and not (s.step = 'buffer' and s.end_at is not null)
      and not exists (select 1 from core.station_intervals i where i.order_no = o.order_no and i.station_no <> 0)`;
 
-const STATE_RANK: StuckState[] = ["in_progress", "paused", "no_scan_out", "waiting"];
+const STATE_RANK: StuckState[] = ["in_progress", "hold", "paused", "no_scan_out", "waiting"];
 
 const hoursBetween = (now: number, iso: string) => Math.round((now - Date.parse(iso)) / 360_000) / 10;
 
@@ -184,12 +201,13 @@ export async function stuckOrdersOn(db: Db, params: z.input<typeof stuckOrdersPa
   for (const r of machineRaw) {
     const m = MACHINE_STEPS[r.step];
     if (!m) continue;
+    if ((r.step === "wait_kmw" || r.step === "kmw") && Date.parse(r.stepStartAt ?? r.since) < KMW_DATA_START) continue;
     out.push({
       orderNo: r.orderNo,
       customer: r.customer,
       caseName: r.caseName,
       stationNo: m.stationNo,
-      stationName: machineNames.get(m.stationNo) ?? m.name,
+      stationName: m.ownName ? m.name : (machineNames.get(m.stationNo) ?? m.name),
       kind: m.kind,
       state: "machine",
       since: r.since,

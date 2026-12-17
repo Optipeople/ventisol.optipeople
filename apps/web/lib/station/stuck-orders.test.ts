@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, testClaims, type TestDb } from "@/lib/db/testing";
 import { IN_PROGRESS_ORDERS, NOW, seedConfig, seedOctober } from "@/lib/reports/test-support";
-import { getStuckOrders, listStuckOrders } from "./stuck-orders";
+import { KMW_DATA_START, getStuckOrders, listStuckOrders } from "./stuck-orders";
 
 let db: TestDb;
 
@@ -81,5 +81,54 @@ describe("stuck orders", () => {
       arrivedAt: "2026-11-12T08:00:00.000Z",
       elements: null,
     });
+  });
+  it("a pass that ended in hold is its own state, not paused", async () => {
+    await db.withService(async (tx) => {
+      await tx.query(
+        `update core.station_intervals set status = 'done', end_event = 'hold', end_at = '2026-11-16T10:30:00Z'
+          where order_no = 50006 and station_no = 2`
+      );
+    });
+    const rows = await getStuckOrders({ now: NOW, thresholdHours: 0.25 });
+    expect(rows.find((r) => r.orderNo === 50006)).toMatchObject({ stationNo: 2, state: "hold" });
+  });
+
+  /** 50008 at an open machine step only (no station pass). */
+  const atMachine = (step: string, startAt: string, endAt: string | null) =>
+    db.withService(async (tx) => {
+      await tx.query(
+        `insert into config.stations (station_no, name, kind, sort_order) values (902, 'KMW Svejser', 'machine', -11), (904, 'KMW Buffer', 'buffer', -10)
+         on conflict (station_no) do nothing`
+      );
+      await tx.query("delete from core.station_intervals where order_no = 50008");
+      await tx.query("update core.orders set current_step = $1 where order_no = 50008", [step]);
+      await tx.query(
+        "update core.order_steps set is_open = true, start_at = $2, end_at = $3 where order_no = 50008 and step = $1",
+        [step, startAt, endAt]
+      );
+    });
+
+  it("a buffer step whose parts have all left the buffer (end_at set) is not stuck", async () => {
+    await atMachine("buffer", "2026-11-12T08:00:00Z", "2026-11-13T08:00:00Z");
+    expect(await getStuckOrders({ now: NOW })).toEqual([]);
+  });
+
+  it("wait_kmw/kmw only from KMW_DATA_START on, wait_kmw labelled Venter før KMW: earlier ones never got welds recorded", async () => {
+    expect(new Date(KMW_DATA_START).toISOString()).toBe("2026-12-01T00:00:00.000Z");
+    const later = Date.parse("2026-12-20T12:00:00Z");
+
+    await atMachine("wait_kmw", "2026-11-30T23:00:00Z", null);
+    expect((await getStuckOrders({ now: later })).filter((r) => r.orderNo === 50008)).toEqual([]);
+
+    await atMachine("wait_kmw", "2026-12-01T06:00:00Z", null);
+    expect((await getStuckOrders({ now: later })).filter((r) => r.orderNo === 50008)).toMatchObject([
+      { stationNo: 902, stationName: "Venter før KMW", kind: "machine", state: "machine" },
+    ]);
+
+    // A real kmw step keeps the station's name.
+    await atMachine("kmw", "2026-12-01T06:00:00Z", null);
+    expect((await getStuckOrders({ now: later })).filter((r) => r.orderNo === 50008)).toMatchObject([
+      { stationNo: 902, stationName: "KMW Svejser", state: "machine" },
+    ]);
   });
 });

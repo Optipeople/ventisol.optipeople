@@ -3,9 +3,9 @@ using Ventisol.Station.Core;
 
 namespace Ventisol.Station.ViewModels;
 
-// Kind: the machine marker, "Maskine" / "Buffer", or empty for a station. Elements: "3 elem." or empty.
+// Hold: "På hold" / "På hold · glemt?", or empty. Elements: "3 elem." or empty.
 // Hours: how long, in whole hours, for the summary row's span when the row is folded.
-public sealed record StuckOrderRow(string Order, string Customer, string Station, string Kind, string Elements, string Duration, string Since, int Hours);
+public sealed record StuckOrderRow(string Order, string Customer, string Station, string Hold, string Elements, string Duration, string Since, int Hours);
 
 // "Fastlåste ordrer": orders that have sat at one station or machine over a day, for the production
 // manager's screen. The window polls the portal and hands the list in (Show); Update keeps the ages
@@ -40,7 +40,7 @@ public sealed partial class StuckOrdersWidget(WidgetSpec spec) : WidgetViewModel
             o.OrderNo,
             o.Customer ?? "",
             o.StationName,
-            StuckOrders.KindText(o.Kind),
+            StuckOrders.HoldText(o, now),
             StuckOrders.ElementsText(o.Elements),
             StuckOrders.Duration(o.Age(now)),
             StuckOrders.SinceText(o.Since),
