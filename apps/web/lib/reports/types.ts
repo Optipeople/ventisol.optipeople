@@ -888,14 +888,16 @@ export interface CapacityPlan {
   openOrdersDue: number;
 }
 
-/** One week of /kapacitet: elements due against measured element capacity. */
+/** One week of /kapacitet: elements due against the fixed KMW Weld capacity. */
 export interface CapacityWeek {
   /** Monday. */
   weekStart: Day;
   isoWeek: number;
   /** Calendar shift time of the week, closed days removed. */
   shiftSeconds: number;
-  /** elementsPerShiftHour × the week's shift hours, 1 decimal; null when no rate was measured. */
+  /** Days with shift time that are not closed. */
+  workingDays: number;
+  /** elementsPerDay × workingDays; null when the setting is missing. */
   capacityElements: number | null;
   /** Elements due this week minus those already finished on started orders; overdue orders count in the first week. */
   loadElements: number;
@@ -929,15 +931,8 @@ export interface CapacityWeeks {
   from: Day;
   weeks: CapacityWeek[];
   orders: CapacityOrder[];
-  /** Elements through the final assembly step per shift hour; null when nothing could be measured. */
-  elementsPerShiftHour: number | null;
-  /** The window the rate was measured over: 8 full weeks before the current week, from scanning go-live on. */
-  rateFrom: Day;
-  rateTo: Day;
-  /** Elements counted in that window; null when nothing could be measured. */
-  rateElements: number | null;
-  /** Shift time of that window; null when nothing could be measured. */
-  rateShiftSeconds: number | null;
+  /** Elements KMW Weld makes per working day (config.settings weld_capacity_per_day); null when missing. */
+  elementsPerDay: number | null;
 }
 
 export interface StaffingDay {

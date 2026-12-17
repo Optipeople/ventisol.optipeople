@@ -220,13 +220,13 @@ export const capacityWeeksParams = z.object({
   /** Any day of the first week. Default: today. */
   day: daySchema.optional(),
   weeks: z.number().int().min(1).max(12).default(6),
-  /** "Now", for today and the rate window (the 8 full weeks before this week). Default: the clock. */
+  /** "Now", for today (overdue orders). Default: the clock. */
   now: nowSchema.optional(),
 });
 
 /**
- * Elements due per week against the elements the factory measurably makes
- * in the week's shift time (/kapacitet). Elements only, no calculated times,
+ * Elements due per week against the elements KMW Weld, the bottleneck, can
+ * make in the week's working days (/kapacitet). Elements only, no calculated times,
  * so every role that sees /ugeplan may see it. Definitions: the header of
  * rpt.capacity_weeks.
  */
@@ -249,11 +249,7 @@ export async function getCapacityWeeks(
       from: r.from,
       weeks: r.weeks.map((w) => ({ ...w, capacityElements: num(w.capacityElements) })),
       orders: r.orders,
-      elementsPerShiftHour: num(r.elementsPerShiftHour),
-      rateFrom: r.rateFrom,
-      rateTo: r.rateTo,
-      rateElements: num(r.rateElements),
-      rateShiftSeconds: num(r.rateShiftSeconds),
+      elementsPerDay: num(r.elementsPerDay),
     };
   });
 }

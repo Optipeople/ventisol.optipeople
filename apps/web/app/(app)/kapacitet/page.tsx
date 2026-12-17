@@ -3,7 +3,7 @@ import { EmptyState, Note, PageHeader, PageShell, SectionCard, SectionTitle } fr
 import { WeekNav } from "@/components/weekplan/week-nav";
 import { requireCapability } from "@/lib/auth";
 import { formatNumber, getCapacityWeeks, type CapacityWeeks } from "@/lib/reports";
-import { dayKey, isoWeek, requestTime } from "@/lib/time";
+import { dayKey, requestTime } from "@/lib/time";
 import {
   mondayOf,
   parseWeekParam,
@@ -21,22 +21,19 @@ export const metadata: Metadata = { title: "Kapacitet" };
 /** Weeks shown from the picked week on. */
 const WEEKS = 6;
 
-const rateFormat = new Intl.NumberFormat("da-DK", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-
 const hrefFor = (w: PlanWeek) => `/kapacitet?uge=${weekParam(w)}`;
 
-/** "12,4 elementer pr. vagttime, målt uge 43 til 50." */
+/** "Kapacitet: 120 elementer pr. arbejdsdag (KMW svejsning)." */
 function rateText(data: CapacityWeeks): string {
-  if (data.elementsPerShiftHour == null) {
-    return `Ingen målt takt endnu i uge ${isoWeek(data.rateFrom)} til ${isoWeek(data.rateTo)}, så kapaciteten kan ikke regnes ud.`;
-  }
-  return `${rateFormat.format(data.elementsPerShiftHour)} elementer pr. vagttime, målt uge ${isoWeek(data.rateFrom)} til ${isoWeek(data.rateTo)}.`;
+  if (data.elementsPerDay == null) return "Kapaciteten pr. arbejdsdag er ikke sat.";
+  return `Kapacitet: ${formatNumber(data.elementsPerDay)} elementer pr. arbejdsdag (KMW svejsning).`;
 }
 
 // Order load against capacity for the whole factory, week by week, in
 // elements (docs/plan-capacity-view.md, "Decided"). Load is the elements on
-// orders due in the week, minus those already finished. Capacity is the
-// measured elements per shift hour times the week's shift hours. Figures from
+// orders due in the week, minus those already finished. Capacity is fixed:
+// KMW Weld, the bottleneck, makes config.settings weld_capacity_per_day
+// elements (120) per working day, times the week's working days. Figures from
 // lib/reports (getCapacityWeeks). The week is in the URL: ?uge=2026-51.
 export default async function CapacityPage({
   searchParams,

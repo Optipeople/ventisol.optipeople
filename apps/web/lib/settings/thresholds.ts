@@ -1,7 +1,8 @@
 // The threshold values in config.settings: what counts as late, slow, a long
-// dwell and a standstill, plus the two assumptions (Schirmer minutes per
-// batch, buffer capacity). The keys and their meaning are those seeded in
-// supabase/migrations/20261116100000_foundation.sql.
+// dwell and a standstill, plus the assumptions (Schirmer minutes per batch,
+// buffer capacity, KMW Weld capacity per working day). The keys and their
+// meaning are those seeded in supabase/migrations/20261116100000_foundation.sql
+// and 20261217120000_weld_capacity.sql.
 
 import { withUser, type Claims } from "@/lib/db";
 import { fail, INVALID_MESSAGE, OK, runWrite, type ActionResult } from "./result";
@@ -72,6 +73,14 @@ export const THRESHOLDS: ReadonlyArray<ThresholdDef> = [
     help: "Hvor mange elementer bufferen før montage kan rumme.",
     min: 1,
     max: 1000,
+  },
+  {
+    key: "weld_capacity_per_day",
+    label: "KMW svejsning, kapacitet pr. arbejdsdag",
+    unit: "elementer",
+    help: "Hvor mange elementer KMW-svejseren, flaskehalsen, kan lave på en arbejdsdag. Giver ugens kapacitet på Kapacitet.",
+    min: 1,
+    max: 10000,
   },
 ];
 

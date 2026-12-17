@@ -322,15 +322,14 @@ describe("getCapacityWeeks", () => {
   it("puts the elements still to make in their delivery week, overdue ones in the first", async () => {
     const c = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 3, now: NOW });
     expect(c.from).toBe("2026-11-16");
-    // The 8 full weeks before NOW's week. Through assembly in it: 50001, 50002,
-    // 50003, 50004 in October and 50009's first element on 12 November.
-    // 40 shift hours a week (Mon-Fri 06-14): 5 / 320 h.
-    expect([c.rateFrom, c.rateTo, c.rateElements, c.rateShiftSeconds]).toEqual(["2026-09-21", "2026-11-15", 5, 320 * 3600]);
-    expect(c.elementsPerShiftHour).toBe(0.016);
-    expect(c.weeks.map((w) => [w.weekStart, w.isoWeek, w.shiftSeconds, w.capacityElements, w.loadElements, w.orders])).toEqual([
-      ["2026-11-16", 47, 144000, 0.6, 2, 2],
-      ["2026-11-23", 48, 144000, 0.6, 3, 2],
-      ["2026-11-30", 49, 144000, 0.6, 0, 0],
+    // KMW Weld: 120 a working day, 5 working days a week (Mon-Fri 06-14).
+    expect(c.elementsPerDay).toBe(120);
+    expect(
+      c.weeks.map((w) => [w.weekStart, w.isoWeek, w.shiftSeconds, w.workingDays, w.capacityElements, w.loadElements, w.orders])
+    ).toEqual([
+      ["2026-11-16", 47, 144000, 5, 600, 2, 2],
+      ["2026-11-23", 48, 144000, 5, 600, 3, 2],
+      ["2026-11-30", 49, 144000, 5, 600, 0, 0],
     ]);
     expect(c.orders).toEqual([
       {
@@ -376,12 +375,22 @@ describe("getCapacityWeeks", () => {
     });
   });
 
-  it("measures the rate from scanning go-live on, and needs a portal role", async () => {
-    // Today 5 October: the window would start 10 August, the first assembly day is 15 September.
-    const c = await getCapacityWeeks(viewer, { weeks: 1, now: local("2026-10-05", "12:00") });
-    expect(c.from).toBe("2026-10-05");
-    // 50005 on 15 September; 14 weekdays of 8 hours.
-    expect([c.rateFrom, c.rateTo, c.rateElements, c.rateShiftSeconds]).toEqual(["2026-09-15", "2026-10-04", 1, 14 * 8 * 3600]);
+  it("takes capacity from the setting times the working days, and needs a portal role", async () => {
+    await db.withService(async (tx) => {
+      await tx.query("insert into config.calendar_closed_days (day, name) values (date '2026-11-18', 'Lukket')");
+      await tx.query("update config.settings set value = '100' where key = 'weld_capacity_per_day'");
+    });
+    const c = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 2, now: NOW });
+    expect(c.elementsPerDay).toBe(100);
+    expect(c.weeks.map((w) => [w.weekStart, w.workingDays, w.capacityElements])).toEqual([
+      ["2026-11-16", 4, 400],
+      ["2026-11-23", 5, 500],
+    ]);
+    // Without the setting there is no capacity; the load is still counted.
+    await db.withService((tx) => tx.query("delete from config.settings where key = 'weld_capacity_per_day'"));
+    const none = await getCapacityWeeks(viewer, { day: "2026-11-18", weeks: 1, now: NOW });
+    expect(none.elementsPerDay).toBeNull();
+    expect(none.weeks.map((w) => [w.workingDays, w.capacityElements, w.loadElements])).toEqual([[4, null, 2]]);
     // The function checks the role itself (it is security definer): another account is refused.
     const stranger = { ...viewer, accountId: "00000000-0000-4000-8000-000000000000" };
     await expect(getCapacityWeeks(stranger, { now: NOW })).rejects.toBeInstanceOf(ReportAccessError);

@@ -128,7 +128,7 @@ describe("getBehind", () => {
     expect(b.orders).toEqual([]);
     expect(b.thisWeek.late + b.thisWeek.atRisk).toBe(0);
     expect(b.leftOutUnreliable).toBe(all.thisWeek.late + all.thisWeek.atRisk);
-    expect([b.lastWeek.reliable, b.thisWeek.reliable, b.capacityEstimated]).toEqual([false, false, true]);
+    expect([b.lastWeek.reliable, b.thisWeek.reliable, b.capacityEstimated]).toEqual([false, false, false]);
   });
 });
 

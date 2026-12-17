@@ -4,17 +4,17 @@
 // critical orders.
 //
 // Definitions:
-//   - capacity: rpt.capacity_weeks' capacity_elements for the week (elements
-//     finished per shift hour over the 8 full weeks before this week, times
-//     the week's shift time). capacityEstimated: that rate window starts
-//     before RELIABLE_DATA_FROM, so the rate is an estimate.
+//   - capacity: rpt.capacity_weeks' capacity_elements for the week (the fixed
+//     KMW Weld capacity per working day times the week's working days).
+//     capacityEstimated: always false now that capacity is fixed, not
+//     measured; kept for the station app.
 //   - last week planned: the elements and orders of rpt.capacity_weeks whose
 //     delivery week is last week (the week's own orders; earlier ones carried
 //     in are not counted; cancelled orders neither). missedOrders: those not packed by last week's
 //     Sunday (still not packed, or packed later).
 //   - finished: elements whose final assembly pass (assembly Out, else
-//     packing Out) lies in the period, counted per element as
-//     rpt.capacity_weeks counts its rate. This week: up to now.
+//     packing Out) lies in the period, counted per element. This week: up to
+//     now.
 //   - this week's load: the elements still to make on the orders of "Ugens
 //     produktion" (getWeekProgress: the week's own orders plus the
 //     recently scanned ones carried over), not packed. remainingCapacity:
@@ -122,7 +122,6 @@ export interface BehindOptions {
 interface CapacityResult {
   weeks: { weekStart: string; capacityElements: number | null; shiftSeconds: number }[];
   orders: { weekStart: string; orderNo: string; deliveryDate: string | null; elements: number }[];
-  rateFrom: string | null;
 }
 
 const SET_CLAIMS_SQL = `
@@ -131,8 +130,8 @@ const SET_CLAIMS_SQL = `
                     true)
     from app.instance i`;
 
-// Elements finished per period, by rpt.capacity_weeks' rule: the pass that
-// ended at the element's assembled_at (else packed_at), on its local day.
+// Elements finished per period: the pass that ended at the element's
+// assembled_at (else packed_at), on its local day.
 // $1 from, $2 to (last week), $3 from, $4 to (this week).
 const FINISHED_SQL = `
   select count(*) filter (where fin.local_day between $1::date and $2::date)::integer as last_week,
@@ -258,7 +257,7 @@ export async function getBehind(now: number = Date.now(), options: BehindOptions
         "select rpt.capacity_weeks($1::date, 2, $2::date) as result",
         [lastStart, today]
       );
-      const capacity = cap?.result ?? { weeks: [], orders: [], rateFrom: null };
+      const capacity = cap?.result ?? { weeks: [], orders: [] };
       const planned = capacity.orders.filter((o) => o.weekStart === lastStart && o.deliveryDate === lastStart);
       const packed = await rows<{ orderNo: string; status: string; packedLocalDay: string | null }>(db, PACKED_SQL, [
         planned.map((o) => o.orderNo),
@@ -330,7 +329,7 @@ export async function getBehind(now: number = Date.now(), options: BehindOptions
   return {
     generatedAt: new Date(now).toISOString(),
     reliableFrom: new Date(reliableFrom).toISOString(),
-    capacityEstimated: capacity.rateFrom == null || capacity.rateFrom < reliableDay,
+    capacityEstimated: false,
     lastWeek: {
       year: lastW.year,
       week: lastW.week,
