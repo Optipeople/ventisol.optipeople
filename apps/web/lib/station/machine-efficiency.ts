@@ -5,10 +5,11 @@
 //
 // The same sources as the machine day on the portal (getMachineDay in
 // lib/reports/machines.ts): rpt.machine_timeline and rpt.machine_counters,
-// clipped with clipMachineTimeline, and the work calendar. Read once for the
-// whole window (the oldest of the last five working days to the end of
-// today) and shaped per day here, so a poll costs four small queries rather
-// than five machine days. core.station_day_facts is not used for `days`: its
+// clipped with clipMachineTimeline, and the work calendar. The counters are
+// read once for the lookback (LOOKBACK_DAYS up to today, to find producing
+// days off the calendar), the timeline once for the oldest of the five days
+// to the end of today; shaped per day here, so a poll costs five small
+// queries rather than five machine days. core.station_day_facts is not used for `days`: its
 // count is not the main counter (Schirmer parts labelled, welder frames) and
 // it has no stopped seconds, so its days would not match today's figures.
 //
@@ -21,12 +22,17 @@
 //     stoppedSeconds are those same in-shift seconds, so the widget's figures
 //     add up; running outside the shifts (overtime) shows in `states` only.
 //   - main counter: mainCounterOf over every counter the machine sent in the
-//     window (snit for Schirmer, welded for the welder, ud for the buffer), so
+//     lookback (snit for Schirmer, welded for the welder, ud for the buffer), so
 //     today and the earlier days count the same thing. Without any counter in
-//     the window, label "Produceret" and zeros.
-//   - working day: a day with a shift block in the work calendar (closed days
-//     excluded). Today is always included, shift or not. Without any shift in
-//     the calendar at all, plain calendar days.
+//     the lookback, label "Produceret" and zeros.
+//   - days: the last five workdays, oldest first, today always last (shift or
+//     not). A workday is a day with a shift block in the work calendar
+//     (closed days excluded), or any other day (weekend, closed) on which the
+//     main counter produced more than 0. Looking back at most LOOKBACK_DAYS.
+//     Without any shift in the calendar at all, plain calendar days. Each
+//     day's `produced` is the whole local day's main-counter total (overtime
+//     hours included); its `availability` is the in-shift one, so null on a
+//     day without shift time.
 //   - state: the period around now, as rpt.today counts machines running: a
 //     period that started by now and ends after now, or one still open that
 //     started less than a day ago with no later period. Otherwise "unknown".
@@ -102,17 +108,35 @@ const NO_COUNTER_LABEL = "Produceret";
 // Pure pieces
 // ---------------------------------------------------------------------------
 
+/** The machine's main counter among the counters it sent; null with none. */
+export function mainCounter(counters: CounterRow[]): string | null {
+  return mainCounterOf([...new Set(counters.map((c) => c.counter))]);
+}
+
+/** The local days on which the main counter produced more than 0. */
+export function producingDays(counters: CounterRow[], main: string | null): Set<string> {
+  const out = new Set<string>();
+  for (const c of counters) if (c.counter === main && c.produced > 0) out.add(dayKey(Date.parse(c.hourStart)));
+  return out;
+}
+
 /**
- * The last `count` working days up to and including `today`, oldest first.
- * Today always; before it days with a shift block, looking back at most
+ * The last `count` workdays up to and including `today`, oldest first. Today
+ * always; before it days with a shift block, and days off the calendar on
+ * which the machine produced (`producing`), looking back at most
  * LOOKBACK_DAYS. A calendar without any shift: plain calendar days.
  */
-export function workingDays(today: string, calendar: WorkCalendar, count = WORKING_DAYS): string[] {
+export function workingDays(
+  today: string,
+  calendar: WorkCalendar,
+  producing: ReadonlySet<string> = new Set(),
+  count = WORKING_DAYS
+): string[] {
   const hasShifts = Object.values(calendar.shifts).some((s) => s.length > 0);
   const out = [today];
   for (let i = 1; i <= LOOKBACK_DAYS && out.length < count; i++) {
     const d = addDays(today, -i);
-    if (!hasShifts || shiftBlocksOn(d, calendar).length > 0) out.push(d);
+    if (!hasShifts || shiftBlocksOn(d, calendar).length > 0 || producing.has(d)) out.push(d);
   }
   return out.reverse();
 }
@@ -220,11 +244,11 @@ export interface ShapeInput {
   name: string;
   now: number;
   calendar: WorkCalendar;
-  /** The working days, oldest first, the last one today. */
+  /** The workdays (workingDays), oldest first, the last one today. */
   days: string[];
   /** rpt.machine_timeline over the days. */
   timeline: TimelineRow[];
-  /** rpt.machine_counters over the days. */
+  /** rpt.machine_counters over the days or longer (the lookback). */
   counters: CounterRow[];
 }
 
@@ -232,7 +256,7 @@ export interface ShapeInput {
 export function shapeMachineEfficiency(input: ShapeInput): MachineEfficiency {
   const { now, calendar, timeline, counters } = input;
   const today = input.days[input.days.length - 1];
-  const main = mainCounterOf([...new Set(counters.map((c) => c.counter))]);
+  const main = mainCounter(counters);
 
   const perDay = input.days.map((day) => {
     const from = dayStart(day);
@@ -297,18 +321,17 @@ export async function getMachineEfficiency(
     );
     if (!station) return null;
     const calendar = await loadCalendar(db);
-    const days = workingDays(today, calendar);
-    const from = new Date(dayStart(days[0]));
     const to = new Date(dayEnd(today));
-    const timeline = await rows<TimelineRow>(
-      db,
-      "select * from rpt.machine_timeline($1::integer, $2::timestamptz, $3::timestamptz)",
-      [stationNo, from, to]
-    );
     const counters = await rows<CounterRow>(
       db,
       "select * from rpt.machine_counters($1::integer, $2::timestamptz, $3::timestamptz)",
-      [stationNo, from, to]
+      [stationNo, new Date(dayStart(addDays(today, -LOOKBACK_DAYS))), to]
+    );
+    const days = workingDays(today, calendar, producingDays(counters, mainCounter(counters)));
+    const timeline = await rows<TimelineRow>(
+      db,
+      "select * from rpt.machine_timeline($1::integer, $2::timestamptz, $3::timestamptz)",
+      [stationNo, new Date(dayStart(days[0])), to]
     );
     return shapeMachineEfficiency({ stationNo, name: station.name, now, calendar, days, timeline, counters });
   });

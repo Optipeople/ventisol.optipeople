@@ -13,6 +13,8 @@ import {
   currentState,
   getMachineEfficiency,
   hourBuckets,
+  mainCounter,
+  producingDays,
   shapeMachineEfficiency,
   shiftAvailability,
   topStops,
@@ -60,7 +62,20 @@ describe("workingDays", () => {
     expect(workingDays("2026-11-14", cal)).toEqual(["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-13", "2026-11-14"]);
   });
   it("calendar days without any shift", () => {
-    expect(workingDays(DAY, { shifts: {}, closedDays: [] }, 3)).toEqual(["2026-11-14", "2026-11-15", DAY]);
+    expect(workingDays(DAY, { shifts: {}, closedDays: [] }, new Set(), 3)).toEqual(["2026-11-14", "2026-11-15", DAY]);
+  });
+  it("a Saturday on which the main counter produced counts; a Sunday that did not is skipped", () => {
+    const counters = [
+      counter("snit", "09:00", 10, 0, "2026-11-14"),
+      counter("snit", "09:00", 0, 0, "2026-11-15"),
+      counter("lot", "10:00", 4, 0, "2026-11-15"),
+    ];
+    const producing = producingDays(counters, mainCounter(counters));
+    expect([...producing]).toEqual(["2026-11-14"]);
+    expect(workingDays(DAY, DEFAULT_CALENDAR, producing)).toEqual(["2026-11-11", "2026-11-12", "2026-11-13", "2026-11-14", DAY]);
+  });
+  it("today last on a Sunday, shift or not", () => {
+    expect(workingDays("2026-11-15", DEFAULT_CALENDAR)).toEqual(["2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-15"]);
   });
 });
 
@@ -153,6 +168,8 @@ describe("shapeMachineEfficiency", () => {
     counter("snit", "07:00", 55),
     counter("lot", "06:00", 3),
     counter("snit", "07:00", 100, 2, "2026-11-13"),
+    counter("snit", "16:00", 7, 0, "2026-11-13"), // overtime on Friday
+    counter("snit", "09:00", 12, 0, "2026-11-14"), // a producing Saturday
   ];
   const r = shapeMachineEfficiency({ stationNo: 901, name: "Schirmer", now: NOW, calendar: DEFAULT_CALENDAR, days, timeline, counters });
 
@@ -186,14 +203,24 @@ describe("shapeMachineEfficiency", () => {
     expect(r.hours).toHaveLength(8);
     expect(r.hours.slice(0, 3).map((h) => h.produced)).toEqual([40, 55, 0]);
   });
-  it("the five working days, the same main counter", () => {
-    expect(r.days).toEqual([
-      { day: "2026-11-10", availability: null, produced: 0 },
+  it("the five workdays: whole-day production, in-shift availability, null on a day without shift", () => {
+    const withSaturday = shapeMachineEfficiency({
+      stationNo: 901,
+      name: "Schirmer",
+      now: NOW,
+      calendar: DEFAULT_CALENDAR,
+      days: workingDays(DAY, DEFAULT_CALENDAR, producingDays(counters, mainCounter(counters))),
+      timeline,
+      counters,
+    });
+    expect(withSaturday.days).toEqual([
       { day: "2026-11-11", availability: null, produced: 0 },
       { day: "2026-11-12", availability: null, produced: 0 },
-      { day: "2026-11-13", availability: 0.75, produced: 100 },
+      { day: "2026-11-13", availability: 0.75, produced: 107 },
+      { day: "2026-11-14", availability: null, produced: 12 },
       { day: DAY, availability: 0.917, produced: 95 },
     ]);
+    expect(r.days.map((d) => d.day)).toEqual(["2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", DAY]);
   });
   it("no counters: the fallback label and zeros", () => {
     const e = shapeMachineEfficiency({ stationNo: 902, name: "KMW Svejser", now: NOW, calendar: DEFAULT_CALENDAR, days, timeline: [], counters: [] });
@@ -241,6 +268,7 @@ beforeEach(async () => {
       ["stop", at("08:00"), at("08:30"), 1800, { reason: "Materialemangel", planned: false }],
       ["counter_hour", at("06:00"), at("07:00"), 40, { counter: "snit", rejected: 1 }],
       ["counter_hour", at("07:00"), at("08:00"), 55, { counter: "snit", rejected: 0 }],
+      ["counter_hour", at("09:00", "2026-11-14"), at("10:00", "2026-11-14"), 8, { counter: "snit", rejected: 0 }],
     ] as const;
     let i = 0;
     for (const [type, start, end, value, payload] of ev) {
@@ -275,7 +303,13 @@ describe("getMachineEfficiency", () => {
       counterLabel: "Dele skåret",
       topStops: [{ reason: "Materialemangel", seconds: 1800, count: 1 }],
     });
-    expect(r?.days.map((d) => d.day)).toEqual(["2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", DAY]);
+    expect(r?.days).toEqual([
+      { day: "2026-11-11", availability: null, produced: 0 },
+      { day: "2026-11-12", availability: null, produced: 0 },
+      { day: "2026-11-13", availability: null, produced: 0 },
+      { day: "2026-11-14", availability: null, produced: 8 },
+      { day: DAY, availability: 0.917, produced: 95 },
+    ]);
   });
   it("null for a station that is no machine or buffer", async () => {
     expect(await getMachineEfficiency(1, NOW)).toBeNull();
