@@ -39,19 +39,19 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Margin="22,18,22,16">
+    <Grid x:Name="Root" Margin="22,18,22,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition x:Name="KpiRow" Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
+            <RowDefinition x:Name="DaysRow" Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Title, and how old the data is once a poll has failed for a while -->
-        <DockPanel Margin="0,0,0,10">
+        <DockPanel x:Name="TitleRow" Margin="0,0,0,10">
             <StackPanel x:Name="Stale" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                 <TextBlock Style="{StaticResource TextBase}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
                            Foreground="{StaticResource Ink3}" VerticalAlignment="Center" Margin="0,1,6,0" Text="&#xE823;" />
@@ -61,8 +61,8 @@
         </DockPanel>
 
         <!-- State chip and since when -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
-            <Border Height="32" CornerRadius="16" Padding="14,0" VerticalAlignment="Center">
+        <StackPanel x:Name="ChipRow" Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
+            <Border x:Name="Chip" Height="32" CornerRadius="16" Padding="14,0" VerticalAlignment="Center">
                 <Border.Style>
                     <Style TargetType="Border">
                         <Setter Property="Background" Value="{StaticResource Rule}" />
@@ -76,7 +76,7 @@
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
-                <TextBlock FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Text="{Binding StateText}">
+                <TextBlock x:Name="ChipText" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Text="{Binding StateText}">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
                             <Setter Property="Foreground" Value="{StaticResource Ink2}" />
@@ -90,12 +90,13 @@
                     </TextBlock.Style>
                 </TextBlock>
             </Border>
-            <TextBlock Style="{StaticResource Figures}" VerticalAlignment="Center" FontSize="18" Margin="12,0,0,0"
+            <TextBlock x:Name="SinceText" Style="{StaticResource Figures}" VerticalAlignment="Center" FontSize="18" Margin="12,0,0,0"
                        Foreground="{StaticResource Ink3}" Text="{Binding SinceText}" />
         </StackPanel>
 
         <!-- The two numbers, laid out at one size and only scaled down -->
-        <!-- Side by side; on a small block stacked (code-behind), so they stay large in a narrow tile -->
+        <!-- Side by side; on a narrow, tall block stacked (code-behind), so they stay large in a narrow tile.
+             On a short block (2 rows on a small screen) this row takes the height left above the band. -->
         <Viewbox x:Name="Kpis" Grid.Row="2" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Top">
             <Grid x:Name="KpiGrid" Width="560">
                 <Grid.RowDefinitions>
@@ -107,12 +108,12 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <StackPanel x:Name="FirstKpi">
-                    <TextBlock Style="{StaticResource Left}" FontSize="17" FontWeight="Bold" Foreground="{StaticResource Ink2}" Text="Tilgængelighed" />
+                    <TextBlock x:Name="FirstLabel" Style="{StaticResource Left}" FontSize="17" FontWeight="Bold" Foreground="{StaticResource Ink2}" Text="Tilgængelighed" />
                     <TextBlock Style="{StaticResource LevelText}" HorizontalAlignment="Left" FontSize="76" Margin="-3,-6,0,0"
                                Text="{Binding AvailabilityText}" />
                 </StackPanel>
                 <StackPanel x:Name="SecondKpi" Grid.Column="1" Margin="16,0,0,0">
-                    <TextBlock Style="{StaticResource Left}" FontSize="17" FontWeight="Bold" Foreground="{StaticResource Ink2}" Text="{Binding CounterLabel}" />
+                    <TextBlock x:Name="SecondLabel" Style="{StaticResource Left}" FontSize="17" FontWeight="Bold" Foreground="{StaticResource Ink2}" Text="{Binding CounterLabel}" />
                     <TextBlock Style="{StaticResource Figures}" HorizontalAlignment="Left" FontSize="76" FontWeight="Bold" Margin="-3,-6,0,0"
                                Text="{Binding ProducedText}" />
                     <TextBlock x:Name="Rejected" Style="{StaticResource Small}" HorizontalAlignment="Left" FontSize="17" Margin="0,-8,0,0"
@@ -127,7 +128,7 @@
 
         <!-- The state band over the shift, with a now marker and the shift's start and end under it -->
         <StackPanel x:Name="BandArea" Grid.Row="4" Margin="0,18,0,0">
-            <Grid Height="24">
+            <Grid x:Name="BandBar" Height="24">
                 <Border Background="{StaticResource Rule}" CornerRadius="3" />
                 <ItemsControl ItemsSource="{Binding Band}" Focusable="False">
                     <ItemsControl.ItemsPanel>
