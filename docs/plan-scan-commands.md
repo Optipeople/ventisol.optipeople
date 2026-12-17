@@ -650,3 +650,35 @@ Portal:
   at another station adds nothing to `paused_seconds`. Pausetid is shown only on a day.
 - `DERIVE_VERSION` in `lib/readmodel/index.ts` forces a full rebuild on the next sync run after a
   change of the derive rules (read-model.md §9).
+
+## 13. Hold one element (2026-12-17)
+
+Ventisol (Glas, "Max i gang" 6): one element must wait (a missing part) while the others go on.
+Hold is per element; the portal does not need to tell it from a break.
+
+| Action | Rows | State |
+|---|---|---|
+| `Hold` on a running row | Out, `Event = Pause` (its ScanId fixed in the app and marked in `held.json`) | on hold: row grey, timer frozen, `på hold siden HH:mm`, button `Fortsæt` |
+| `Fortsæt`, or scan of the element | In, `Event = Resume` (the chain goes on, one record) | running. Refused while the station is on PAUSE (`Pause – scan Start først`) and beyond "Max i gang" |
+| START | none for held | held stay held; only elements paused by PAUSE resume |
+| PAUSE | Out/Pause for the running ones only | held stay held; START after it leaves them |
+| HOLD card | Mark/Hold for held too | session over: held ones end with the rest |
+| Row stop on a held row | Mark/Hold | ends it, record done at its hold |
+| Shift end | none for held | held stay on the station; the rest is ended as before; the session closes |
+| Restart | replay | held vs paused restored (below) |
+
+- State: `PausedElement.Held` (and `PauseScanId`). `SessionState.Paused`, the PAUSE band and
+  `PausedSince` look only at elements paused by PAUSE: holding every element leaves the station
+  Running (new scans start at once). Held elements do not count toward "Max i gang".
+- No new row kinds or Event values: the portal already handles one paused element among running
+  ones (no split time while paused).
+- Replay (`ScanReplay.Replay`, `held`): a paused element is held when its Pause Out's ScanId is in
+  this PC's `held.json` (kept 60 h, past the 36 h read window), or, without a mark, when another
+  element at the station was in progress at that Pause Out and still after it (PAUSE stops all at
+  once, so only a hold leaves one running). Otherwise it is taken as paused by PAUSE: the old
+  behaviour, and the safe side (START or the shift end ends it; no time is counted either way).
+- Limitation: viewers and other PCs have no marks. A hold of the only running element shows there
+  as a PAUSE (grey band) until it is resumed. A held element older than the 36 h window is gone
+  after a restart, as any row older than the window.
+- Enkel and Pakning: unchanged, no hold button (Enkel has no Resume chains; a hold there would be
+  a scan-out). Session with "Max i gang" 1: no rows, so no button; PAUSE does the job.

@@ -112,9 +112,13 @@ As always: scan an element to start it, scan it again to stop it ("Max i gang" a
 
 `docs/plan-scan-commands.md`. Built 2026-11-30.
 
-- **START** (`VS-START`): `Startet` / `Scan elementerne, og Hold når du er færdig`. Nothing is
-  stored. Then each element scanned starts at its own scan (`Startet – 3 i gang`), one row each on
-  the tile. An element scanned with no START starts the session too. Scanning one again scans it out.
+- **Elements before START**: an element scanned with no session open goes on the ready list
+  (`Klar – 1 element` / `Scan Start for at starte tiden`): no clock, nothing stored, a grey row with
+  `klar`. Scanning it again takes it off. "Max i gang" counts ready + in progress.
+- **START** (`VS-START`): every ready element is scanned in (an ordinary In each, 1 ms apart in scan
+  order): `Startet – 3 i gang`. With nothing ready: `Startet` / `Scan elementerne, og Hold når du er
+  færdig`, nothing stored, and each element scanned after it starts at its own scan, one row each on
+  the tile. Scanning one in progress again scans it out.
 - **PAUSE** (`VS-PAUSE`): every element in progress gets an Out with `Event = Pause`. The tile turns
   grey with `PAUSE` and the time on pause (`Pause 0:12:40`); the rows stay with frozen timers. An
   element scanned during the pause is refused: `Pause – scan Start først`.
@@ -125,6 +129,13 @@ As always: scan an element to start it, scan it again to stop it ("Max i gang" a
   `Mark` with `Hold`: `Hold – 3 afsluttet`. With nothing in progress or paused: `Intet i gang`, and an
   open session is closed.
 - A second START or PAUSE does nothing (`Allerede i gang`, `Allerede på pause`).
+- **Hold one element** (row button, "Max i gang" above 1, scan station only): `Hold` on a running
+  row gives that element alone an Out with `Event = Pause` (`På hold`); the row turns grey with
+  `på hold siden 10:42` and `Fortsæt`. `Fortsæt`, or scanning the element, resumes it (`Event =
+  Resume`). START does not resume it, PAUSE and the shift end leave it, HOLD ends it, the row stop
+  ends it with a `Mark` / `Hold`. A held element does not count toward "Max i gang" and never makes
+  the station paused. `held.json` marks the holds this PC wrote so a restart keeps them apart from
+  a PAUSE (`docs/plan-scan-commands.md` §13).
 - The stop button on a paused row ends that element with a `Mark` / `Hold` (`Stoppet manuelt`).
   Changing the Arbejdsform with elements on pause: Opsætning warns, and Gem ends them the same way.
 - A pause and its resume are one work record: its time is the sum of the passes, never the pause.
