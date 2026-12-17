@@ -461,6 +461,26 @@ describe("the order's part path", () => {
     ]);
   });
 
+  it("labelPartPaths: a position-first Schirmer barcode (order 58986) is named like the rest", () => {
+    const path = (code: string) =>
+      ({ barcode: code, position: null, subPosition: null, piece: null, elementTypeName: null }) as unknown as OrderPartPath;
+    const line = (number: number, opening: string) =>
+      ({ number, subNumber: null, fields: [{ opening }] }) as unknown as OrderPosition;
+    const types = [{ id: "terrassedoer", name: "Terrassedør", recognition: { anyOpeningContains: ["terrassedør"] }, active: true }];
+    const out = labelPartPaths(
+      ["250589860101", "240589860101", "120589860101", "230589860101"].map(path),
+      58986,
+      [line(12, "Terrassedør"), line(23, "Terrassedør"), line(24, "Terrassedør"), line(25, "Terrassedør")],
+      types
+    );
+    expect(out.map((p) => [p.barcode, p.position, p.subPosition, p.piece, p.elementTypeName])).toEqual([
+      ["120589860101", 12, 1, 1, "Terrassedør"],
+      ["230589860101", 23, 1, 1, "Terrassedør"],
+      ["240589860101", 24, 1, 1, "Terrassedør"],
+      ["250589860101", 25, 1, 1, "Terrassedør"],
+    ]);
+  });
+
   it("an order without machine events has no path", async () => {
     expect((await getOrderDetail(viewer, { orderNo: 50001, now: NOW }))?.partPaths).toEqual([]);
   });

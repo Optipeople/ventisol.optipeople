@@ -130,6 +130,21 @@ describe("deriveMachineEvents", () => {
     expect(byId["kb:" + iso(at("07:00"))].payload).toMatchObject({ oldestOrderNo: 58550, parts: 30 });
   });
 
+  it("gives a position-first Schirmer barcode the order-first form the stations scan", () => {
+    const events = deriveMachineEvents(
+      raw({
+        schirmerParts: [
+          { partId: "PF", elementBarcode: "250589860101", orderNo: 58986, commission: null, lot: null, barNo: null, partNo: null, lengthMm: null, labelTime: at("06:00"), machineId: null },
+        ],
+        kmwParts: [
+          { partKey: "KF", elementBarcode: "250589860101", orderNo: 58986, partType: null, status: null, enteredBuffer: at("06:41"), leftBuffer: null, station: null, bufferMinutes: null, path: null, machineId: null },
+        ],
+      }),
+      STATIONS
+    );
+    expect(events.map((e) => e.barcode)).toEqual(["058986250101", "058986250101"]);
+  });
+
   it("turns the machine API rows into events of the station with that OptiCloud id", () => {
     const events = deriveMachineEvents(
       raw({

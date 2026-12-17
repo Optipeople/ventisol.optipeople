@@ -132,6 +132,33 @@ export function parseBarcode(barcode: string): BarcodeParts | null {
 }
 
 /**
+ * The element barcode in the order-first form the stations scan (058986250101).
+ * The machine gateways take the first 12 digits of a Schirmer profile label,
+ * and a position-first label (25058986010101: position, 0, order, sub-position,
+ * piece, profile) gives 250589860101: turned around here. The order the row
+ * belongs to settles a code that reads both ways (position below 10); without
+ * it only a code that cannot be order first (no leading 0) is turned. Anything
+ * else comes back as it is.
+ */
+export function elementBarcode(code: string, orderNo?: number | null): string;
+export function elementBarcode(code: string | null, orderNo?: number | null): string | null;
+export function elementBarcode(code: string | null, orderNo?: number | null): string | null {
+  if (code == null) return null;
+  const digits = code.trim();
+  if (!/^\d{12}$/.test(digits)) return code;
+  const positionFirst =
+    digits[2] === "0" && digits[3] !== "0" && digits.slice(0, 2) !== "00"
+      ? `0${digits.slice(3, 8)}${digits.slice(0, 2)}${digits.slice(8, 12)}`
+      : null;
+  if (positionFirst == null) return code;
+  if (orderNo != null) {
+    if (digits[0] === "0" && Number(digits.slice(1, 6)) === orderNo) return code;
+    return Number(positionFirst.slice(1, 6)) === orderNo ? positionFirst : code;
+  }
+  return digits[0] !== "0" ? positionFirst : code;
+}
+
+/**
  * "Pos. 5" or "Pos. 5.1". Sub-position 01 is the position itself (as on the
  * label), so SubPosition 2 is ".1", 3 is ".2" and so on.
  */

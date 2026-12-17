@@ -9,6 +9,7 @@
 // Times in are epoch ms (null: unknown); rows out carry ISO strings, as every
 // other derive row.
 
+import { elementBarcode } from "@/lib/scans";
 import { dayEnd, dayStart } from "@/lib/time";
 import { shiftBlocksOn } from "./calendar";
 import { median } from "./station";
@@ -262,7 +263,7 @@ export function deriveMachineEvents(raw: RawMachineData, stations: MachineStatio
       eventType: "part",
       eventAt: iso(p.labelTime),
       orderNo: p.orderNo,
-      barcode: p.elementBarcode,
+      barcode: elementBarcode(p.elementBarcode, p.orderNo),
       value: num(p.lengthMm),
       payload: { lot: p.lot, barNo: p.barNo, partNo: p.partNo, commission: p.commission },
       sourceId: `sp:${p.partId}`,
@@ -282,7 +283,7 @@ export function deriveMachineEvents(raw: RawMachineData, stations: MachineStatio
         endedAt: f.leftWelder != null ? iso(f.leftWelder) : null,
         durationSeconds: durationOf(start, f.leftWelder),
         orderNo: f.orderNo,
-        barcode: f.elementBarcode,
+        barcode: elementBarcode(f.elementBarcode, f.orderNo),
         value: num(f.totalSec),
         payload: {
           result: f.result,
@@ -305,7 +306,7 @@ export function deriveMachineEvents(raw: RawMachineData, stations: MachineStatio
         endedAt: f.bufferInfeed != null ? iso(f.bufferInfeed) : null,
         durationSeconds: durationOf(f.leftWelder, f.bufferInfeed),
         orderNo: f.orderNo,
-        barcode: f.elementBarcode,
+        barcode: elementBarcode(f.elementBarcode, f.orderNo),
         value: Number(f.cleanerSec),
         sourceId: `kc:${f.frameKey}`,
       });
@@ -323,7 +324,7 @@ export function deriveMachineEvents(raw: RawMachineData, stations: MachineStatio
       endedAt: p.leftBuffer != null ? iso(p.leftBuffer) : null,
       durationSeconds: durationOf(p.enteredBuffer, p.leftBuffer),
       orderNo: p.orderNo,
-      barcode: p.elementBarcode,
+      barcode: elementBarcode(p.elementBarcode, p.orderNo),
       value: num(p.bufferMinutes),
       payload: { station: p.station, status: p.status, path: p.path, partType: p.partType },
       sourceId: `kp:${p.partKey}`,

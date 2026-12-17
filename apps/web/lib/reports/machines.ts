@@ -18,7 +18,7 @@ import { positionFor } from "@/lib/orderdoc/position";
 import type { OrderPosition } from "@/lib/orderdoc/types";
 import { loadCalendar } from "@/lib/readmodel/config";
 import { rulesFromConfig } from "@/lib/readmodel/orderinfo";
-import { parseBarcode } from "@/lib/scans";
+import { elementBarcode, parseBarcode } from "@/lib/scans";
 import { dayEnd, dayStart } from "@/lib/time";
 import { getStationDetailRow } from "./stations";
 import {
@@ -258,7 +258,8 @@ export function labelPartPaths(
     if (!partPathLacksLabel(p)) return p;
     let { position, subPosition, piece, elementTypeName: typeName } = p;
     if (position == null) {
-      const parts = parseBarcode(p.barcode);
+      // Events derived before position-first labels were turned around carry them as they came.
+      const parts = parseBarcode(elementBarcode(p.barcode, orderNo));
       if (!parts || parts.orderNo !== orderNo) return p;
       ({ position, subPosition, piece } = parts);
     }

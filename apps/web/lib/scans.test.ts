@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getValue, parseBarcode, parseScanEvent, parseScanRow, parseScanTime, positionLabel, toEndEvent } from "@/lib/scans";
+import { elementBarcode, getValue, parseBarcode, parseScanEvent, parseScanRow, parseScanTime, positionLabel, toEndEvent } from "@/lib/scans";
 import { toRawScan } from "@/lib/sync/scans";
 
 describe("positionLabel", () => {
@@ -10,6 +10,28 @@ describe("positionLabel", () => {
   it("numbers the sub-positions from .1", () => {
     expect(positionLabel(5, 2)).toBe("Pos. 5.1");
     expect(positionLabel(5, 3)).toBe("Pos. 5.2");
+  });
+});
+
+describe("elementBarcode", () => {
+  it("turns the first 12 digits of a position-first Schirmer label to order first (order 58986)", () => {
+    for (const [code, pos] of [["250589860101", "25"], ["240589860101", "24"], ["120589860101", "12"], ["230589860101", "23"]]) {
+      expect(elementBarcode(code, 58986)).toBe(`058986${pos}0101`);
+      expect(elementBarcode(code)).toBe(`058986${pos}0101`);
+      expect(parseBarcode(elementBarcode(code, 58986))).toEqual({ orderNo: 58986, position: Number(pos), subPosition: 1, piece: 1 });
+    }
+  });
+  it("settles a position below 10 by the order of the row", () => {
+    expect(elementBarcode("030588300101", 58830)).toBe("058830030101");
+    expect(elementBarcode("030588300101", 30588)).toBe("030588300101");
+    expect(elementBarcode("030588300101")).toBe("030588300101");
+  });
+  it("leaves an order-first code and anything else as it is", () => {
+    expect(elementBarcode("058986250101", 58986)).toBe("058986250101");
+    expect(elementBarcode("058986250101")).toBe("058986250101");
+    expect(elementBarcode("002634010301", 2634)).toBe("002634010301");
+    expect(elementBarcode("ABC", 58986)).toBe("ABC");
+    expect(elementBarcode(null, 58986)).toBeNull();
   });
 });
 
