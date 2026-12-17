@@ -2,6 +2,6 @@
 
 import { StationsError } from "@/components/stations/stations-error";
 
-export default function StationsPageError({ error, retry }: { error: unknown; retry: () => void }) {
-  return <StationsError error={error} retry={retry} />;
+export default function StationsPageError({ error }: { error: unknown }) {
+  return <StationsError error={error} />;
 }

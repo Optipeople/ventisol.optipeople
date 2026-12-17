@@ -157,11 +157,24 @@ export function LiveRefresh({
 }
 
 /**
- * On an error page: tries again by itself every minute while on screen and
- * the server answers, so a wall screen does not stay on an error after a
- * short outage. `retry` is the error boundary's own (it re-reads the data).
+ * What an error page's "Prøv igen" does: loads the page again in full. Not
+ * the error boundary's own retry(): that re-fetches the segment from the
+ * deployment the tab was loaded from (Vercel skew protection pins a tab's
+ * server-component requests to it). After a deploy whose migration changed
+ * a database function, that old code fails on the new data every time
+ * (/kapacitet on 17 December: "Not a day: undefined" from the old rateText),
+ * so only a full load, which goes to the live deployment, gets out of it.
  */
-export function AutoRetry({ retry, intervalMs = LIVE_INTERVAL_MS }: { retry: () => void; intervalMs?: number }) {
+export function reloadPage(): void {
+  window.location.reload();
+}
+
+/**
+ * On an error page: loads the page again in full by itself every minute
+ * while on screen and the server answers, so a wall screen does not stay on
+ * an error after a short outage or a deploy (see reloadPage).
+ */
+export function AutoRetry({ intervalMs = LIVE_INTERVAL_MS }: { intervalMs?: number }) {
   useEffect(() => {
     let busy = false;
     let cancelled = false;
@@ -169,7 +182,7 @@ export function AutoRetry({ retry, intervalMs = LIVE_INTERVAL_MS }: { retry: () 
       if (busy || !pageVisible() || !navigator.onLine) return;
       busy = true;
       try {
-        if ((await pingServer()) && !cancelled) retry();
+        if ((await pingServer()) && !cancelled) reloadPage();
       } finally {
         busy = false;
       }
@@ -182,7 +195,7 @@ export function AutoRetry({ retry, intervalMs = LIVE_INTERVAL_MS }: { retry: () 
       window.clearInterval(timer);
       window.removeEventListener("online", onOnline);
     };
-  }, [retry, intervalMs]);
+  }, [intervalMs]);
   return null;
 }
 
