@@ -614,7 +614,10 @@
                 <Popup x:Name="Picker" PlacementTarget="{Binding ElementName=AddButton}" Placement="Bottom" VerticalOffset="8"
                        StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
                     <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="8" BorderBrush="{StaticResource Rule}" BorderThickness="1">
-                        <StackPanel x:Name="PickerItems" MinWidth="280" />
+                        <!-- Scrolls: one entry per station makes the list taller than the screen. -->
+                        <ScrollViewer x:Name="PickerScroll" MaxHeight="600" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
+                            <StackPanel x:Name="PickerItems" MinWidth="280" />
+                        </ScrollViewer>
                     </Border>
                 </Popup>
             </Grid>

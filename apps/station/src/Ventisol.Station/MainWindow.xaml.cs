@@ -1356,6 +1356,8 @@ public partial class MainWindow : Window
     void OnAddWidget(object sender, RoutedEventArgs e)
     {
         if (!Picker.IsOpen) BuildPicker();
+        // Fit the list under the button; it scrolls when there are more entries than room.
+        PickerScroll.MaxHeight = Math.Max(200, ActualHeight - 140);
         Picker.IsOpen = !Picker.IsOpen;
     }
 
