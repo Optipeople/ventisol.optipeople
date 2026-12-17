@@ -39,11 +39,11 @@ export interface ManualProps {
   canEdit: boolean;
 }
 
-/** The last column: the row's menu of manual events. */
+/** The narrow column right after the order number: the row's menu of manual events. */
 function ManualCell({ manual, orderNo, status }: { manual?: ManualProps; orderNo: number; status: ManualOrderStatus }) {
   if (!manual?.canEdit) return null;
   return (
-    <DataTableCell align="right" className="w-[44px]">
+    <DataTableCell className="w-[40px] !px-0 text-center">
       <OrderManualMenu
         orderNo={orderNo}
         status={status}
@@ -55,7 +55,7 @@ function ManualCell({ manual, orderNo, status }: { manual?: ManualProps; orderNo
 }
 
 function ManualHeader({ manual }: { manual?: ManualProps }) {
-  return manual?.canEdit ? <DataTableHeader>{""}</DataTableHeader> : null;
+  return manual?.canEdit ? <DataTableHeader className="w-[40px] !px-0">{""}</DataTableHeader> : null;
 }
 
 function Badges({ manual, orderNo }: { manual?: ManualProps; orderNo: number }) {
@@ -124,6 +124,7 @@ export function FinishedOrdersTable({
       <DataTable stickyHeader>
         <DataTableHead>
           {head("order", "Ordre")}
+          <ManualHeader manual={manual} />
           {head("customer", "Kunde")}
           {head("elements", "Elementer", "right")}
           <DataTableHeader>Leveringsuge</DataTableHeader>
@@ -132,12 +133,12 @@ export function FinishedOrdersTable({
           {head("lead", "Gennemløbstid", "right")}
           {head("wait", "Heraf ventetid", "right")}
           {head("status", "Status")}
-          <ManualHeader manual={manual} />
         </DataTableHead>
         <DataTableBody>
           {rows.map((r) => (
             <DataTableRow key={r.orderNo} href={orderHref(r.orderNo, view.clock)}>
               <DataTableCell className="font-bold tabular-nums">{r.orderNo}</DataTableCell>
+              <ManualCell manual={manual} orderNo={r.orderNo} status="packed" />
               <DataTableCell>
                 <Customer customer={r.customer} caseName={r.caseName} />
               </DataTableCell>
@@ -159,7 +160,6 @@ export function FinishedOrdersTable({
                 <DeliveryStatusTag status={r.status} label={r.statusLabel} />
                 <Badges manual={manual} orderNo={r.orderNo} />
               </DataTableCell>
-              <ManualCell manual={manual} orderNo={r.orderNo} status="packed" />
             </DataTableRow>
           ))}
         </DataTableBody>
@@ -180,18 +180,19 @@ export function AllOrdersTable({ rows, view, manual }: { rows: AllOrderRow[]; vi
       <DataTable stickyHeader>
         <DataTableHead>
           {head("order", "Ordre")}
+          <ManualHeader manual={manual} />
           {head("customer", "Kunde")}
           {head("elements", "Elementer", "right")}
           {head("delivery", "Leveringsuge")}
           {head("first_scan", "Start")}
           {head("last_scan", "Seneste scanning")}
           {head("status", "Status")}
-          <ManualHeader manual={manual} />
         </DataTableHead>
         <DataTableBody>
           {rows.map((r) => (
             <DataTableRow key={r.orderNo} href={orderHref(r.orderNo, view.clock)}>
               <DataTableCell className="font-bold tabular-nums">{r.orderNo}</DataTableCell>
+              <ManualCell manual={manual} orderNo={r.orderNo} status={r.status} />
               <DataTableCell>
                 <Customer customer={r.customer} caseName={r.caseName} />
               </DataTableCell>
@@ -217,7 +218,6 @@ export function AllOrdersTable({ rows, view, manual }: { rows: AllOrderRow[]; vi
                 {!r.hasDocument && <span className={muted}>*</span>}
                 <Badges manual={manual} orderNo={r.orderNo} />
               </DataTableCell>
-              <ManualCell manual={manual} orderNo={r.orderNo} status={r.status} />
             </DataTableRow>
           ))}
         </DataTableBody>
@@ -245,6 +245,7 @@ export function InProgressOrdersTable({
       <DataTable stickyHeader>
         <DataTableHead>
           {head("order", "Ordre")}
+          <ManualHeader manual={manual} />
           {head("customer", "Kunde")}
           {head("elements", "Pakket", "right")}
           {head("start", "Start")}
@@ -253,12 +254,12 @@ export function InProgressOrdersTable({
           {head("forecast", "Forventet klar")}
           {head("due", "Leveringsuge")}
           <DataTableHeader>Status</DataTableHeader>
-          <ManualHeader manual={manual} />
         </DataTableHead>
         <DataTableBody>
           {rows.map((r) => (
             <DataTableRow key={r.orderNo} href={orderHref(r.orderNo, view.clock)}>
               <DataTableCell className="font-bold tabular-nums">{r.orderNo}</DataTableCell>
+              <ManualCell manual={manual} orderNo={r.orderNo} status="in_progress" />
               <DataTableCell>
                 <Customer customer={r.customer} caseName={r.caseName} />
               </DataTableCell>
@@ -290,7 +291,6 @@ export function InProgressOrdersTable({
                 <DeliveryStatusTag status={r.status} label={r.statusLabel} />
                 <Badges manual={manual} orderNo={r.orderNo} />
               </DataTableCell>
-              <ManualCell manual={manual} orderNo={r.orderNo} status="in_progress" />
             </DataTableRow>
           ))}
         </DataTableBody>
