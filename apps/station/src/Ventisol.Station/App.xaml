@@ -9,6 +9,8 @@
                 <ResourceDictionary Source="Theme/Widgets.xaml" />
                 <ResourceDictionary Source="Theme/StuckOrdersWidget.xaml" />
                 <ResourceDictionary Source="Theme/MachineEfficiencyWidget.xaml" />
+                <ResourceDictionary Source="Theme/WeekKpisWidget.xaml" />
+                <ResourceDictionary Source="Theme/BehindWidget.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

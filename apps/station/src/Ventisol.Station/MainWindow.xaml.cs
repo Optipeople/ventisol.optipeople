@@ -739,6 +739,8 @@ public partial class MainWindow : Window
         ReadWeek(now);
         ReadStuck(now);
         ReadMachines(now);
+        ReadWeekKpis(now);
+        ReadBehind(now);
     }
 
     protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
@@ -829,6 +831,17 @@ public partial class MainWindow : Window
         {
             if (poll.Last is { } day) machine.Show(day.Data, day.At);
             else poll.At = DateTimeOffset.MinValue;
+        }
+        // And for new "Ugens nøgletal" and "Bagud" widgets.
+        if (widget is WeekKpisWidget kpis)
+        {
+            if (_weekKpisLast is { } k) kpis.Show(k.Data, k.At);
+            else _weekKpisAt = DateTimeOffset.MinValue;
+        }
+        if (widget is BehindWidget behind)
+        {
+            if (_behindLast is { } b) behind.Show(b.Data, b.At);
+            else _behindAt = DateTimeOffset.MinValue;
         }
         return widget;
     }
@@ -1032,6 +1045,128 @@ public partial class MainWindow : Window
     {
         if (data is not null && _machines.TryGetValue(station, out var poll)) poll.Last = (data, at);
         foreach (var w in _vm.Widgets.OfType<MachineEfficiencyWidget>().Where(w => w.Station == station)) w.Show(data, at);
+    }
+
+    // ===== Ugens nøgletal =====
+
+    // Last week against this week, read from the portal this often while such a widget is on the screen;
+    // the same waits as the week after a refused token or with no connection.
+    static readonly TimeSpan WeekKpisEvery = TimeSpan.FromMinutes(5);
+    DateTimeOffset _weekKpisAt = DateTimeOffset.MinValue;
+    TimeSpan _weekKpisWait = WeekKpisEvery;
+    bool _weekKpisReading;
+    PortalError? _weekKpisLogged;
+    (WeekKpis Data, DateTimeOffset At)? _weekKpisLast;
+
+    void ReadWeekKpis(DateTimeOffset now)
+    {
+        if (_weekKpisReading || !_vm.Widgets.OfType<WeekKpisWidget>().Any()) return;
+        // Also when the PC's clock was put back.
+        if (now - _weekKpisAt < _weekKpisWait && now >= _weekKpisAt) return;
+        _weekKpisAt = now;
+        if (_showcase)
+        {
+            ApplyWeekKpis(WeekKpisWidget.Sample(now), now);
+            return;
+        }
+        _weekKpisReading = true;
+        var client = _cloud.Connection?.Client;
+        var portal = _settings.PortalBaseUrl;
+        _ = Task.Run(async () =>
+        {
+            PortalResult<WeekKpis> result;
+            try { result = await WeekKpis.FetchAsync(client, portal); }
+            // The client may be let go of by a reconnect while it reads.
+            catch (Exception ex)
+            {
+                Log.Write($"Ugens nøgletal: kunne ikke læses: {ex.Message}");
+                result = PortalResult<WeekKpis>.Failed(PortalError.Unavailable);
+            }
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _weekKpisReading = false;
+                _weekKpisWait = result.Error switch
+                {
+                    PortalError.Unauthorized => WeekRefusedEvery,
+                    PortalError.NotConnected => WeekNotConnectedEvery,
+                    _ => WeekKpisEvery,
+                };
+                if (result.Error != _weekKpisLogged)
+                {
+                    Log.Write(result.Error is { } e ? $"Ugens nøgletal: {WeekProgressWidget.Why(e)} ({e})" : "Ugens nøgletal: læst fra portalen");
+                    _weekKpisLogged = result.Error;
+                }
+                ApplyWeekKpis(result.Data, DateTimeOffset.Now);
+            });
+        });
+    }
+
+    // Null: the read failed, and the widgets keep the numbers they had.
+    void ApplyWeekKpis(WeekKpis? data, DateTimeOffset at)
+    {
+        if (data is not null) _weekKpisLast = (data, at);
+        foreach (var w in _vm.Widgets.OfType<WeekKpisWidget>()) w.Show(data, at);
+    }
+
+    // ===== Bagud =====
+
+    // Where production is behind, read from the portal this often while such a widget is on the screen;
+    // the same waits as the week after a refused token or with no connection.
+    static readonly TimeSpan BehindEvery = TimeSpan.FromMinutes(3);
+    DateTimeOffset _behindAt = DateTimeOffset.MinValue;
+    TimeSpan _behindWait = BehindEvery;
+    bool _behindReading;
+    PortalError? _behindLogged;
+    (Behind Data, DateTimeOffset At)? _behindLast;
+
+    void ReadBehind(DateTimeOffset now)
+    {
+        if (_behindReading || !_vm.Widgets.OfType<BehindWidget>().Any()) return;
+        // Also when the PC's clock was put back.
+        if (now - _behindAt < _behindWait && now >= _behindAt) return;
+        _behindAt = now;
+        if (_showcase)
+        {
+            ApplyBehind(BehindWidget.Sample(now), now, null);
+            return;
+        }
+        _behindReading = true;
+        var client = _cloud.Connection?.Client;
+        var portal = _settings.PortalBaseUrl;
+        _ = Task.Run(async () =>
+        {
+            PortalResult<Behind> result;
+            try { result = await Behind.FetchAsync(client, portal); }
+            // The client may be let go of by a reconnect while it reads.
+            catch (Exception ex)
+            {
+                Log.Write($"Bagud: kunne ikke læses: {ex.Message}");
+                result = PortalResult<Behind>.Failed(PortalError.Unavailable);
+            }
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _behindReading = false;
+                _behindWait = result.Error switch
+                {
+                    PortalError.Unauthorized => WeekRefusedEvery,
+                    PortalError.NotConnected => WeekNotConnectedEvery,
+                    _ => BehindEvery,
+                };
+                if (result.Error != _behindLogged)
+                {
+                    Log.Write(result.Error is { } e ? $"Bagud: {WeekProgressWidget.Why(e)} ({e})" : "Bagud: læst fra portalen");
+                    _behindLogged = result.Error;
+                }
+                ApplyBehind(result.Data, DateTimeOffset.Now, result.Error is { } err ? WeekProgressWidget.Why(err) : null);
+            });
+        });
+    }
+
+    // Null data: the read failed, and the widgets keep what they had; why says what went wrong.
+    void ApplyBehind(Behind? data, DateTimeOffset at, string? why)
+    {
+        if (data is not null) _behindLast = (data, at);
+        foreach (var w in _vm.Widgets.OfType<BehindWidget>()) w.Show(data, at, why);
     }
 
     // ===== Pakning (docs/plan-packing-checklist.md) =====

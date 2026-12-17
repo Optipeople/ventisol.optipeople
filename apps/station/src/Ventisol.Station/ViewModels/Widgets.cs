@@ -6,7 +6,7 @@ using Ventisol.Station.Core.Cloud;
 namespace Ventisol.Station.ViewModels;
 
 // Saved with the layout as numbers: a new kind goes at the end, or saved layouts load as another.
-public enum WidgetKind { Clock, Kpi, RecentOrders, Document, Packing, WeekProgress, StuckOrders, MachineEfficiency }
+public enum WidgetKind { Clock, Kpi, RecentOrders, Document, Packing, WeekProgress, StuckOrders, MachineEfficiency, WeekKpis, Behind }
 
 // OrdersPacked keeps its name so layouts saved with it still load; it counts orders scanned out at packing.
 public enum KpiMetric { Elements, AverageTime, StationsBusy, OrdersPacked }
@@ -30,6 +30,8 @@ public abstract class WidgetViewModel(WidgetSpec spec) : ObservableObject
         ("Seneste ordrer", WidgetKind.RecentOrders, null, 4, 4),
         ("Ugens produktion", WidgetKind.WeekProgress, null, 6, 6),
         ("Fastlåste ordrer", WidgetKind.StuckOrders, null, 6, 4),
+        ("Ugens nøgletal", WidgetKind.WeekKpis, null, 6, 4),
+        ("Bagud", WidgetKind.Behind, null, 6, 4),
         ("Tal: elementer i dag", WidgetKind.Kpi, KpiMetric.Elements, 3, 2),
         ("Tal: gns. tid pr. station", WidgetKind.Kpi, KpiMetric.AverageTime, 3, 2),
         ("Tal: stationer i gang", WidgetKind.Kpi, KpiMetric.StationsBusy, 3, 2),
@@ -48,6 +50,8 @@ public abstract class WidgetViewModel(WidgetSpec spec) : ObservableObject
         WidgetKind.WeekProgress => new WeekProgressWidget(spec),
         WidgetKind.StuckOrders => new StuckOrdersWidget(spec),
         WidgetKind.MachineEfficiency => new MachineEfficiencyWidget(spec),
+        WidgetKind.WeekKpis => new WeekKpisWidget(spec),
+        WidgetKind.Behind => new BehindWidget(spec),
         _ => new KpiWidget(spec),
     };
 }
