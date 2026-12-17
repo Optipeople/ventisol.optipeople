@@ -24,11 +24,15 @@ export async function GET(request: Request): Promise<Response> {
       rows.map((r) => ({
         orderNo: r.orderNo,
         customer: r.customer ?? undefined,
+        caseName: r.caseName ?? undefined,
         stationNo: r.stationNo,
         stationName: r.stationName,
         kind: r.kind,
+        state: r.state,
         since: r.since,
+        arrivedAt: r.arrivedAt,
         hoursStuck: r.hoursStuck,
+        elements: r.elements,
       })),
       { headers: NO_STORE }
     );
