@@ -16,6 +16,9 @@ const PUBLIC_PATHS = [
   "/reset-password",
   // Vercel Cron sends no cookie; each route checks CRON_SECRET itself.
   "/api/cron",
+  // The station app sends its OptiCloud bearer token, no cookie; each route
+  // checks it itself (lib/station/auth.ts).
+  "/api/station",
 ];
 
 export function proxy(request: NextRequest) {
