@@ -2,7 +2,7 @@
 // so a user who sees an element without a proper type can add one on the spot.
 // Pure: no database, no framework.
 
-import { FALLBACK_ELEMENT_TYPE } from "./element-types";
+import { classifyElementType, FALLBACK_ELEMENT_TYPE, type ElementTypeRule } from "./element-types";
 import { positionFor } from "./position";
 import type { OrderPosition } from "./types";
 
@@ -155,6 +155,28 @@ export function suggestionsForElements(
       byPosition.set(p, suggestion);
     }
     out.set(e.barcode, suggestion);
+  }
+  return out;
+}
+
+/**
+ * A suggestion per position of the list that the configured rules give no
+ * real type: no rule matches, so it would end up as the fallback "andet".
+ * Keyed by the position itself, as a list view has it. `rules` are the
+ * customer's rules in their order, as the classifier takes them.
+ */
+export function suggestionsForPositions(
+  positions: readonly OrderPosition[],
+  rules: readonly ElementTypeRule[],
+  existingIds: Iterable<string> = [],
+): Map<OrderPosition, ElementTypeSuggestion> {
+  const ids = [...existingIds];
+  const out = new Map<OrderPosition, ElementTypeSuggestion>();
+  for (const p of positions) {
+    if (!p || typeof p !== "object" || out.has(p)) continue;
+    const typeId = classifyElementType({ fields: Array.isArray(p.fields) ? p.fields : [] }, rules);
+    if (typeId !== FALLBACK_ELEMENT_TYPE) continue;
+    out.set(p, suggestElementType(p, ids));
   }
   return out;
 }

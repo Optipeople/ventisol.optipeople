@@ -15,9 +15,19 @@ import { documentPdfHref, orderLists } from "@/lib/orders-view/documents";
 import { formatDayTime, formatNumber, NO_DATA } from "@/lib/reports/format";
 import type { OrderDocumentInfo } from "@/lib/reports/types";
 import { formatDisplayDay } from "@/lib/time";
+import type { ElementTypeSuggestion } from "@/lib/orderdoc/suggest-element-type";
+import type { OrderPosition } from "@/lib/orderdoc/types";
+import { CreateElementTypeButton } from "@/components/settings/create-element-type-button";
 import { PdfViewer } from "./pdf-viewer";
 
 const muted = "text-[var(--ds-grey-medium-05)]";
+
+/** For a user who may add element types: a suggested type per position that no rule gives one. */
+export interface AddPositionType {
+  /** Sort order of a new type: after every existing one. */
+  defaultSortOrder: number;
+  suggestions: Map<OrderPosition, ElementTypeSuggestion>;
+}
 
 function size(bytes: number | null): string {
   if (bytes == null) return "";
@@ -29,12 +39,15 @@ export function OrderDocuments({
   documents,
   selected,
   hrefFor,
+  addType,
 }: {
   orderNo: number;
   documents: OrderDocumentInfo[];
   selected: OrderDocumentInfo | null;
   /** The order page with this document chosen. */
   hrefFor: (fileName: string) => string;
+  /** Offers "Opret elementtype" on a position without a real type. Left out, nothing is offered. */
+  addType?: AddPositionType;
 }) {
   if (documents.length === 0 || !selected) {
     return (
@@ -128,7 +141,12 @@ export function OrderDocuments({
       )}
 
       {selected.positions.length + extra.length > 0 && (
-        <PositionsTable positions={selected.positions} extra={extra} extraHref={lists.bs ? hrefFor(lists.bs.fileName) : null} />
+        <PositionsTable
+          positions={selected.positions}
+          extra={extra}
+          extraHref={lists.bs ? hrefFor(lists.bs.fileName) : null}
+          addType={addType}
+        />
       )}
       {extra.length > 0 && lists.bs && (
         <p className={`text-[14px] leading-[21px] ${muted}`}>
@@ -144,11 +162,13 @@ function PositionsTable({
   positions,
   extra,
   extraHref,
+  addType,
 }: {
   positions: OrderDocumentInfo["positions"];
   /** Positions from the order's BS list, shown after the document's own. */
   extra: OrderDocumentInfo["positions"];
   extraHref: string | null;
+  addType?: AddPositionType;
 }) {
   const rows = [...positions.map((p) => ({ p, bs: false })), ...extra.map((p) => ({ p, bs: true }))];
   return (
@@ -173,6 +193,17 @@ function PositionsTable({
                   <Link href={extraHref} scroll={false} className="ml-2 font-normal text-[var(--ds-midnight-green)] hover:underline">
                     BS
                   </Link>
+                )}
+                {addType?.suggestions.has(p) && (
+                  <CreateElementTypeButton
+                    defaultSortOrder={addType.defaultSortOrder}
+                    initial={addType.suggestions.get(p)}
+                    label="Opret elementtype"
+                    title="Opret en elementtype ud fra positionens fag på produktionslisten"
+                    variant="ghost"
+                    size="pill"
+                    className="ml-2"
+                  />
                 )}
               </DataTableCell>
               <DataTableCell>{p.system ?? ""}</DataTableCell>

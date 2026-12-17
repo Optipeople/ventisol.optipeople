@@ -4,7 +4,7 @@ import { EmptyState, KpiRow, KpiTile, PageHeader, PageShell, SectionTitle } from
 import { DeliveryStatusTag } from "@/components/orders/delivery-status-tag";
 import { DeviationNotes } from "@/components/orders/deviation-notes";
 import { OrderManualPanel, type ManualOrderStatus } from "@/components/orders/manual-actions";
-import { OrderDocuments } from "@/components/orders/order-documents";
+import { type AddPositionType, OrderDocuments } from "@/components/orders/order-documents";
 import { type AddElementType, ElementsTable, PassesTable } from "@/components/orders/order-tables";
 import { PackingListPanel } from "@/components/orders/packing-list";
 import { PartPathsTable } from "@/components/orders/part-paths";
@@ -12,7 +12,8 @@ import { RouteGantt, StepsTable } from "@/components/orders/route-gantt";
 import { requireCapability } from "@/lib/auth";
 import type { Claims } from "@/lib/db";
 import { getManualStates, listMoveTargets, NO_MANUAL_STATE } from "@/lib/manual-events";
-import { suggestionsForElements } from "@/lib/orderdoc/suggest-element-type";
+import type { ElementTypeRule } from "@/lib/orderdoc/element-types";
+import { suggestionsForElements, suggestionsForPositions } from "@/lib/orderdoc/suggest-element-type";
 import { orderLists, pickDocument } from "@/lib/orders-view/documents";
 import { packingList } from "@/lib/orders-view/packing";
 import { CLOCK_LABELS, ordersHref } from "@/lib/orders-view/params";
@@ -89,6 +90,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
         wantedDoc={wantedDoc}
         self={self}
         clock={clock}
+        addType={addPositionType(types, documents)}
         manual={<ManualPanel claims={ctx.claims} orderNo={orderNo} status="not_started" canEdit={canEdit} />}
       />
     );
@@ -185,7 +187,13 @@ export default async function OrderPage({ params, searchParams }: { params: Para
       )}
 
       <SectionTitle title="Produktionsliste" aside="3E-listen fra OptiCloud" />
-      <OrderDocuments orderNo={order.orderNo} documents={detail.documents} selected={document} hrefFor={(f) => self(f)} />
+      <OrderDocuments
+        orderNo={order.orderNo}
+        documents={detail.documents}
+        selected={document}
+        hrefFor={(f) => self(f)}
+        addType={addPositionType(types, detail.documents)}
+      />
 
       <p className="mt-6 text-[12px] leading-[18px] text-[var(--ds-grey-medium-05)]">
         Beregnet {formatDayTime(order.computedAt)}.
@@ -200,17 +208,40 @@ export default async function OrderPage({ params, searchParams }: { params: Para
  * built-in rules apply then, and a first type of its own would replace them.
  */
 function addElementType(
-  types: Awaited<ReturnType<typeof listElementTypes>> | null,
+  types: ElementTypes | null,
   elements: OrderElement[],
   positions: OrderPosition[]
 ): AddElementType | undefined {
+  const base = newTypeBase(types);
+  if (!base) return undefined;
+  const suggestions = suggestionsForElements(elements, positions, base.ids);
+  return suggestions.size > 0 ? { defaultSortOrder: base.defaultSortOrder, suggestions } : undefined;
+}
+
+/**
+ * The same on the production list: on the positions that the configured
+ * rules give no type, scanned or not. Covers every document of the order, as
+ * the list shown is the one chosen.
+ */
+function addPositionType(types: ElementTypes | null, documents: OrderDocumentInfo[]): AddPositionType | undefined {
+  const base = newTypeBase(types);
+  if (!base) return undefined;
+  const suggestions = suggestionsForPositions(documents.flatMap((d) => d.positions), base.rules, base.ids);
+  return suggestions.size > 0 ? { defaultSortOrder: base.defaultSortOrder, suggestions } : undefined;
+}
+
+type ElementTypes = Awaited<ReturnType<typeof listElementTypes>>;
+
+/** What a new type starts from, or null when none is offered. */
+function newTypeBase(types: ElementTypes | null): { defaultSortOrder: number; ids: string[]; rules: ElementTypeRule[] } | null {
   // Null: the role may not edit master data.
-  if (!types || !types.some((t) => t.active && t.rule)) return undefined;
-  const suggestions = suggestionsForElements(elements, positions, types.map((t) => t.id));
-  if (suggestions.size === 0) return undefined;
+  if (!types) return null;
+  // The rules as the classifier reads them: the active types' rules in sort order.
+  const rules = types.flatMap((t) => (t.active && t.rule ? [t.rule] : []));
+  if (rules.length === 0) return null;
   // The form takes 0 to 9999.
   const defaultSortOrder = Math.min(9999, types.reduce((max, t) => Math.max(max, t.sortOrder), 0) + 10);
-  return { defaultSortOrder, suggestions };
+  return { defaultSortOrder, ids: types.map((t) => t.id), rules };
 }
 
 /** Markér som pakket, Annullér, Flyt position, and the standing marks with undo. Nothing for a reader with none. */
@@ -245,6 +276,7 @@ function NotStartedOrder({
   wantedDoc,
   self,
   clock,
+  addType,
   manual,
 }: {
   orderNo: number;
@@ -252,6 +284,7 @@ function NotStartedOrder({
   wantedDoc: string | undefined;
   self: (doc?: string) => string;
   clock: Clock | undefined;
+  addType: AddPositionType | undefined;
   manual: React.ReactNode;
 }) {
   const document = pickDocument(documents, wantedDoc);
@@ -277,7 +310,7 @@ function NotStartedOrder({
         <KpiTile label="Elementer" value={pieces > 0 ? formatNumber(pieces) : NO_DATA} hint="Ifølge produktionslisten" />
       </KpiRow>
       <SectionTitle title="Produktionsliste" aside="3E-listen fra OptiCloud" />
-      <OrderDocuments orderNo={orderNo} documents={documents} selected={document} hrefFor={(f) => self(f)} />
+      <OrderDocuments orderNo={orderNo} documents={documents} selected={document} hrefFor={(f) => self(f)} addType={addType} />
     </PageShell>
   );
 }

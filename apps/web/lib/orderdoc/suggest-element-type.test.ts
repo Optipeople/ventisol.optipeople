@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classifyElementType, type ElementTypeRule } from "./element-types";
-import { needsElementType, slugifyElementTypeId, suggestElementType, suggestionsForElements } from "./suggest-element-type";
+import { needsElementType, slugifyElementTypeId, suggestElementType, suggestionsForElements, suggestionsForPositions } from "./suggest-element-type";
 import type { OrderField } from "./types";
 
 const field = (opening: string | null): OrderField => ({
@@ -115,5 +115,43 @@ describe("suggestionsForElements", () => {
     expect([...map.keys()]).toEqual(["a", "b"]);
     expect(map.get("a")).toBe(map.get("b"));
     expect(map.get("a")?.name).toBe("Port 2 fag");
+  });
+});
+
+describe("suggestionsForPositions", () => {
+  type Positions = Parameters<typeof suggestionsForPositions>[0];
+  const rules: ElementTypeRule[] = [
+    { type: "doer", anyOpeningContains: ["dør"] },
+    { type: "vindue-1-fag", noOpeningContains: ["port"], minFields: 1, maxFields: 1 },
+  ];
+
+  it("suggests only for the positions no configured rule gives a type", () => {
+    const positions = [
+      { ...pos(["Facadedør"], "1"), number: 1, subNumber: null },
+      { ...pos(["Fast karm", "Port"], "2"), number: 2, subNumber: null },
+      { ...pos(["Dreje-kip"], "3"), number: 3, subNumber: null },
+      { ...pos([], "4"), number: 4, subNumber: null },
+    ] as unknown as Positions;
+    const map = suggestionsForPositions(positions, rules, ["doer", "vindue-1-fag"]);
+    expect([...map.keys()]).toEqual([positions[1], positions[3]]);
+    expect(map.get(positions[1])).toMatchObject({ id: "port-2-fag", name: "Port 2 fag", minFields: 2, maxFields: 2 });
+    expect(map.get(positions[1])?.basis).toContain("pos. 2 på produktionslisten");
+    expect(map.get(positions[3])).toMatchObject({ name: "Ny elementtype", minFields: null });
+  });
+
+  it("gives like positions the same suggestion, with an id not taken", () => {
+    const positions = [
+      { ...pos(["Port"], "1"), number: 1, subNumber: null },
+      { ...pos(["Port"], "2"), number: 2, subNumber: null },
+    ] as unknown as Positions;
+    const map = suggestionsForPositions(positions, rules, ["port"]);
+    expect(map.get(positions[0])?.id).toBe("port-2");
+    expect(map.get(positions[1])?.id).toBe("port-2");
+  });
+
+  it("reads a position without fields as one with none", () => {
+    const broken = [{ label: "7", number: 7, subNumber: null }] as unknown as Positions;
+    expect(suggestionsForPositions(broken, rules).get(broken[0])?.name).toBe("Ny elementtype");
+    expect(suggestionsForPositions([], rules).size).toBe(0);
   });
 });
