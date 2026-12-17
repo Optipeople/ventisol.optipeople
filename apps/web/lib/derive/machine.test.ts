@@ -309,12 +309,40 @@ describe("steps 1 to 4 from machine events", () => {
     expect(withDoc.order.forecastBasis).toBe("document");
     expect(withDoc.order.forecastReadyAt).not.toBeNull();
 
-    // Only labelled on the Schirmer so far: at Schirmer, then waiting for KMW.
-    const [labelled] = deriveOrders([], [], { now: at("06:20"), calendar: DEFAULT_CALENDAR, machineEvents: [label(at("06:00")), label(at("06:20"))] });
+    // Only labelled on the Schirmer so far: at Schirmer, then waiting for KMW
+    // (KMW data exists from 1 Dec on).
+    const dec = (hhmm: string) => at(hhmm, "2026-12-10");
+    const cut = [label(dec("06:00")), label(dec("06:20"))];
+    const [labelled] = deriveOrders([], [], { now: dec("06:20"), calendar: DEFAULT_CALENDAR, machineEvents: cut });
     expect(labelled.order.currentStep).toBe("schirmer");
-    const [waiting] = deriveOrders([], [], { now: at("07:00"), calendar: DEFAULT_CALENDAR, machineEvents: [label(at("06:00")), label(at("06:20"))] });
+    const [waiting] = deriveOrders([], [], { now: dec("07:00"), calendar: DEFAULT_CALENDAR, machineEvents: cut });
     expect(waiting.order.currentStep).toBe("wait_kmw");
-    expect(step(waiting, "wait_kmw")).toMatchObject({ source: "machine", durationSeconds: 40 * 60, startAt: iso(at("06:20")) });
+    expect(step(waiting, "wait_kmw")).toMatchObject({ source: "machine", durationSeconds: 40 * 60, startAt: iso(dec("06:20")), endAt: iso(dec("07:00")), isOpen: true });
+  });
+
+  it("an unscanned order cut before KMW data began is in no known step, not waiting for KMW", () => {
+    // Cut on 25 Nov, before KMW_DATA_START: welded with no frame record.
+    const nov = (hhmm: string) => at(hhmm, "2026-11-25");
+    const events = [label(nov("06:00")), label(nov("06:20"))];
+    const [d] = deriveOrders([], [], { now: at("12:00", "2026-12-17"), calendar: DEFAULT_CALENDAR, machineEvents: events });
+    expect(d.order).toMatchObject({ status: "in_progress", currentStep: null });
+    expect(step(d, "schirmer")).toMatchObject({ source: "machine", isOpen: false, endAt: iso(nov("06:20")) });
+    // The wait still counts in lead, but has no end and is not open.
+    expect(step(d, "wait_kmw")).toMatchObject({ source: "machine", isOpen: false, startAt: iso(nov("06:20")), endAt: null });
+    expect(d.steps.some((s) => s.isOpen)).toBe(false);
+    expect(leadSum(d, "durationSeconds")).toBe(d.order.elapsedSeconds);
+    expect(leadSum(d, "durationWorkingSeconds")).toBe(d.order.elapsedWorkingSeconds);
+
+    // Still at Schirmer: Schirmer, as before.
+    const [cutting] = deriveOrders([], [], { now: nov("06:20"), calendar: DEFAULT_CALENDAR, machineEvents: events });
+    expect(cutting.order.currentStep).toBe("schirmer");
+    // A weld or buffer record after it: the machine step as before.
+    const [welded] = deriveOrders([], [], { now: at("12:00", "2026-12-17"), calendar: DEFAULT_CALENDAR, machineEvents: [...events, weld(at("06:30", "2026-12-01"), at("06:40", "2026-12-01"))] });
+    expect(welded.order.currentStep).toBe("buffer");
+    // Scanned: the scan rules decide, and the wait before the scan closes.
+    const [scanned] = deriveOrders(pass(nov("08:00"), nov("09:00"), { barcode: el(1), piece: 1 }), [], { now: at("12:00", "2026-12-17"), calendar: DEFAULT_CALENDAR, machineEvents: events });
+    expect(scanned.order.currentStep).not.toBeNull();
+    expect(step(scanned, "wait_kmw")).toMatchObject({ isOpen: false, endAt: iso(nov("08:00")) });
   });
 
   it("keeps a part still in the buffer open on the step (endAt null)", () => {

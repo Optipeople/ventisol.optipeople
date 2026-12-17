@@ -14,6 +14,7 @@ import { endOrNow, pairHistory, type PairedInterval } from "./pairing";
 import {
   DEFAULT_PARAMS,
   isCounted,
+  KMW_DATA_START,
   STEP_KEYS,
   STEP_KIND,
   type DeriveContext,
@@ -382,6 +383,15 @@ function deriveOne(
     { wall: number; working: number }
   >;
 
+  // No scan, cut at Schirmer before KMW data began and nothing after it: the
+  // order was welded unrecorded, so where it is now is unknown (not wait_kmw).
+  const preKmwData =
+    !scanned &&
+    machine?.schirmer != null &&
+    machine.schirmer[1] < KMW_DATA_START &&
+    machine.kmw == null &&
+    machine.buffer == null;
+
   const openAssembly = atStation.some((iv) => iv.stationKind === "assembly");
   // An order with a standing check-out and none of its elements at an assembly
   // station is being loaded at Pakning, whatever is still to come.
@@ -389,9 +399,11 @@ function deriveOne(
   const currentStep: StepKey | null = packed
     ? null
     : !scanned
-      ? lastBucket != null
-        ? BUCKET_STEP[lastBucket]
-        : "schirmer"
+      ? preKmwData && lastBucket === "waitKmw"
+        ? null
+        : lastBucket != null
+          ? BUCKET_STEP[lastBucket]
+          : "schirmer"
       : openAssembly
       ? "assembly"
       : atStation.length > 0 || checkedOutElements.length > 0
@@ -488,12 +500,14 @@ function deriveOne(
       const w = (list: Bucket[], which: "wall" | "working") => sum(list.map((b) => seconds[b][which]));
       const fallback = span(own.buckets);
       const wait = own.buckets.filter((b) => !own.work.includes(b));
+      // Its time still counts in lead, but the step has no known end.
+      const unknownEnd = step === "wait_kmw" && preKmwData;
       return {
         ...base,
         source: "machine",
         countsInLead: true,
         startAt: own.startAt != null ? iso(own.startAt) : fallback.startAt,
-        endAt: own.data ? (own.endAt != null ? iso(own.endAt) : null) : fallback.endAt,
+        endAt: unknownEnd ? null : own.data ? (own.endAt != null ? iso(own.endAt) : null) : fallback.endAt,
         durationSeconds: w(own.buckets, "wall"),
         durationWorkingSeconds: w(own.buckets, "working"),
         workSeconds: w(own.work, "wall"),

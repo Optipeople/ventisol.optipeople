@@ -147,6 +147,13 @@ export interface DeriveContext {
 /** Order numbers below this are machine test data: kept as events, never attached to an order. */
 export const MIN_REAL_ORDER_NO = 1000;
 
+/**
+ * KMW frame data (raw.kmw_frames) starts here. An order cut at Schirmer before
+ * it was welded without a frame record, so with no scan its wait for KMW has no
+ * known end: derive leaves its step unknown instead of Venter før KMW.
+ */
+export const KMW_DATA_START = Date.parse("2026-12-01T00:00:00Z");
+
 export type MachineName = "schirmer" | "kmw_welding" | "kmw_corner_cleaning" | "buffer";
 export type MachineEventType = "part" | "run" | "running" | "stopped" | "stop" | "fill_level" | "counter_hour";
 /** config.stations.kind of a machine station. */

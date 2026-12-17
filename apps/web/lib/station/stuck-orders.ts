@@ -32,6 +32,7 @@
 
 import { z } from "zod";
 import { withService, withUser, type Claims, type Db } from "@/lib/db";
+import { KMW_DATA_START } from "@/lib/derive/types";
 import { nowSchema, rows } from "@/lib/reports/shared";
 
 export type StuckStationKind = "assembly" | "packing" | "machine" | "buffer";
@@ -67,8 +68,8 @@ export const stuckOrdersParams = z.object({
   limit: z.number().int().min(1).max(1000).default(200),
 });
 
-/** KMW frame data (raw.kmw_frames) starts here: wait_kmw/kmw steps that began earlier never got their welds. */
-export const KMW_DATA_START = Date.parse("2026-12-01T00:00:00Z");
+/** KMW frame data starts here: wait_kmw/kmw steps that began earlier never got their welds. */
+export { KMW_DATA_START };
 
 /**
  * Machine route steps and the config.stations row of each (docs/machine-data.md).
