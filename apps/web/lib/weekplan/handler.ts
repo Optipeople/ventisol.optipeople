@@ -40,7 +40,7 @@ export async function productionStatus(db: Db, orderNos: number[]): Promise<Map<
   if (orderNos.length === 0) return map;
   const rows = await db.query<{
     order_no: number;
-    status: "in_progress" | "packed";
+    status: "in_progress" | "packed" | "cancelled";
     elements_expected: number | null;
     elements_packed: number | null;
     packed_local_day: string | null;

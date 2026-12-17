@@ -99,6 +99,16 @@ An order with machine events and no scan yet has a row too: in progress, no elem
 - A later scan reopens the order: packed is derived, not latched. When the document arrives after the fallback said packed, the order is judged again by the document.
 - `missing_elements` lists the document positions not fully packed (`expected`, `seen`, `packed`, `checkedOut`): the source for "pakket ordre med manglende element". Once an expected piece on the order is checked out (`elements_checked_out > 0`; an extra alone does not count, the same rule the export and the order notes read), a position is also listed while it is not fully checked out (an order can't leave Pakning short, so this is the office's list of orders still waiting for pieces). Rows written before the checklist have no `checkedOut` (read it as 0).
 
+### Manual events
+
+Portal users correct an order with manual events (`app.order_manual_events`: kind, user, time, optional note; undone by setting `undone_at`, never deleted). Raw scans are never changed. Derive reads the standing (not undone) ones:
+
+- **packed** ("Markér som pakket"): the order is packed even when the scans don't say so. `packed_source = 'manual'`, `packed_at` the last recorded activity (scan or machine event), or the event's time when there is none. Lead time and `on_time` stay null: the real packing time is unknown. When the scans already say packed, they win and only `manual_status` shows the mark.
+- **cancelled** ("Annullér"): `status = 'cancelled'`. In no list of orders in progress or packed, not stuck, not produced. Wins over the scans.
+- The latest of packed and cancelled stands.
+- **moved** ("Flyt position", a step and maybe a station): as if the order was scanned in there at that time. `current_step` is its step, `current_station_nos` its station, `manual_move_at` its time, `last_scan_at` at least that time. A later scan or machine event takes over.
+- An order with manual events and no scan or machine event has a row too, the events' times standing in for first and last scan.
+
 ### Lead time, work and waiting
 
 - **Lead time (Gennemløbstid)** = `packed_at - start_at`. `lead_seconds` on the wall clock, `lead_working_seconds` in shift time. Null until packed.

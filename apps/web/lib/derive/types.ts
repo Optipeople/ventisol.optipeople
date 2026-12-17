@@ -138,6 +138,34 @@ export interface DeriveContext {
    * derived too. Orders below MIN_REAL_ORDER_NO are test data and ignored.
    */
   machineEvents?: OrderMachineEvent[];
+  /**
+   * The standing (not undone) manual events of the orders handed in
+   * (app.order_manual_events). An order with a manual event and no scan or
+   * machine event is derived too.
+   */
+  manualEvents?: ManualOrderEvent[];
+}
+
+// ---------------------------------------------------------------------------
+// Manual events (app.order_manual_events)
+// ---------------------------------------------------------------------------
+
+/**
+ * packed: "Markér som pakket". cancelled: "Annullér". moved: "Flyt position",
+ * as if the order was scanned in at that step or station at that time.
+ */
+export type ManualEventKind = "packed" | "cancelled" | "moved";
+
+/** One portal user's correction of an order. Raw scans are never changed. */
+export interface ManualOrderEvent {
+  orderNo: number;
+  kind: ManualEventKind;
+  /** When it was set, epoch ms. */
+  at: number;
+  /** moved only: the step the order is put in. */
+  step?: StepKey | null;
+  /** moved only: the station, when the step has one (Station 70). */
+  stationNo?: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -246,7 +274,8 @@ export const STEP_LABELS: Record<StepKey, string> = {
   packing: "Pakning",
 };
 
-export type OrderStatus = "in_progress" | "packed";
+/** cancelled: only by a manual event ("Annullér"); not produced, in no list. */
+export type OrderStatus = "in_progress" | "packed" | "cancelled";
 
 // ---------------------------------------------------------------------------
 // Rows (core.*)
@@ -280,9 +309,21 @@ export interface OrderRow {
   /**
    * How "packed" was decided: the 3E element list, or the scans alone; checklist
    * when, on top of the list, every expected element is checked out at a
-   * Pakning station. Null while not packed.
+   * Pakning station. manual: only a manual "packed" event says so (packedAt
+   * is then the last recorded activity, or the event's time when there is
+   * none; lead time and on time stay unknown). Null while not packed.
    */
-  packedSource: "document" | "scans" | "checklist" | null;
+  packedSource: "document" | "scans" | "checklist" | "manual" | null;
+  /** The latest standing manual packed or cancelled event, or null. */
+  manualStatus: "packed" | "cancelled" | null;
+  /**
+   * A manual move ("Flyt position") later than every scan and machine event:
+   * its time. currentStep is then its step. Null when none, or a real scan
+   * came after it.
+   */
+  manualMoveAt: Iso | null;
+  /** That move's station, when it named one (also in currentStationNos). */
+  manualMoveStationNo: number | null;
   /** Where the expected element count comes from. scans: no document, so only what was seen. */
   expectedSource: "document" | "scans";
   /** From the document. Null without one. */

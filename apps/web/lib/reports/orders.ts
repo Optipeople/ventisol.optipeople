@@ -76,13 +76,14 @@ const IN_PROGRESS_LABELS: Record<DeliveryStatusKey, string> = {
  * rpt.orders_in_progress filters by the same rule.
  */
 export function orderDeliveryStatus(
-  order: { status: "in_progress" | "packed"; onTime: boolean | null; dueAt: string | null; atRisk: boolean | null },
+  order: { status: "in_progress" | "packed" | "cancelled"; onTime: boolean | null; dueAt: string | null; atRisk: boolean | null },
   now: number
 ): { status: DeliveryStatusKey; label: string } {
   if (order.status === "packed") {
     const status: DeliveryStatusKey = order.onTime == null ? "unknown" : order.onTime ? "on_time" : "late";
     return { status, label: FINISHED_LABELS[status] };
   }
+  if (order.status === "cancelled") return { status: "unknown", label: "Annulleret" };
   const status: DeliveryStatusKey =
     order.dueAt != null && Date.parse(order.dueAt) <= now
       ? "late"
@@ -323,6 +324,7 @@ export const ALL_ORDER_STATUS_LABELS: Record<AllOrderStatus, string> = {
   not_started: "Ikke startet",
   in_progress: "I gang",
   packed: "Pakket",
+  cancelled: "Annulleret",
 };
 
 interface AllRaw extends Omit<AllOrderRow, "statusLabel"> {
@@ -331,7 +333,7 @@ interface AllRaw extends Omit<AllOrderRow, "statusLabel"> {
 
 export const allOrdersParams = z.object({
   search: z.string().max(200).optional(),
-  status: z.enum(["not_started", "in_progress", "packed"]).optional(),
+  status: z.enum(["not_started", "in_progress", "packed", "cancelled"]).optional(),
   ...deliveryWeekShape,
   sort: z.enum(["order", "customer", "elements", "delivery", "status", "first_scan", "last_scan"]).default("order"),
   dir: z.enum(["asc", "desc"]).default("desc"),

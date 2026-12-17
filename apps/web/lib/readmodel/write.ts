@@ -32,6 +32,7 @@ import type { ReadModelConfig } from "./config";
 import { mergeBsPositions, pickOrderLists } from "@/lib/orderdoc/order-lists";
 import { orderInfoFromDocument, type SeenElement } from "./orderinfo";
 import { loadOrderMachineEvents, replaceMachineStationDays } from "./machine-write";
+import { loadOrderManualEvents } from "./manual-events";
 
 /**
  * One writer at a time. Every transaction that reads raw.* or core.* in order
@@ -304,6 +305,7 @@ export async function replaceOrders(
   const scans = await loadScans(db, orderNos);
   const infos = await loadOrderInfos(db, orderNos, scans, config.rules);
   const machineEvents = await loadOrderMachineEvents(db, orderNos);
+  const manualEvents = await loadOrderManualEvents(db, orderNos);
   // Every open In of the orders outside the set: at most "Max i gang" per station.
   const others = await db.query<{ station_no: number; start_at: Date }>(
     `select station_no, start_at
@@ -322,6 +324,7 @@ export async function replaceOrders(
     maxOpen: config.maxOpen,
     otherOpenInsByStation,
     machineEvents,
+    manualEvents,
   });
 
   // Elements, intervals and steps go with their order (on delete cascade).

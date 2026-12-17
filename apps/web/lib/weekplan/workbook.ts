@@ -14,7 +14,7 @@ import { ELEMENT_TYPES, type ElementType, type WeekPlan, type WeekPlanOrder } fr
 
 /** What the portal knows of an order's production. */
 export interface ProductionStatus {
-  status: "in_progress" | "packed";
+  status: "in_progress" | "packed" | "cancelled";
   elementsExpected: number | null;
   elementsPacked: number | null;
   /** Copenhagen day the order was packed, "2026-11-20". */
@@ -81,6 +81,7 @@ function displayDay(iso: string): string {
 /** BKS "Prod.": what the portal saw of the order. */
 export function productionText(status: ProductionStatus | undefined): string {
   if (!status) return "Ikke startet";
+  if (status.status === "cancelled") return "Annulleret";
   if (status.status === "packed") return status.packedDay ? `Pakket ${displayDay(status.packedDay)}` : "Pakket";
   const packed = status.elementsPacked ?? 0;
   return status.elementsExpected ? `I gang, ${packed} af ${status.elementsExpected} pakket` : "I gang";

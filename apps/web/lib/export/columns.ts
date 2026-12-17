@@ -85,7 +85,11 @@ function deliveryWeek(year: number | null, week: number | null): string | null {
   return year == null ? `Uge ${week}` : `Uge ${week}, ${year}`;
 }
 
-const ORDER_STATE: Record<"in_progress" | "packed", string> = { in_progress: "I gang", packed: "Pakket" };
+const ORDER_STATE: Record<"in_progress" | "packed" | "cancelled", string> = {
+  in_progress: "I gang",
+  packed: "Pakket",
+  cancelled: "Annulleret",
+};
 
 const SOURCE_LABEL: Record<string, string> = { scans: "Målt", machine: "Målt", assumed: "Antaget", none: "Ingen data endnu" };
 

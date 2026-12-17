@@ -15,6 +15,7 @@ import {
   DEFAULT_PARAMS,
   isCounted,
   KMW_DATA_START,
+  MIN_REAL_ORDER_NO,
   STEP_KEYS,
   STEP_KIND,
   type DeriveContext,
@@ -22,6 +23,7 @@ import {
   type DerivedOrder,
   type ElementRow,
   type ExpectedElement,
+  type ManualOrderEvent,
   type MissingElement,
   type OrderInfo,
   type OrderRow,
@@ -243,7 +245,8 @@ function deriveOne(
   intervals: PairedInterval[],
   info: OrderInfo | null,
   machine: OrderMachine | null,
-  ctx: DeriveContext
+  ctx: DeriveContext,
+  manual: ManualOrderEvent[] = []
 ): DerivedOrder {
   const { now, calendar } = ctx;
   const params = resolveParams(ctx.params);
@@ -328,8 +331,32 @@ function deriveOne(
   // An order with machine events and no scan yet: its machine events stand in
   // for first and last scan (docs/read-model.md §4, Start).
   const scanned = scans.length > 0;
-  const firstScan = scanned ? Math.min(...scans.map((s) => s.time)) : (machine as OrderMachine).firstAt;
-  const lastScan = scanned ? Math.max(...scans.map((s) => s.time)) : (machine as OrderMachine).lastAt;
+  // An order known from manual events only: their times stand in.
+  const manualTimes = manual.map((m) => m.at);
+  const firstScan = scanned
+    ? Math.min(...scans.map((s) => s.time))
+    : machine != null
+      ? machine.firstAt
+      : Math.min(...manualTimes);
+  const lastScan = scanned
+    ? Math.max(...scans.map((s) => s.time))
+    : machine != null
+      ? machine.lastAt
+      : Math.min(...manualTimes);
+  // The last recorded activity (a scan or machine event), null with none.
+  const lastReal = scanned || machine != null ? lastScan : null;
+  // Manual events (docs/read-model.md, Manual events): the latest packed or
+  // cancelled one stands; a move counts only while no scan or machine event
+  // came after it.
+  const latest = (kinds: ManualOrderEvent["kind"][]) =>
+    manual.filter((m) => kinds.includes(m.kind)).sort((a, b) => b.at - a.at)[0] ?? null;
+  const manualStatusEvent = latest(["packed", "cancelled"]);
+  const cancelled = manualStatusEvent?.kind === "cancelled";
+  const moveEvent = latest(["moved"]);
+  const move =
+    moveEvent != null && moveEvent.step != null && (lastReal == null || moveEvent.at > lastReal) && !cancelled
+      ? moveEvent
+      : null;
   let packed: boolean;
   let assemblyComplete: boolean;
   if (hasDocument) {
@@ -344,7 +371,15 @@ function deriveOne(
       now - lastScan >= params.packedQuietSeconds * 1000;
     assemblyComplete = all.length > 0 && all.every((el) => el.assembled);
   }
-  const packedAt = packed ? Math.max(...packedElements.map((el) => el.packedAt as number)) : null;
+  // Packed by a manual event only: at the last recorded activity, or when marked.
+  const scanPacked = packed && !cancelled;
+  const manualPacked = !scanPacked && manualStatusEvent?.kind === "packed";
+  packed = scanPacked || manualPacked;
+  const packedAt = scanPacked
+    ? Math.max(...packedElements.map((el) => el.packedAt as number))
+    : manualPacked
+      ? Math.max(lastReal ?? (manualStatusEvent as ManualOrderEvent).at, firstScan)
+      : null;
   // Every expected element checked out (extras don't count, as on the station).
   const checklistComplete = hasDocument && [...groups.values()].every((g) => inGroup(g, expectedCheckedOut) >= g.quantity);
   const elementsCheckedOut = hasDocument
@@ -356,9 +391,10 @@ function deriveOne(
   // Lead time starts at the first scan, or at the first machine event when
   // that is earlier (docs/machine-data.md §4).
   const scanStart = scanned ? Math.min(firstScan, ...counted.map((iv) => iv.start)) : Infinity;
-  const start = Math.min(scanStart, machine?.firstAt ?? Infinity);
+  const start = Math.min(scanStart, machine?.firstAt ?? Infinity, scanned || machine != null ? Infinity : firstScan);
   const startSource: OrderRow["startSource"] = machine != null && machine.firstAt <= scanStart ? "machine" : "first_scan";
-  const end = Math.max(start, packedAt ?? now);
+  // A cancelled order's span stops at its last activity.
+  const end = Math.max(start, packedAt ?? (cancelled ? lastScan : now));
   const checkoutEnds = counted.filter((iv) => iv.isCheckout && iv.status === "done").map((iv) => iv.end as number);
   const packingSpan: PairedInterval[] =
     checkoutEnds.length > 1
@@ -396,9 +432,11 @@ function deriveOne(
   // An order with a standing check-out and none of its elements at an assembly
   // station is being loaded at Pakning, whatever is still to come.
   // With no scan yet, the machine step the order is in now.
-  const currentStep: StepKey | null = packed
+  const currentStep: StepKey | null = packed || cancelled
     ? null
-    : !scanned
+    : move
+      ? (move.step as StepKey)
+      : !scanned
       ? preKmwData && lastBucket === "waitKmw"
         ? null
         : lastBucket != null
@@ -545,7 +583,7 @@ function deriveOne(
   let forecastRemainingSeconds: number | null = null;
   let forecastBasis: OrderRow["forecastBasis"] = null;
   // With no scan and no document there is nothing to forecast from.
-  if (!packed && ctx.typical && (scanned || hasDocument)) {
+  if (!packed && !cancelled && ctx.typical && (scanned || hasDocument)) {
     const input: ForecastInput = {
       now,
       elements: all.map((el) => {
@@ -571,7 +609,7 @@ function deriveOne(
     }
   }
   let atRisk: boolean | null = null;
-  if (!packed && due) {
+  if (!packed && !cancelled && due) {
     if (now >= due.dueAt) atRisk = true;
     else if (forecastReadyAt != null) atRisk = forecastReadyAt >= due.dueAt;
   }
@@ -605,8 +643,19 @@ function deriveOne(
     deliveryYear: due?.year ?? info?.deliveryYear ?? null,
     deliveryWeek: info?.deliveryWeek ?? null,
     dueAt: due ? iso(due.dueAt) : null,
-    status: packed ? "packed" : "in_progress",
-    packedSource: packed ? (checklistComplete ? "checklist" : hasDocument ? "document" : "scans") : null,
+    status: cancelled ? "cancelled" : packed ? "packed" : "in_progress",
+    packedSource: scanPacked
+      ? checklistComplete
+        ? "checklist"
+        : hasDocument
+          ? "document"
+          : "scans"
+      : manualPacked
+        ? "manual"
+        : null,
+    manualStatus: manualStatusEvent?.kind === "packed" || manualStatusEvent?.kind === "cancelled" ? manualStatusEvent.kind : null,
+    manualMoveAt: move ? iso(move.at) : null,
+    manualMoveStationNo: move?.stationNo ?? null,
     expectedSource: hasDocument ? "document" : "scans",
     elementsExpected: hasDocument ? sum([...groups.values()].map((g) => g.quantity)) : null,
     elementsSeen: all.length,
@@ -615,14 +664,14 @@ function deriveOne(
     elementsCheckedOut,
     missingElements,
     firstScanAt: iso(firstScan),
-    lastScanAt: iso(lastScan),
+    lastScanAt: iso(Math.max(lastScan, move?.at ?? -Infinity)),
     startAt: iso(start),
     startSource,
     packedAt: packedAt != null ? iso(packedAt) : null,
     startLocalDay: dayKey(start),
     packedLocalDay: packedAt != null ? dayKey(packedAt) : null,
-    leadSeconds: packed ? totalSeconds : null,
-    leadWorkingSeconds: packed ? totalWorkingSeconds : null,
+    leadSeconds: scanPacked ? totalSeconds : null,
+    leadWorkingSeconds: scanPacked ? totalWorkingSeconds : null,
     elapsedSeconds: totalSeconds,
     elapsedWorkingSeconds: totalWorkingSeconds,
     workSeconds,
@@ -633,10 +682,17 @@ function deriveOne(
     reworkCount: counted.filter((iv) => (iv.visit ?? 1) > 1).length,
     missingScanOutCount: intervals.filter((iv) => iv.status === "missing_out").length,
     openCount: open.length,
-    onTime: packedAt != null && due ? packedAt < due.dueAt : null,
+    onTime: scanPacked && packedAt != null && due ? packedAt < due.dueAt : null,
     currentStep,
-    currentStationNos: [...new Set(atStation.map((iv) => iv.stationNo))].sort((a, b) => a - b),
-    pausedStationNos: [...new Set(paused.map((iv) => iv.stationNo))]
+    currentStationNos:
+      packed || cancelled
+        ? []
+        : move
+          ? move.stationNo != null
+            ? [move.stationNo]
+            : []
+          : [...new Set(atStation.map((iv) => iv.stationNo))].sort((a, b) => a - b),
+    pausedStationNos: (packed || cancelled || move ? [] : [...new Set(paused.map((iv) => iv.stationNo))])
       .filter((no) => !open.some((iv) => iv.stationNo === no))
       .sort((a, b) => a - b),
     forecastReadyAt: forecastReadyAt != null ? iso(forecastReadyAt) : null,
@@ -757,7 +813,14 @@ export function deriveOrders(scans: Scan[], infos: OrderInfo[], ctx: DeriveConte
     else intervalsByOrder.set(iv.orderNo, [iv]);
   }
   const machineByOrder = machineEventsByOrder(ctx.machineEvents ?? []);
-  return [...new Set([...scansByOrder.keys(), ...machineByOrder.keys()])]
+  const manualByOrder = new Map<number, ManualOrderEvent[]>();
+  for (const m of ctx.manualEvents ?? []) {
+    if (m.orderNo < MIN_REAL_ORDER_NO) continue;
+    const list = manualByOrder.get(m.orderNo);
+    if (list) list.push(m);
+    else manualByOrder.set(m.orderNo, [m]);
+  }
+  return [...new Set([...scansByOrder.keys(), ...machineByOrder.keys(), ...manualByOrder.keys()])]
     .sort((a, b) => a - b)
     .map((orderNo) =>
       deriveOne(
@@ -766,7 +829,8 @@ export function deriveOrders(scans: Scan[], infos: OrderInfo[], ctx: DeriveConte
         intervalsByOrder.get(orderNo) ?? [],
         infoByOrder.get(orderNo) ?? null,
         orderMachine(machineByOrder.get(orderNo) ?? [], ctx.now),
-        ctx
+        ctx,
+        manualByOrder.get(orderNo) ?? []
       )
     );
 }

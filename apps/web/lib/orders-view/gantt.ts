@@ -19,7 +19,7 @@ export interface GanttStepInput {
 }
 
 export interface GanttOrderInput {
-  status: "in_progress" | "packed";
+  status: "in_progress" | "packed" | "cancelled";
   startAt: string;
   packedAt: string | null;
   forecastReadyAt: string | null;

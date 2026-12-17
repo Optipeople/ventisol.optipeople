@@ -475,8 +475,8 @@ export interface InProgressOrderRow {
   computedAt: Iso;
 }
 
-/** not_started: a 3E production list and no scan yet. */
-export type AllOrderStatus = "not_started" | "in_progress" | "packed";
+/** not_started: a 3E production list and no scan yet. cancelled: a manual "Annullér". */
+export type AllOrderStatus = "not_started" | "in_progress" | "packed" | "cancelled";
 
 /** Alle ordrer: one order from the production lists or the scans. */
 export interface AllOrderRow {
@@ -508,7 +508,7 @@ export interface FoundOrder {
   orderNo: number;
   customer: string | null;
   caseName: string | null;
-  status: "in_progress" | "packed";
+  status: "in_progress" | "packed" | "cancelled";
   deliveryYear: number | null;
   deliveryWeek: number | null;
   elementsExpected: number | null;
@@ -628,7 +628,7 @@ export interface OrderStatusSummary {
   orderNo: number;
   customer: string | null;
   caseName: string | null;
-  status: "in_progress" | "packed";
+  status: "in_progress" | "packed" | "cancelled";
   currentLabel: string;
   currentStep: StepKey | null;
   currentStationNos: number[];
@@ -665,7 +665,7 @@ export interface OrderStatusSummary {
 export interface OrderRoute {
   clock: Clock;
   orderNo: number;
-  status: "in_progress" | "packed";
+  status: "in_progress" | "packed" | "cancelled";
   lead: Duration;
   elapsed: Duration;
   work: Duration;
@@ -815,14 +815,14 @@ export interface MissingScanOut {
    * "Stoppet ved vagtskifte 14:00".
    */
   reasonLabel: string;
-  orderStatus: "in_progress" | "packed";
+  orderStatus: "in_progress" | "packed" | "cancelled";
 }
 
 export interface IncompletePackedOrder {
   orderNo: number;
   customer: string | null;
   caseName: string | null;
-  status: "in_progress" | "packed";
+  status: "in_progress" | "packed" | "cancelled";
   deliveryYear: number | null;
   deliveryWeek: number | null;
   elementsExpected: number | null;

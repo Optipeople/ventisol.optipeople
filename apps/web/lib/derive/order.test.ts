@@ -844,3 +844,78 @@ describe("check-outs at Pakning", () => {
     expect(d.intervals.every((iv) => !iv.isCheckout)).toBe(true);
   });
 });
+
+describe("manual events (app.order_manual_events)", () => {
+  // One element through Station 1, nothing at packing: in progress.
+  const scans = [...pass(at("07:00"), at("07:30"), el(1))];
+  const now = at("12:00");
+  const manual = (kind: "packed" | "cancelled" | "moved", when: number, over: Record<string, unknown> = {}) => ({
+    orderNo: 58556,
+    kind,
+    at: when,
+    ...over,
+  });
+
+  it("packed: packed at the last activity, source manual, lead and on time unknown", () => {
+    const d = derive(scans, info(3), ctx(now, { manualEvents: [manual("packed", at("10:00"))] }));
+    expect(d.order.status).toBe("packed");
+    expect(d.order.packedSource).toBe("manual");
+    expect(d.order.manualStatus).toBe("packed");
+    expect(d.order.packedAt).toBe(iso(at("07:30")));
+    expect(d.order.leadSeconds).toBeNull();
+    expect(d.order.onTime).toBeNull();
+    expect(d.order.currentStep).toBeNull();
+    expect(d.order.currentStationNos).toEqual([]);
+    expect(d.order.forecastReadyAt).toBeNull();
+  });
+
+  it("cancelled: its own status, nowhere now, wins over a later packed mark only when later", () => {
+    const c = derive(scans, info(3), ctx(now, { manualEvents: [manual("cancelled", at("10:00"))] }));
+    expect(c.order.status).toBe("cancelled");
+    expect(c.order.packedAt).toBeNull();
+    expect(c.order.currentStep).toBeNull();
+    expect(c.order.atRisk).toBeNull();
+    const p = derive(
+      scans,
+      info(3),
+      ctx(now, { manualEvents: [manual("cancelled", at("10:00")), manual("packed", at("11:00"))] })
+    );
+    expect(p.order.status).toBe("packed");
+  });
+
+  it("moved: at the step and station since the move, until a later scan", () => {
+    const ev = manual("moved", at("10:00"), { step: "packing", stationNo: 7 });
+    const d = derive(scans, info(3), ctx(now, { manualEvents: [ev] }));
+    expect(d.order.status).toBe("in_progress");
+    expect(d.order.currentStep).toBe("packing");
+    expect(d.order.currentStationNos).toEqual([7]);
+    expect(d.order.manualMoveAt).toBe(iso(at("10:00")));
+    expect(d.order.manualMoveStationNo).toBe(7);
+    expect(d.order.lastScanAt).toBe(iso(at("10:00")));
+    expect(step(d, "packing").isOpen).toBe(true);
+
+    const later = [...scans, scan("In", at("11:00"), { ...el(2), ...S2 })];
+    const e = derive(later, info(3), ctx(now, { manualEvents: [ev] }));
+    expect(e.order.manualMoveAt).toBeNull();
+    expect(e.order.currentStationNos).toEqual([2]);
+  });
+
+  it("an order with manual events only gets a row", () => {
+    const [d] = deriveOrders([], [info(3)], ctx(now, { manualEvents: [manual("packed", at("09:00"))] }));
+    expect(d.order.orderNo).toBe(58556);
+    expect(d.order.status).toBe("packed");
+    expect(d.order.packedAt).toBe(iso(at("09:00")));
+    expect(d.order.firstScanAt).toBe(iso(at("09:00")));
+    expect(d.order.elementsSeen).toBe(0);
+    expect(d.order.elapsedSeconds).toBe(0);
+    expect(d.steps).toHaveLength(7);
+  });
+
+  it("scans that say packed win; the mark only shows", () => {
+    const packedScans = [...scans, ...pass(at("08:00"), at("08:10"), { ...el(1), ...PACKING })];
+    const d = derive(packedScans, info(1), ctx(now, { manualEvents: [manual("packed", at("10:00"))] }));
+    expect(d.order.packedSource).toBe("document");
+    expect(d.order.manualStatus).toBe("packed");
+    expect(d.order.leadSeconds).not.toBeNull();
+  });
+});

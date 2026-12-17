@@ -57,6 +57,7 @@ import {
   replaceMachineStationDays,
   replaceOrderMachineEvents,
 } from "./machine-write";
+import { manualOrderNos } from "./manual-events";
 import {
   clockStationDays,
   dayWindows,
@@ -302,7 +303,7 @@ async function recordFailure(name: string, now: number, error: unknown, detail: 
 }
 
 async function apply(
-  kind: "scans" | "documents",
+  kind: "scans" | "documents" | "manual",
   changed: ChangedScan[],
   documentOrders: number[],
   now: number
@@ -388,6 +389,14 @@ export async function applyScanChanges(changed: ChangedScan[], now: number): Pro
 /** Recompute orders whose 3E document arrived or changed (customer, delivery week, expected elements, element types). */
 export async function applyDocumentChanges(orderNos: number[], now: number): Promise<ApplyResult> {
   return apply("documents", [], uniqueSorted(orderNos), now);
+}
+
+/**
+ * Recompute orders whose manual events (app.order_manual_events) were set or
+ * undone. Call after the write has committed, never inside a transaction.
+ */
+export async function applyManualEventChanges(orderNos: number[], now: number): Promise<ApplyResult> {
+  return apply("manual", [], uniqueSorted(orderNos), now);
 }
 
 /** The machine writer's row in app.sync_state. */
@@ -722,12 +731,16 @@ export async function rebuildAll(now: number, options: RebuildOptions = {}): Pro
       });
     }
 
-    // Then every order: scanned, or with machine events.
+    // Then every order: scanned, with machine events, or with manual events.
     const all = await withService(async (db) => {
       const scanned = await db.query<{ order_no: number }>(
         "select distinct order_no from raw.scans where order_no is not null order by order_no"
       );
-      return uniqueSorted([...scanned.map((r) => r.order_no), ...(await machineOrderNos(db))]);
+      return uniqueSorted([
+        ...scanned.map((r) => r.order_no),
+        ...(await machineOrderNos(db)),
+        ...(await manualOrderNos(db)),
+      ]);
     });
 
     if (progress.phase === "orders") {
