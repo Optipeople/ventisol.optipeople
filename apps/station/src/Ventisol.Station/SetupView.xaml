@@ -513,6 +513,12 @@
                             </Border>
                             <Border Style="{StaticResource Row}">
                                 <DockPanel>
+                                    <TextBlock Style="{StaticResource Left}" Width="220" Text="Portal-adresse" />
+                                    <TextBox Text="{Binding PortalBaseUrl, UpdateSourceTrigger=PropertyChanged}" />
+                                </DockPanel>
+                            </Border>
+                            <Border Style="{StaticResource Row}">
+                                <DockPanel>
                                     <TextBlock Style="{StaticResource Left}" Width="220" Text="Brugernavn" />
                                     <TextBox Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}" />
                                 </DockPanel>

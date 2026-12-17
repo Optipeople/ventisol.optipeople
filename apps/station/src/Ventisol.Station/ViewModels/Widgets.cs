@@ -1,9 +1,12 @@
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Ventisol.Station.Core;
+using Ventisol.Station.Core.Cloud;
 
 namespace Ventisol.Station.ViewModels;
 
-public enum WidgetKind { Clock, Kpi, RecentOrders, Document, Packing }
+// Saved with the layout as numbers: a new kind goes at the end, or saved layouts load as another.
+public enum WidgetKind { Clock, Kpi, RecentOrders, Document, Packing, WeekProgress }
 
 // OrdersPacked keeps its name so layouts saved with it still load; it counts orders scanned out at packing.
 public enum KpiMetric { Elements, AverageTime, StationsBusy, OrdersPacked }
@@ -25,6 +28,7 @@ public abstract class WidgetViewModel(WidgetSpec spec) : ObservableObject
     [
         ("Ur", WidgetKind.Clock, null, 3, 2),
         ("Seneste ordrer", WidgetKind.RecentOrders, null, 4, 4),
+        ("Ugens produktion", WidgetKind.WeekProgress, null, 6, 6),
         ("Tal: elementer i dag", WidgetKind.Kpi, KpiMetric.Elements, 3, 2),
         ("Tal: gns. tid pr. station", WidgetKind.Kpi, KpiMetric.AverageTime, 3, 2),
         ("Tal: stationer i gang", WidgetKind.Kpi, KpiMetric.StationsBusy, 3, 2),
@@ -40,6 +44,7 @@ public abstract class WidgetViewModel(WidgetSpec spec) : ObservableObject
         WidgetKind.Packing => new PackingWidget(spec, station?.Invoke(spec.Station ?? 0) is { } s ? new PackingViewModel(s) : null),
         WidgetKind.Clock => new ClockWidget(spec),
         WidgetKind.RecentOrders => new RecentOrdersWidget(spec),
+        WidgetKind.WeekProgress => new WeekProgressWidget(spec),
         _ => new KpiWidget(spec),
     };
 }
@@ -107,6 +112,159 @@ public sealed partial class RecentOrdersWidget(WidgetSpec spec) : WidgetViewMode
             DayReport.Where(o),
             Format.Long(o.Total),
             o.ActiveAt.Count > 0)).ToList();
+        // Only swap the list when something changed, so the rows don't rebuild every second for nothing.
+        if (!rows.SequenceEqual(Rows)) Rows = rows;
+    }
+}
+
+// A row of "Ugens produktion": the texts (WeekBoard.Line) and the bar as two star columns.
+public sealed record WeekRowView(WeekLine Line)
+{
+    public string Order => Line.Order;
+    public string Customer => Line.Customer;
+    public string? Tag => Line.Tag;
+    public bool Carried => Line.Tag is not null;
+    public string Percent => Line.Percent;
+    public string Figure => Line.Figure;
+    public string Status => Line.Status;
+    public WeekLineState State => Line.State;
+    public GridLength ShareDone => new(Line.Share, GridUnitType.Star);
+    public GridLength ShareLeft => new(1 - Line.Share, GridUnitType.Star);
+}
+
+// "Ugens produktion", for the production manager's screen: the orders planned for this ISO week (and
+// those carried over from earlier weeks), each with how far it is, read from the portal by the window
+// (MainWindow.ReadWeek) and handed over with Apply. Keeps the last week it had when a read fails, and
+// says so. Rows that don't fit page round every PageEvery; the view says how many fit (RowsPerPage).
+public sealed partial class WeekProgressWidget(WidgetSpec spec) : WidgetViewModel(spec)
+{
+    public static readonly TimeSpan PageEvery = TimeSpan.FromSeconds(10);
+
+    WeekProgress? _data;
+    PortalError? _error;
+    DateTimeOffset? _updatedAt;
+    bool _loaded;
+    int _page;
+    DateTimeOffset _pageAt = DateTimeOffset.Now;
+    int _rowsPerPage = 8;
+    DateTimeOffset _now = DateTimeOffset.Now;
+
+    [ObservableProperty] public partial string Title { get; private set; } = WeekBoard.Title(WeekProgress.IsoWeek(DateTime.Today).Week);
+    [ObservableProperty] public partial string Short { get; private set; } = $"UGE {WeekProgress.IsoWeek(DateTime.Today).Week}";
+    [ObservableProperty] public partial string Range { get; private set; } = "";
+    [ObservableProperty] public partial string Percent { get; private set; } = "";
+    [ObservableProperty] public partial string ElementsText { get; private set; } = "";
+    [ObservableProperty] public partial string OrdersText { get; private set; } = "";
+    // "Opdateret 10:42", or why the data is old.
+    [ObservableProperty] public partial string Note { get; private set; } = "";
+    [ObservableProperty] public partial bool NoteWarn { get; private set; }
+    // "Side 1 af 3", "" when all fit.
+    [ObservableProperty] public partial string PageText { get; private set; } = "";
+    // Behind the even pace of the week (WeekBoard.Behind).
+    [ObservableProperty] public partial bool IsBehind { get; private set; }
+    [ObservableProperty] public partial bool HasTotals { get; private set; }
+    // In place of the rows: loading, an empty week, or why there is nothing. Null: the rows.
+    [ObservableProperty] public partial string? Message { get; private set; } = "Henter ugeplan…";
+    [ObservableProperty] public partial IReadOnlyList<WeekRowView> Rows { get; private set; } = [];
+    [ObservableProperty] public partial GridLength ShareDone { get; private set; } = new(0, GridUnitType.Star);
+    [ObservableProperty] public partial GridLength ShareLeft { get; private set; } = new(1, GridUnitType.Star);
+    // The even pace: where the week's bar would be by now.
+    [ObservableProperty] public partial GridLength PaceDone { get; private set; } = new(0, GridUnitType.Star);
+    [ObservableProperty] public partial GridLength PaceLeft { get; private set; } = new(1, GridUnitType.Star);
+
+    public int RowsPerPage
+    {
+        get => _rowsPerPage;
+        set
+        {
+            value = Math.Max(1, value);
+            if (value == _rowsPerPage) return;
+            _rowsPerPage = value;
+            ShowRows();
+        }
+    }
+
+    public bool HasData => _data is not null;
+
+    // A read's outcome. A failure keeps the week shown before, with the reason in Note.
+    public void Apply(PortalResult<WeekProgress> result, DateTimeOffset at)
+    {
+        _loaded = true;
+        _error = result.Error;
+        if (result.Data is { } data)
+        {
+            if (_data is null || _data.Year != data.Year || _data.Week != data.Week) { _page = 0; _pageAt = at; }
+            _data = data;
+            _updatedAt = at;
+        }
+        _now = at;
+        ShowHeader();
+        ShowRows();
+    }
+
+    public override void Update(DateTimeOffset now, Kpis kpis, IReadOnlyList<OrderLine> orders)
+    {
+        _now = now;
+        if (now - _pageAt >= PageEvery || now < _pageAt)
+        {
+            _pageAt = now;
+            _page++;
+            ShowRows();
+        }
+        ShowHeader();
+    }
+
+    void ShowHeader()
+    {
+        var data = _data;
+        var week = data?.Week ?? WeekProgress.IsoWeek(_now.LocalDateTime).Week;
+        Title = WeekBoard.Title(week);
+        Short = $"UGE {week}";
+        HasTotals = data is not null;
+        if (data is not null)
+        {
+            var t = data.Totals;
+            Range = WeekBoard.Range(data.WeekStart, data.WeekEnd);
+            Percent = $"{WeekBoard.Percent(t)} %";
+            ElementsText = WeekBoard.Elements(t);
+            OrdersText = WeekBoard.Orders(t);
+            var share = WeekBoard.Share(t);
+            ShareDone = new(share, GridUnitType.Star);
+            ShareLeft = new(1 - share, GridUnitType.Star);
+            var pace = WeekBoard.Elapsed(_now.LocalDateTime, data.WeekStart);
+            PaceDone = new(pace, GridUnitType.Star);
+            PaceLeft = new(1 - pace, GridUnitType.Star);
+            IsBehind = WeekBoard.Behind(t, _now.LocalDateTime, data.WeekStart);
+        }
+        var updated = _updatedAt is { } u ? u.LocalDateTime.ToString("HH':'mm", System.Globalization.CultureInfo.InvariantCulture) : null;
+        (Note, NoteWarn) = (_error, updated) switch
+        {
+            (null, { } at) => ($"Opdateret {at}", false),
+            ({ } e, { } at) => ($"{Why(e)} · data fra {at}", true),
+            ({ } e, null) => (Why(e), true),
+            _ => ("", false),
+        };
+        Message = data is null ? (_loaded && _error is { } err ? Why(err) : "Henter ugeplan…")
+            : data.Orders.Count == 0 ? $"Ingen ordrer i uge {data.Week}"
+            : null;
+    }
+
+    public static string Why(PortalError e) => e switch
+    {
+        PortalError.NoPortal => "Portal-adressen er ikke sat op",
+        PortalError.NotConnected => "Venter på forbindelse til OptiCloud",
+        PortalError.Unauthorized => "Portalen afviser stationens login",
+        PortalError.Rejected or PortalError.BadAnswer => "Uventet svar fra portalen",
+        _ => "Ingen forbindelse til portalen",
+    };
+
+    void ShowRows()
+    {
+        var orders = _data?.Orders ?? [];
+        var (pages, start, count) = WeekBoard.Page(orders.Count, _rowsPerPage, _page);
+        _page %= pages;
+        PageText = pages > 1 ? $"Side {_page + 1} af {pages}" : "";
+        var rows = orders.Skip(start).Take(count).Select(o => new WeekRowView(WeekBoard.Line(o))).ToList();
         // Only swap the list when something changed, so the rows don't rebuild every second for nothing.
         if (!rows.SequenceEqual(Rows)) Rows = rows;
     }

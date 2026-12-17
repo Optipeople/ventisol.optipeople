@@ -736,6 +736,7 @@ public partial class MainWindow : Window
         }
         foreach (var w in _vm.Widgets.OfType<DocumentWidget>()) w.Document.UpdateStatus(now);
         if (now - _orderHistoryAt >= OrderHistoryEvery) ReadOrderHistories(now);
+        ReadWeek(now);
     }
 
     protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
@@ -805,9 +806,85 @@ public partial class MainWindow : Window
         foreach (var w in _vm.Widgets.OfType<DocumentWidget>()) w.Document.Follow(TargetFor(w.Station));
     }
 
-    WidgetViewModel MakeWidget(WidgetSpec spec) =>
-        WidgetViewModel.Create(spec, () => new OrderDocumentViewModel(_documents) { ShowsPages = false },
+    WidgetViewModel MakeWidget(WidgetSpec spec)
+    {
+        var widget = WidgetViewModel.Create(spec, () => new OrderDocumentViewModel(_documents) { ShowsPages = false },
             n => _vm.Stations.FirstOrDefault(s => s.Number == n && s.IsPakning));
+        // A new week widget shows the week read last at once, and the next tick reads it again if it has none.
+        if (widget is WeekProgressWidget week)
+        {
+            if (_weekLast is { } last) week.Apply(last.Result, last.At);
+            else _weekAt = DateTimeOffset.MinValue;
+        }
+        return widget;
+    }
+
+    // ===== Ugens produktion =====
+
+    // The week is read from the portal this often while a week widget is on the screen, and at once when
+    // the ISO week changes. A token the portal turned down is not tried again for a while (it renews the
+    // token each time); with no OptiCloud connection yet it is soon tried again.
+    static readonly TimeSpan WeekEvery = TimeSpan.FromSeconds(60);
+    static readonly TimeSpan WeekRefusedEvery = TimeSpan.FromMinutes(10);
+    static readonly TimeSpan WeekNotConnectedEvery = TimeSpan.FromSeconds(5);
+    DateTimeOffset _weekAt = DateTimeOffset.MinValue;
+    TimeSpan _weekWait = WeekEvery;
+    (int Year, int Week) _weekOf;
+    bool _weekReading;
+    PortalError? _weekLogged;
+    (PortalResult<WeekProgress> Result, DateTimeOffset At)? _weekLast;
+
+    void ReadWeek(DateTimeOffset now)
+    {
+        if (_weekReading || !_vm.Widgets.OfType<WeekProgressWidget>().Any()) return;
+        var week = WeekProgress.IsoWeek(now.LocalDateTime);
+        // Also when the PC's clock was put back.
+        if (week == _weekOf && now - _weekAt < _weekWait && now >= _weekAt) return;
+        _weekAt = now;
+        _weekOf = week;
+        if (_showcase)
+        {
+            ApplyWeek(new PortalResult<WeekProgress>(WeekSamples.Week(now.LocalDateTime), null), now);
+            return;
+        }
+        _weekReading = true;
+        var client = _cloud.Connection?.Client;
+        var portal = _settings.PortalBaseUrl;
+        _ = Task.Run(async () =>
+        {
+            PortalResult<WeekProgress> result;
+            try { result = await PortalClient.WeekProgressAsync(client, portal, week.Year, week.Week); }
+            // The client may be let go of by a reconnect while it reads.
+            catch (Exception ex)
+            {
+                Log.Write($"Ugens produktion: uge {WeekProgress.Query(week.Year, week.Week)} kunne ikke læses: {ex.Message}");
+                result = PortalResult<WeekProgress>.Failed(PortalError.Unavailable);
+            }
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _weekReading = false;
+                _weekWait = result.Error switch
+                {
+                    PortalError.Unauthorized => WeekRefusedEvery,
+                    PortalError.NotConnected => WeekNotConnectedEvery,
+                    _ => WeekEvery,
+                };
+                if (result.Error != _weekLogged)
+                {
+                    Log.Write(result.Error is { } e ? $"Ugens produktion: {WeekProgressWidget.Why(e)} ({e})" : "Ugens produktion: læst fra portalen");
+                    _weekLogged = result.Error;
+                }
+                ApplyWeek(result, DateTimeOffset.Now);
+            });
+        });
+    }
+
+    void ApplyWeek(PortalResult<WeekProgress> result, DateTimeOffset at)
+    {
+        // A failure keeps the week read before, for a widget added after it.
+        if (result.Data is not null || _weekLast is null) _weekLast = (result, at);
+        foreach (var w in _vm.Widgets.OfType<WeekProgressWidget>()) w.Apply(result, at);
+    }
 
     // ===== Pakning (docs/plan-packing-checklist.md) =====
 

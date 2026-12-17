@@ -19,7 +19,8 @@ public static class StationSettingsJson
     sealed record FileStation(int Number, string? CloudName, StationKind Kind, Guid? MachineId, string? ScannerSerial, int MaxActive = 1,
         string? WorkMode = null);
 
-    // PackingSound ("Lyd ved pakning") came with Pakning: a file without it reads as on.
+    // PackingSound ("Lyd ved pakning") came with Pakning: a file without it reads as on. PortalBaseUrl came
+    // with the week widget: a file without it reads as StationSettings.DefaultPortalBaseUrl.
     // The Vagtslut settings came later still: a file without them reads as on, 60 minutes and no standard
     // shift (0 minutes is "not given"). The standard shift's times are "HH:mm" text; one that can't be read
     // makes it none (logged), never the whole file unreadable.
@@ -27,7 +28,8 @@ public static class StationSettingsJson
 
     sealed record FileSettings(int Version, StationMode Mode, string? ApiBaseUrl, Guid? AccountId, string? Username, List<FileStation>? Stations,
         string? DocumentsFolder = null, int MarkAfterHours = StationSettings.DefaultMarkAfterHours,
-        bool? ShiftEndOn = null, int ShiftEndGraceMinutes = 0, FileShift? StandardShift = null, bool? PackingSound = null);
+        bool? ShiftEndOn = null, int ShiftEndGraceMinutes = 0, FileShift? StandardShift = null, bool? PackingSound = null,
+        string? PortalBaseUrl = null);
 
     static readonly JsonSerializerOptions Options = new()
     {
@@ -41,7 +43,7 @@ public static class StationSettingsJson
             [.. s.Stations.Select(t => new FileStation(t.Number, t.Name, t.Kind, t.MachineId, t.ScannerSerial, t.MaxActive, t.WorkMode.ToString()))],
             s.DocumentsFolder, s.MarkAfterHours, s.ShiftEndOn, s.ShiftEndGraceMinutes,
             s.StandardShift is { } shift ? new FileShift(StandardShift.Time(shift.Start), StandardShift.Time(shift.End)) : null,
-            s.PackingSound),
+            s.PackingSound, s.PortalBaseUrl),
         Options);
 
     // Null when the text isn't settings at all; otherwise the settings, made whole (see Normalize).
@@ -79,7 +81,8 @@ public static class StationSettingsJson
                 f.ShiftEndOn ?? true,
                 f.ShiftEndGraceMinutes,
                 standard,
-                f.PackingSound ?? true));
+                f.PackingSound ?? true,
+                f.PortalBaseUrl ?? ""));
         }
         catch (JsonException) { return null; }
         catch (NotSupportedException) { return null; }
@@ -125,13 +128,14 @@ public static class StationSettingsJson
         }
 
         var url = string.IsNullOrWhiteSpace(s.ApiBaseUrl) ? StationSettings.DefaultApiBaseUrl : s.ApiBaseUrl.Trim().TrimEnd('/');
+        var portal = string.IsNullOrWhiteSpace(s.PortalBaseUrl) ? StationSettings.DefaultPortalBaseUrl : s.PortalBaseUrl.Trim().TrimEnd('/');
         var user = string.IsNullOrWhiteSpace(s.Username) ? null : s.Username.Trim();
         var account = s.AccountId == Guid.Empty ? null : s.AccountId;
         var mark = s.MarkAfterHours <= 0 ? StationSettings.DefaultMarkAfterHours : Math.Min(s.MarkAfterHours, StationSettings.MaxMarkAfterHours);
         var grace = s.ShiftEndGraceMinutes <= 0 ? StationSettings.DefaultShiftEndGraceMinutes
             : Math.Clamp(s.ShiftEndGraceMinutes, StationSettings.MinShiftEndGraceMinutes, StationSettings.MaxShiftEndGraceMinutes);
         return new StationSettings(s.Mode, url, account, user, stations, NormalizeFolder(s.DocumentsFolder), mark,
-            s.ShiftEndOn, grace, NormalizeShift(s.StandardShift), s.PackingSound);
+            s.ShiftEndOn, grace, NormalizeShift(s.StandardShift), s.PackingSound, portal);
     }
 
     // Whole minutes; a shift that starts and ends at the same time is none.

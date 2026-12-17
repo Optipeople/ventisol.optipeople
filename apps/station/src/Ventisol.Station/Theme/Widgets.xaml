@@ -44,6 +44,13 @@
         </DataTemplate.Triggers>
     </DataTemplate>
 
+    <!-- "Ugens produktion": the week's orders against the plan (WeekProgressWidgetView) -->
+    <DataTemplate DataType="{x:Type vm:WeekProgressWidget}">
+        <Border Style="{StaticResource WidgetPanel}" Padding="26,22,26,8" ClipToBounds="True">
+            <local:WeekProgressWidgetView />
+        </Border>
+    </DataTemplate>
+
     <!-- One number: what it is, the number, how it is counted -->
     <DataTemplate DataType="{x:Type vm:KpiWidget}">
         <Border Style="{StaticResource WidgetPanel}">

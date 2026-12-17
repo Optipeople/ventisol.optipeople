@@ -36,6 +36,9 @@ public static class SetupRules
         if (ApiUrlProblem(s.ApiBaseUrl) is { } url)
             problems.Add(url == HttpsOnly ? url : "API-adressen skal være en webadresse, fx " + StationSettings.DefaultApiBaseUrl);
 
+        if (ApiUrlProblem(s.PortalBaseUrl) is { } portal)
+            problems.Add(portal == HttpsOnly ? "Portal-adressen skal begynde med https://" : "Portal-adressen skal være en webadresse");
+
         // No name is no problem: a station's name comes from OptiPeople, not from this screen (StationNames).
 
         foreach (var g in s.Stations.Where(t => !string.IsNullOrWhiteSpace(t.ScannerSerial))

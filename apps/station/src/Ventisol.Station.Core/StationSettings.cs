@@ -27,6 +27,8 @@ public sealed record StationSetup(int Number, string Name, StationKind Kind, Gui
 // StandardShift is "Standardvagt", Monday to Friday, used where the machine has no shifts in OptiPeople;
 // null is none (see docs/plan-shift-end.md §3.3). PackingSound is "Lyd ved pakning": a Pakning station
 // plays a short sound when a piece is accepted (docs/plan-packing-checklist.md §6), on by default.
+// PortalBaseUrl is the OptiPeople portal (apps/web), which the "Ugens produktion" widget reads with the
+// OptiCloud token (PortalClient).
 public sealed record StationSettings(
     StationMode Mode,
     string ApiBaseUrl,
@@ -38,9 +40,11 @@ public sealed record StationSettings(
     bool ShiftEndOn = true,
     int ShiftEndGraceMinutes = StationSettings.DefaultShiftEndGraceMinutes,
     StandardShift? StandardShift = null,
-    bool PackingSound = true)
+    bool PackingSound = true,
+    string PortalBaseUrl = StationSettings.DefaultPortalBaseUrl)
 {
     public const string DefaultApiBaseUrl = "https://api.optipeople.dk";
+    public const string DefaultPortalBaseUrl = "https://ventisol.optipeople.dk";
 
     public const int DefaultMarkAfterHours = 4;
     public const int MaxMarkAfterHours = 48;

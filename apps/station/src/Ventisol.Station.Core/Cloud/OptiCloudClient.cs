@@ -276,6 +276,21 @@ public sealed class OptiCloudClient : IDisposable, IMachineOrderApi
         return new RowsPage(rows, d.Int("count"), d.Int("totalPage") ?? d.Int("totalPages"), d.Int("page") ?? page);
     }
 
+    // A GET to another server that takes OptiCloud's token, the portal (PortalClient): url is
+    // absolute. The answer's status and text as they are, not read as OptiCloud's envelope. A 401
+    // renews the token once, as every other call here does, and tries again once; a second 401 is
+    // handed back. Throws OptiCloudException when it can't log in or can't reach the server.
+    public async Task<(int Status, string Text)> GetWithTokenAsync(Uri url, CancellationToken ct = default)
+    {
+        if (!url.IsAbsoluteUri) throw new ArgumentException("An absolute address", nameof(url));
+        await EnsureTokenAsync(ct);
+        var used = _token;
+        var answer = await RawAsync(HttpMethod.Get, url.AbsoluteUri, null, used, Timeout, ct, skew: false);
+        if (answer.Status != 401) return answer;
+        await RenewAsync(used, ct);
+        return await RawAsync(HttpMethod.Get, url.AbsoluteUri, null, _token, Timeout, ct, skew: false);
+    }
+
     static CloudTable? Table(JsonElement t) =>
         t.Guid("id") is { } id && t.Str("name") is { Length: > 0 } name ? new CloudTable(id, name, t.Str("friendlyName")) : null;
 
@@ -355,7 +370,8 @@ public sealed class OptiCloudClient : IDisposable, IMachineOrderApi
         _ => new($"OptiCloud svarede {status}", status, rejected: OptiCloudException.IsRejectedStatus(status)),
     };
 
-    async Task<(int Status, string Text)> RawAsync(HttpMethod method, string path, Func<HttpContent>? content, string? token, TimeSpan wait, CancellationToken ct)
+    // skew false: the answer is not OptiCloud's, so its Date header says nothing of OptiCloud's clock.
+    async Task<(int Status, string Text)> RawAsync(HttpMethod method, string path, Func<HttpContent>? content, string? token, TimeSpan wait, CancellationToken ct, bool skew = true)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(wait);
@@ -365,7 +381,7 @@ public sealed class OptiCloudClient : IDisposable, IMachineOrderApi
         try
         {
             using var response = await _http.SendAsync(request, timeout.Token);
-            if (response.Headers.Date is { } date) Interlocked.Exchange(ref _skewTicks, (DateTimeOffset.UtcNow - date).Ticks);
+            if (skew && response.Headers.Date is { } date) Interlocked.Exchange(ref _skewTicks, (DateTimeOffset.UtcNow - date).Ticks);
             return ((int)response.StatusCode, await response.Content.ReadAsStringAsync(timeout.Token));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

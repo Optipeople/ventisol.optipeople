@@ -90,6 +90,7 @@ public sealed partial class SetupViewModel : ObservableObject
         Stations = [.. settings.Stations.Select(s => new SetupStationViewModel(this, s))];
         Mode = settings.Mode;
         ApiBaseUrl = settings.ApiBaseUrl;
+        PortalBaseUrl = settings.PortalBaseUrl;
         Username = settings.Username ?? "";
         AccountIdText = settings.AccountId?.ToString() ?? "";
         DocumentsFolder = settings.DocumentsFolder ?? "";
@@ -137,6 +138,8 @@ public sealed partial class SetupViewModel : ObservableObject
     // ----- OptiCloud
 
     [ObservableProperty] public partial string ApiBaseUrl { get; set; } = "";
+    // The OptiPeople portal, read with the OptiCloud token (the "Ugens produktion" widget): not part of the login.
+    [ObservableProperty] public partial string PortalBaseUrl { get; set; } = "";
     [ObservableProperty] public partial string Username { get; set; } = "";
     [ObservableProperty] public partial string AccountIdText { get; set; } = "";
 
@@ -339,6 +342,7 @@ public sealed partial class SetupViewModel : ObservableObject
     public partial string? Problem { get; private set; }
 
     partial void OnApiBaseUrlChanged(string value) { OnPropertyChanged(nameof(PasswordHint)); ResetConnection(); ClearRetype(); UpdateProblems(); }
+    partial void OnPortalBaseUrlChanged(string value) => UpdateProblems();
     partial void OnUsernameChanged(string value) { OnPropertyChanged(nameof(PasswordHint)); ResetConnection(); ClearRetype(); UpdateProblems(); }
     partial void OnAccountIdTextChanged(string value) { ResetConnection(); UpdateProblems(); }
 
@@ -565,7 +569,8 @@ public sealed partial class SetupViewModel : ObservableObject
             ShiftEndOn,
             ShiftEndGraceMinutes,
             ChosenShift,
-            PackingSound);
+            PackingSound,
+            PortalBaseUrl.Trim());
         return ok;
     }
 
