@@ -126,13 +126,13 @@ As always: scan an element to start it, scan it again to stop it ("Max i gang" a
   the order they were first scanned in): `Fortsætter` / `3 i gang igen`. It does so also when some
   elements are running beside the paused ones.
 - **HOLD** (`VS-HOLD`): every element in progress gets an Out with `Event = Hold`, every paused one a
-  `Mark` with `Hold`: `Hold – 3 afsluttet`. With nothing in progress or paused: `Intet i gang`, and an
+  `Mark` with `Hold`: `Hold – 3 afsluttet`; elements on hold stay on hold. With nothing in progress or paused: `Intet i gang`, and an
   open session is closed.
 - A second START or PAUSE does nothing (`Allerede i gang`, `Allerede på pause`).
 - **Hold one element** (row button, "Max i gang" above 1, scan station only): `Hold` on a running
   row gives that element alone an Out with `Event = Pause` (`På hold`); the row turns grey with
   `på hold siden 10:42` and `Fortsæt`. `Fortsæt`, or scanning the element, resumes it (`Event =
-  Resume`). START does not resume it, PAUSE and the shift end leave it, HOLD ends it, the row stop
+  Resume`). START, PAUSE, HOLD and the shift end leave it (HOLD: for now, 2026-12-17), the row stop
   ends it with a `Mark` / `Hold`. A held element does not count toward "Max i gang" and never makes
   the station paused. `held.json` marks the holds this PC wrote so a restart keeps them apart from
   a PAUSE (`docs/plan-scan-commands.md` §13).

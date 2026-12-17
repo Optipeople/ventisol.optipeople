@@ -284,19 +284,26 @@ public sealed class StationState(StationConfig station)
         return new StationOutcome(OutcomeKind.Paused, records) { Count = records.Count };
     }
 
+    // Does the HOLD card end the elements on hold (§13)? Decided "no for now" (2026-12-17): they stay
+    // on hold, no row, their held.json marks kept, until Fortsæt, a scan of them or the row stop.
+    // Set true to have HOLD end them with the rest again (a Mark with Hold each).
+    const bool HoldEndsHeld = false;
+
     // HOLD: the session ends. Every element in progress is scanned out (an Out with Hold), every
-    // paused one is closed (a Mark with Hold, no time), those on hold too (§13). The ready list is cleared, nothing stored for
-    // it (ReadyCleared when that was all). Nothing in progress, paused or ready: refused (and a
-    // session open with nothing in it ends too: nothing was stored for it).
+    // paused one is closed (a Mark with Hold, no time); those on hold stay (HoldEndsHeld). The ready
+    // list is cleared, nothing stored for it (ReadyCleared when that was all). Nothing in progress,
+    // paused or ready (held ones left out): refused (and a session open with nothing in it ends too:
+    // nothing was stored for it).
     public StationOutcome Hold(DateTimeOffset now)
     {
         _open = false;
         var cleared = ClearReady();
-        if (!HasWork)
+        Func<PausedElement, bool> ends = p => HoldEndsHeld || !p.Held;
+        if (_active.Count == 0 && !_paused.Any(ends))
             return cleared > 0
                 ? new StationOutcome(OutcomeKind.ReadyCleared, []) { Count = cleared }
                 : StationOutcome.Refused(OutcomeReason.NothingInProgress);
-        var (records, done) = EndAll(now, ScanEventKind.Hold, _ => true, _ => true);
+        var (records, done) = EndAll(now, ScanEventKind.Hold, _ => true, ends);
         return new StationOutcome(OutcomeKind.Held, records) { Count = records.Count, Done = done };
     }
 

@@ -662,7 +662,7 @@ Hold is per element; the portal does not need to tell it from a break.
 | `Fortsæt`, or scan of the element | In, `Event = Resume` (the chain goes on, one record) | running. Refused while the station is on PAUSE (`Pause – scan Start først`), while elements scanned ready wait for START (`Scan Start først`), and beyond "Max i gang" |
 | START | none for held | held stay held; only elements paused by PAUSE resume |
 | PAUSE | Out/Pause for the running ones only | held stay held; START after it leaves them |
-| HOLD card | Mark/Hold for held too | session over: held ones end with the rest |
+| HOLD card | none for held | held stay held (marks kept); the rest ends, the station is Idle. Only held left: `Intet i gang`. Decided "no for now" (2026-12-17), one switch: `StationState.HoldEndsHeld` |
 | Row stop on a held row | Mark/Hold | ends it, record done at its hold |
 | Shift end | none for held | held stay on the station; the rest is ended as before; the session closes |
 | Restart | replay | held vs paused restored (below) |

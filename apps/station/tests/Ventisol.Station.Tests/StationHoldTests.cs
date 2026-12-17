@@ -5,7 +5,7 @@ namespace Ventisol.Station.Tests;
 
 // Hold one element at a Session station (docs/plan-scan-commands.md §13): its row's button puts it
 // on hold (a Pause Out), Fortsæt or a scan of it resumes it (a Resume In). START, PAUSE and the shift
-// end leave it; HOLD ends it; a restart brings it back on hold.
+// end leave it, and HOLD too (for now); a restart brings it back on hold.
 public class StationHoldTests
 {
     static readonly DateTimeOffset T0 = new(2026, 10, 21, 8, 0, 0, TimeSpan.FromHours(2));
@@ -214,18 +214,66 @@ public class StationHoldTests
         Assert.Equal(ShiftEndVerdict.Nothing, check.Verdict);
     }
 
+    // HOLD leaves held ones on hold (decided "no for now", 2026-12-17; StationState.HoldEndsHeld).
     [Fact]
-    public void The_hold_card_ends_held_ones_too()
+    public void The_hold_card_leaves_held_ones_on_hold()
     {
-        var (s, flow) = Running(6, A, B);
+        var (s, flow) = Running(6, A, B, C);
+        s.HoldOne(A, T0.AddMinutes(10));
+        flow.Handle(Pause, T0.AddMinutes(20));
+        flow.Handle(Start, T0.AddMinutes(25));
+        s.HoldOne(B, T0.AddMinutes(27));
+        flow.Handle(Pause, T0.AddMinutes(28));
+
+        var r = flow.Handle(Hold, T0.AddMinutes(30));
+
+        // C (paused by PAUSE) is closed; A and B (on hold) get no row.
+        Assert.Equal((OutcomeKind.Held, 1), (r.Kind, r.Count));
+        Assert.Equal([(ScanKind.Mark, C)], r.Records.Select(x => (x.Kind, x.Barcode.Raw)));
+        Assert.Equal([A, B], s.Paused.Select(p => p.Barcode.Raw));
+        Assert.All(s.Paused, p => Assert.True(p.Held));
+        Assert.Equal(SessionState.Idle, s.Session);
+        Assert.False(s.IsStationPaused);
+
+        // A new session as at any Idle station: scan ready, START. A held one resumes on its scan;
+        // the row stop ends the other.
+        Assert.Equal(OutcomeKind.Ready, flow.Handle(Scan(D), T0.AddMinutes(31)).Kind);
+        Assert.Equal(OutcomeKind.Started, flow.Handle(Start, T0.AddMinutes(31)).Kind);
+        Assert.True(s.FindPaused(A)!.Held);
+        Assert.Equal(OutcomeKind.Resumed, flow.Handle(Scan(A), T0.AddMinutes(32)).Kind);
+        Assert.Equal([D, A], s.Active.Select(a => a.Barcode.Raw));
+        Assert.Equal(ScanKind.Mark, s.EndPaused(B, T0.AddMinutes(33))!.Records[0].Kind);
+        Assert.Empty(s.Paused);
+    }
+
+    [Fact]
+    public void The_hold_card_with_only_held_ones_says_nothing_in_progress()
+    {
+        var (s, flow) = Running(6, A);
         s.HoldOne(A, T0.AddMinutes(10));
 
         var r = flow.Handle(Hold, T0.AddMinutes(30));
 
-        Assert.Equal((OutcomeKind.Held, 2), (r.Kind, r.Count));
-        Assert.Equal([(ScanKind.Out, B), (ScanKind.Mark, A)], r.Records.Select(x => (x.Kind, x.Barcode.Raw)));
-        Assert.Empty(s.Paused);
+        Assert.Equal((OutcomeKind.Rejected, OutcomeReason.NothingInProgress), (r.Kind, r.Reason));
+        Assert.Empty(r.Records);
+        Assert.True(Assert.Single(s.Paused).Held);
         Assert.Equal(SessionState.Idle, s.Session);
+    }
+
+    [Fact]
+    public void After_the_hold_card_a_restart_keeps_a_held_one_on_hold()
+    {
+        var (s, flow) = Running(6, A, B);
+        var rows = Rows(new StationOutcome(OutcomeKind.In,
+            [new ScanResult(ScanKind.In, s.Station, Code(A), T0) { ScanId = Guid.NewGuid() },
+             new ScanResult(ScanKind.In, s.Station, Code(B), T0) { ScanId = Guid.NewGuid() }]));
+        rows.AddRange(Rows(s.HoldOne(A, T0.AddMinutes(10))!, flow.Handle(Hold, T0.AddMinutes(30))));
+
+        // Without this PC's mark: B ran on past A's Pause Out, so A is a hold.
+        var replay = ScanReplay.Replay(rows, [s.Station]);
+        var p = Assert.Single(replay.Paused[s.Station.Number]);
+        Assert.Equal((A, true), (p.Barcode.Raw, p.Held));
+        Assert.Empty(replay.InProgress.GetValueOrDefault(s.Station.Number, []));
     }
 
     [Fact]
