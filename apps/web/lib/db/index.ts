@@ -133,9 +133,11 @@ async function fixtureDriver(s: State): Promise<Driver> {
 function runPendingSeeds(s: State): Promise<void> {
   const fixture = s.fixture;
   fixture.seeding = fixture.seeding.then(async () => {
+    let seeded = false;
     for (const [key, seed] of fixture.seeds) {
       if (fixture.done.has(key)) continue;
       fixture.done.add(key);
+      seeded = true;
       try {
         await s.inSeed.run(true, () => seed({ withUser, withService }));
       } catch (error) {
@@ -143,6 +145,11 @@ function runPendingSeeds(s: State): Promise<void> {
         throw new Error(`Fixture seed "${key}" failed: ${reason}`, { cause: error });
       }
     }
+    // PGlite has no autovacuum, so a freshly seeded database has no planner
+    // statistics. Without them rpt.station_performance picks a nested loop
+    // over every pass of a station (Overblik 1.5 s, Kapacitet 0.7 s, Ledelse
+    // 1.5 s on the fixture data); with them it is 20 to 40 times faster.
+    if (seeded) await s.inSeed.run(true, () => withService((db) => db.query("analyze")));
   });
   return fixture.seeding;
 }
