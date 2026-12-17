@@ -70,6 +70,9 @@ describe("from the production lists", () => {
     const t = (openings: string[], system: string) =>
       documentFrameType(openings.map((opening) => ({ opening })), system)?.type ?? null;
     expect(t(["Bundhængt SV"], "70 mm SV & SJV")).toBe("SV");
+    expect(t(["Bundhængt SV"], "70 mm SV & SJ")).toBe("SV");
+    // Order 58962: a plain bottom hung sash in Softline is a normal D/K window.
+    expect(t(["Fast karm", "Bundhængt"], "SOFTLINE")).toBe("DK");
     expect(t(["Fast karm"], "70 mm SV & SJV")).toBe("FK S");
     expect(t(["Industridør H.U. falle m/galv.trin"], "70 mm Industri")).toBe("SD");
     expect(t(["Industridør stående", "Industridør H.U. falle m/alu.trin"], "70 mm Industri")).toBe("DB FD/ID");

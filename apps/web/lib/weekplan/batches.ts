@@ -63,7 +63,7 @@ export type BatchCategory = (typeof BATCH_RULES.sequence)[number];
 export function systemGroup(system: string | null | undefined): SystemGroup {
   const s = (system ?? "").toUpperCase();
   if (s.includes("DANLINE")) return "danline";
-  if (/SV\s*&\s*SJV/.test(s)) return "sv";
+  if (/SV\s*&\s*SJ/i.test(s)) return "sv";
   if (s.includes("SOFTLINE") || s.includes("INDUSTRI")) return "softline-industri";
   return "andet";
 }

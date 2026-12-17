@@ -43,6 +43,10 @@ describe("classify", () => {
     expect(typeOf(facts("FK", "70 mm DANLINE"))).toBe("FK DL");
     expect(typeOf(facts("FK", "70 mm softline"))).toBe("FK");
     expect(typeOf(facts("BH", "70 mm SV & SJV"))).toBe("SV");
+    expect(typeOf(facts("BH", "70 mm SV & SJ"))).toBe("SV");
+    // Bottom hung outside SV & SJ: a normal window, not a stable window.
+    expect(typeOf(facts("BH", "70 mm softline"))).toBe("DK");
+    expect(typeOf(facts("FK / BH", "70 mm softline"))).toBe("DK");
     expect(typeOf(facts("DK HI / DK VI", "70 mm softline"))).toBe("DB DK");
     expect(typeOf(facts("DK HI / FK", "70 mm Industri"))).toBe("DK");
     expect(typeOf(facts("SH V / FR / SH H", "70 mm DANLINE"))).toBe("DB SH");

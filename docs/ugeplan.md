@@ -78,11 +78,11 @@ The "Om udtrækket" sheet says which orders came from where.
 
 `lib/weekplan/classify.ts`. A frame is typed by its parts. Its opening parts
 are every part but a fixed light (FK): none makes a fixed frame (FK S in SV &
-SJV, FK DL in Danline, else FK), one makes that part's type, two or more the
+SJ(V), FK DL in Danline, else FK), one makes that part's type, two or more the
 DB type.
 
 The parts of a production list position are its fields' opening functions
-(`openingPart`): "Fast karm" FK, "Bundhængt SV" BH, "Industridør ..." and
+(`openingPart`): "Fast karm" FK, "Bundhængt ..." BH, "Industridør ..." and
 "Industridør stående" ID (so is "Indv. dør ...", a guess until Ventisol says
 otherwise), "Facadedør ..." FD, "Terrassedør ..." TD (inwards
 with "d/k" or H.I./V.I.), "Drej Kip ..." DK, "Topstyret ..." TS, "Topvende" TV, "Kip / skydedør ..." KS,
@@ -96,7 +96,8 @@ element is typed frame by frame. The Scan types come from `Typnummer`.
 
 | Part | Type |
 | --- | --- |
-| BH | SV |
+| BH with "SV" on the part ("Bundhængt SV") or system SV & SJ(V) | SV |
+| BH otherwise (a normal bottom hung window) | DK |
 | ID, galvanised | SD |
 | ID with "alu", FD | FD/ID |
 | TD opening out (HU, VU) | TD |
