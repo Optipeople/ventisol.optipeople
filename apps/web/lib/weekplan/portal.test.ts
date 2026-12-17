@@ -8,7 +8,7 @@ import type { Claims } from "@/lib/db";
 import { createTestDb, testClaims, type TestDb } from "@/lib/db/testing";
 import { DEFAULT_ELEMENT_TYPE_RULES } from "@/lib/orderdoc/element-types";
 import { IN_PROGRESS_ORDERS, NOW, seedConfig, seedOctober } from "@/lib/reports/test-support";
-import { documentFrameType } from "./classify";
+import { documentFrameType, PRODUCTION_GROUPS } from "./classify";
 import { handleWeekPlan } from "./handler";
 import { readWeekPlanTables } from "./mdb";
 import { dayLabel, proposalBasis, weekPlanProposal } from "./batches";
@@ -106,6 +106,21 @@ describe("from the production lists", () => {
     // Order 58725. Bente, 27-11-2026: a horse box is a window, not a door.
     expect(t(["Hesteboks greb udv VU"], "70 mm Industri")).toBe("DK");
     expect(t(["Montageskinne"], "SOFTLINE")).toBeNull();
+  });
+
+  it("puts an opening that names a Scan type in that type's column", () => {
+    const t = (openings: string[], system: string) =>
+      documentFrameType(openings.map((opening) => ({ opening })), system)?.type ?? null;
+    // Order 59079: these went to Dr/ki before.
+    expect(t(["Bundhængt Kip T26"], "70 mm Industri")).toBe("T26");
+    expect(t(["Drej Kip H.I. T10"], "70 mm Industri")).toBe("T10");
+    expect(t(["Fast karm", "Drej Kip T41"], "70 mm Industri")).toBe("T41");
+    expect(PRODUCTION_GROUPS.scan).toContain(t(["Drej Kip H.I. T10"], "70 mm Industri"));
+    // Two Scan types: the first one named wins.
+    expect(t(["Drej Kip T16", "Drej Kip T20"], "70 mm Industri")).toBe("T16");
+    // A T-code with no column, or a T inside a word, changes nothing.
+    expect(t(["Drej Kip T12"], "70 mm Industri")).toBe("DK");
+    expect(t(["Drej Kip KT10"], "70 mm Industri")).toBe("DK");
   });
 
   it("takes initials from the case handler's name", () => {

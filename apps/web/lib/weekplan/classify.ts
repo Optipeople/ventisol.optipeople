@@ -106,6 +106,18 @@ export function isSvSystem(system: string | null | undefined): boolean {
 /** Opens inwards: HI, VI, H.I., V.I. */
 const INWARD = /\b[HV]\.?\s?I\b\.?/i;
 
+/** A Scan type written on a part: "Bundhængt Kip T26", "Drej Kip H.I. T10". */
+const SCAN_PART = /\bT\s?(26|10|16|20|41)\b/i;
+
+/** The Scan type named on the first part that names one, else null. A T-code without a column (T12) is ignored. */
+function scanTypeOfParts(parts: Part[]): ElementType | null {
+  for (const p of parts) {
+    const m = SCAN_PART.exec(p.text);
+    if (m && SCAN_TYPES.has(m[1])) return `T${m[1]}` as ElementType;
+  }
+  return null;
+}
+
 /**
  * The type of one frame holding `parts`, or null when no part is known.
  * `facts` is the position the frame belongs to.
@@ -117,6 +129,8 @@ export function frameType(parts: Part[], facts: PositionFacts): FrameType | null
 
   const scan = /scan\s*type\s*(\d+)/i.exec(facts.typeNumber ?? "");
   if (scan && SCAN_TYPES.has(scan[1])) return { type: `T${scan[1]}` as ElementType, base: "T" };
+  const scanPart = scanTypeOfParts(parts);
+  if (scanPart) return { type: scanPart, base: "T" };
 
   if (parts.length === 0 || parts.some((p) => p.code === null)) return null;
   const openings = parts.filter((p) => p.code !== "FK");
