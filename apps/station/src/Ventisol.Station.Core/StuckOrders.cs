@@ -39,6 +39,13 @@ public static class StuckOrders
         return Sort(rows, now);
     }
 
+    // As Parse, null for an answer that is not such a list (PortalClient's parse).
+    public static IReadOnlyList<StuckOrder>? TryParse(string json, DateTimeOffset now)
+    {
+        try { return Parse(json, now); }
+        catch (Exception x) when (x is JsonException or OptiCloudException) { return null; }
+    }
+
     public static IReadOnlyList<StuckOrder> Sort(IEnumerable<StuckOrder> orders, DateTimeOffset now) =>
         [.. orders.OrderByDescending(o => o.Age(now)).ThenBy(o => o.OrderNo, StringComparer.Ordinal)];
 

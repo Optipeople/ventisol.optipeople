@@ -12,7 +12,7 @@ public sealed record StuckOrderRow(string Order, string Customer, string Station
 public sealed partial class StuckOrdersWidget(WidgetSpec spec) : WidgetViewModel(spec)
 {
     IReadOnlyList<StuckOrder>? _orders;
-    bool _failed;
+    string? _why;
 
     [ObservableProperty] public partial IReadOnlyList<StuckOrderRow> Rows { get; private set; } = [];
     [ObservableProperty] public partial int Count { get; private set; }
@@ -22,18 +22,19 @@ public sealed partial class StuckOrdersWidget(WidgetSpec spec) : WidgetViewModel
     public bool HasOrders => Count > 0;
     public bool IsCalm => Status is null && Count == 0;
 
-    // A fresh list from the portal, or null when the fetch failed. A failure keeps the last good list
-    // on screen (an office screen should not flash empty on one missed poll); with none, it says so.
-    public void Show(IReadOnlyList<StuckOrder>? orders, DateTimeOffset now)
+    // A fresh list from the portal, or null when the fetch failed (why: what to say). A failure keeps the
+    // last good list on screen (an office screen should not flash empty on one missed poll); with none,
+    // it says why.
+    public void Show(IReadOnlyList<StuckOrder>? orders, DateTimeOffset now, string? why = null)
     {
-        if (orders is null) _failed = true;
-        else (_orders, _failed) = (orders, false);
+        if (orders is null) _why = why ?? "Kan ikke hente ordrer fra portalen";
+        else (_orders, _why) = (orders, null);
         Update(now, null!, []);
     }
 
     public override void Update(DateTimeOffset now, Kpis kpis, IReadOnlyList<OrderLine> orders)
     {
-        Status = _orders is null ? (_failed ? "Kan ikke hente ordrer fra portalen" : "Henter ordrer …") : null;
+        Status = _orders is null ? _why ?? "Henter ordrer …" : null;
         var rows = _orders is null ? [] : StuckOrders.Sort(_orders, now).Select(o => new StuckOrderRow(
             o.OrderNo,
             o.Customer ?? "",

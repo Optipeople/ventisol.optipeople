@@ -737,6 +737,8 @@ public partial class MainWindow : Window
         foreach (var w in _vm.Widgets.OfType<DocumentWidget>()) w.Document.UpdateStatus(now);
         if (now - _orderHistoryAt >= OrderHistoryEvery) ReadOrderHistories(now);
         ReadWeek(now);
+        ReadStuck(now);
+        ReadMachines(now);
     }
 
     protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
@@ -816,6 +818,18 @@ public partial class MainWindow : Window
             if (_weekLast is { } last) week.Apply(last.Result, last.At);
             else _weekAt = DateTimeOffset.MinValue;
         }
+        // The same for a new "Fastlåste ordrer" widget.
+        if (widget is StuckOrdersWidget stuck)
+        {
+            if (_stuckLast is { } had) stuck.Show(had.Orders, had.At);
+            else _stuckAt = DateTimeOffset.MinValue;
+        }
+        // And for a new "Maskineffektivitet" widget: its machine's day read last, else read at the next tick.
+        if (widget is MachineEfficiencyWidget machine && _machines.TryGetValue(machine.Station, out var poll))
+        {
+            if (poll.Last is { } day) machine.Show(day.Data, day.At);
+            else poll.At = DateTimeOffset.MinValue;
+        }
         return widget;
     }
 
@@ -884,6 +898,140 @@ public partial class MainWindow : Window
         // A failure keeps the week read before, for a widget added after it.
         if (result.Data is not null || _weekLast is null) _weekLast = (result, at);
         foreach (var w in _vm.Widgets.OfType<WeekProgressWidget>()) w.Apply(result, at);
+    }
+
+    // ===== Fastlåste ordrer =====
+
+    // Orders stuck over a day at one station or machine, read from the portal this often while such a
+    // widget is on the screen; the same waits as the week after a refused token or with no connection.
+    static readonly TimeSpan StuckEvery = TimeSpan.FromSeconds(60);
+    const string StuckPath = "api/station/stuck-orders?hours=24";
+    DateTimeOffset _stuckAt = DateTimeOffset.MinValue;
+    TimeSpan _stuckWait = StuckEvery;
+    bool _stuckReading;
+    PortalError? _stuckLogged;
+    (IReadOnlyList<StuckOrder> Orders, DateTimeOffset At)? _stuckLast;
+
+    void ReadStuck(DateTimeOffset now)
+    {
+        if (_stuckReading || !_vm.Widgets.OfType<StuckOrdersWidget>().Any()) return;
+        // Also when the PC's clock was put back.
+        if (now - _stuckAt < _stuckWait && now >= _stuckAt) return;
+        _stuckAt = now;
+        if (_showcase)
+        {
+            ApplyStuck(new PortalResult<IReadOnlyList<StuckOrder>>(StuckSamples.Orders(now), null), now);
+            return;
+        }
+        _stuckReading = true;
+        var client = _cloud.Connection?.Client;
+        var portal = _settings.PortalBaseUrl;
+        _ = Task.Run(async () =>
+        {
+            PortalResult<IReadOnlyList<StuckOrder>> result;
+            try { result = await PortalClient.GetAsync(client, portal, StuckPath, t => StuckOrders.TryParse(t, DateTimeOffset.Now)); }
+            // The client may be let go of by a reconnect while it reads.
+            catch (Exception ex)
+            {
+                Log.Write($"Fastlåste ordrer: kunne ikke læses: {ex.Message}");
+                result = PortalResult<IReadOnlyList<StuckOrder>>.Failed(PortalError.Unavailable);
+            }
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _stuckReading = false;
+                _stuckWait = result.Error switch
+                {
+                    PortalError.Unauthorized => WeekRefusedEvery,
+                    PortalError.NotConnected => WeekNotConnectedEvery,
+                    _ => StuckEvery,
+                };
+                if (result.Error != _stuckLogged)
+                {
+                    Log.Write(result.Error is { } e ? $"Fastlåste ordrer: {WeekProgressWidget.Why(e)} ({e})" : "Fastlåste ordrer: læst fra portalen");
+                    _stuckLogged = result.Error;
+                }
+                ApplyStuck(result, DateTimeOffset.Now);
+            });
+        });
+    }
+
+    void ApplyStuck(PortalResult<IReadOnlyList<StuckOrder>> result, DateTimeOffset at)
+    {
+        if (result.Data is { } orders) _stuckLast = (orders, at);
+        var why = result.Error is { } e ? WeekProgressWidget.Why(e) : null;
+        foreach (var w in _vm.Widgets.OfType<StuckOrdersWidget>()) w.Show(result.Data, at, why);
+    }
+
+    // ===== Maskineffektivitet =====
+
+    // Each machine's day is read from the portal this often while a widget shows it, one read per machine
+    // however many widgets show it; the same waits as the week after a refused token or with no connection.
+    static readonly TimeSpan MachineEvery = TimeSpan.FromSeconds(60);
+    readonly Dictionary<int, MachinePoll> _machines = [];
+
+    sealed class MachinePoll
+    {
+        public DateTimeOffset At = DateTimeOffset.MinValue;
+        public TimeSpan Wait = MachineEvery;
+        public bool Reading;
+        public PortalError? Logged;
+        public (MachineEfficiency Data, DateTimeOffset At)? Last;
+    }
+
+    void ReadMachines(DateTimeOffset now)
+    {
+        foreach (var station in _vm.Widgets.OfType<MachineEfficiencyWidget>().Select(w => w.Station).Distinct().ToList())
+            ReadMachine(station, now);
+    }
+
+    void ReadMachine(int station, DateTimeOffset now)
+    {
+        if (!_machines.TryGetValue(station, out var poll)) _machines[station] = poll = new MachinePoll();
+        // Also when the PC's clock was put back.
+        if (poll.Reading || (now - poll.At < poll.Wait && now >= poll.At)) return;
+        poll.At = now;
+        if (_showcase)
+        {
+            ApplyMachine(station, MachineEfficiencyWidget.Sample(station, now), now);
+            return;
+        }
+        poll.Reading = true;
+        var client = _cloud.Connection?.Client;
+        var portal = _settings.PortalBaseUrl;
+        _ = Task.Run(async () =>
+        {
+            PortalResult<MachineEfficiency> result;
+            try { result = await MachineEfficiency.FetchAsync(client, portal, station); }
+            // The client may be let go of by a reconnect while it reads.
+            catch (Exception ex)
+            {
+                Log.Write($"Maskineffektivitet {station}: kunne ikke læses: {ex.Message}");
+                result = PortalResult<MachineEfficiency>.Failed(PortalError.Unavailable);
+            }
+            await Dispatcher.InvokeAsync(() =>
+            {
+                poll.Reading = false;
+                poll.Wait = result.Error switch
+                {
+                    PortalError.Unauthorized => WeekRefusedEvery,
+                    PortalError.NotConnected => WeekNotConnectedEvery,
+                    _ => MachineEvery,
+                };
+                if (result.Error != poll.Logged)
+                {
+                    Log.Write(result.Error is { } e ? $"Maskineffektivitet {station}: {WeekProgressWidget.Why(e)} ({e})" : $"Maskineffektivitet {station}: læst fra portalen");
+                    poll.Logged = result.Error;
+                }
+                ApplyMachine(station, result.Data, DateTimeOffset.Now);
+            });
+        });
+    }
+
+    // Null: the read failed, and the widgets keep the day they had.
+    void ApplyMachine(int station, MachineEfficiency? data, DateTimeOffset at)
+    {
+        if (data is not null && _machines.TryGetValue(station, out var poll)) poll.Last = (data, at);
+        foreach (var w in _vm.Widgets.OfType<MachineEfficiencyWidget>().Where(w => w.Station == station)) w.Show(data, at);
     }
 
     // ===== Pakning (docs/plan-packing-checklist.md) =====
@@ -1184,6 +1332,10 @@ public partial class MainWindow : Window
         if (packing.Count > 0) PickerItems.Children.Add(PickerHeader("Pakkeliste"));
         foreach (var s in packing)
             PickerItems.Children.Add(PickerItem(s.Label, () => AddWidget(new WidgetSpec(NewWidgetId(), WidgetKind.Packing, Station: s.Number), 8, 4)));
+        // A machine's day (availability, output), one entry per machine, about 5 x 4 cells.
+        PickerItems.Children.Add(PickerHeader("Maskineffektivitet"));
+        foreach (var m in MachineEfficiency.Machines)
+            PickerItems.Children.Add(PickerItem(MachineEfficiency.FallbackName(m), () => AddWidget(new WidgetSpec(NewWidgetId(), WidgetKind.MachineEfficiency, Station: m), 5, 4)));
     }
 
     static string NewWidgetId() => $"widget-{Guid.NewGuid():N}"[..15];

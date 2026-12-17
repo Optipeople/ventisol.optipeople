@@ -7,6 +7,8 @@
                 <ResourceDictionary Source="Theme/Theme.xaml" />
                 <ResourceDictionary Source="Theme/Logo.xaml" />
                 <ResourceDictionary Source="Theme/Widgets.xaml" />
+                <ResourceDictionary Source="Theme/StuckOrdersWidget.xaml" />
+                <ResourceDictionary Source="Theme/MachineEfficiencyWidget.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>
