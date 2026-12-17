@@ -72,7 +72,9 @@ export type Capability =
   | "audit.view"
   | "sync.view"
   /** Manual order events: Markér som pakket, Annullér, Flyt position, and undo. */
-  | "orders.correct";
+  | "orders.correct"
+  /** The Ugeplan batch proposal's rules (config.batch_rule_versions). */
+  | "batchrules.edit";
 
 const ALL = PORTAL_ROLES;
 
@@ -90,6 +92,7 @@ const CAPABILITIES: Readonly<Record<Capability, ReadonlyArray<PortalRole>>> = {
   "audit.view": ["admin"],
   "sync.view": ["admin"],
   "orders.correct": ["admin", "ledelse", "planner"],
+  "batchrules.edit": ["admin", "planner"],
 };
 
 export const CAPABILITY_LIST = Object.keys(CAPABILITIES) as Capability[];

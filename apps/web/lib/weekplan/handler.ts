@@ -15,6 +15,7 @@ import { can, type PortalRole } from "@/lib/portal/roles";
 import { allowAttempt, clientIp, TOO_MANY_ATTEMPTS } from "@/lib/rate-limit";
 import { weekPlanSchema, type WeekPlan } from "./types";
 import { weekPlanFor } from "./portal";
+import { loadBatchRules } from "./rules-store";
 import { parseWeekParam } from "./week";
 import { weekPlanFileName, weekPlanWorkbook, type ProductionStatus } from "./workbook";
 
@@ -122,7 +123,9 @@ export async function handleWeekPlan(request: Request, deps: WeekPlanDeps): Prom
     const plan = await weekPlanFor(db, week.year, week.week, mdb);
     const fileName = weekPlanFileName(plan);
     const status = await productionStatus(db, plan.orders.map((o) => o.orderNo));
-    const buffer = await weekPlanWorkbook({ plan, status, generated });
+    // The batch rules in force, as the Ugeplan page reads them.
+    const { rules } = await loadBatchRules(db);
+    const buffer = await weekPlanWorkbook({ plan, status, generated, rules });
     await audit(db, "export.weekplan", fileName, {
       week: week.week,
       year: week.year,

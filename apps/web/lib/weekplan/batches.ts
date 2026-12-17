@@ -3,8 +3,10 @@
 // the orders of a week plan in, batches per day out. Shown on the Ugeplan page
 // and as the sheet "Batchforslag". Docs: docs/ugeplan.md ("Batchforslag").
 //
-// It is a proposal: the planner moves batches as she likes. Every number that
-// steers it is in BATCH_RULES.
+// It is a proposal: the planner moves batches as she likes. Every number and
+// list that steers it is in BatchRules: the planner's current rules from
+// config.batch_rule_versions (lib/weekplan/rules-store.ts), BATCH_RULES (the
+// defaults, lib/weekplan/rules-config.ts) when none is given.
 //
 // How it works:
 //   1. Each order is cut into pieces: its elements of one system group and one
@@ -20,51 +22,29 @@
 //      doors and welds per day.
 
 import { addDays, isoWeek } from "@/lib/time";
-import { isSvSystem, WELDS_PER_TYPE } from "./classify";
+import { WELDS_PER_TYPE } from "./classify";
+import { DEFAULT_BATCH_RULES_CONFIG, toBatchRules, type BatchCategory, type BatchRules } from "./rules-config";
 import type { PlanLine, WeekPlan, WeekPlanOrder } from "./types";
 import { mondayOf, shortDate } from "./week";
 
-/** The numbers that steer the proposal, in one place to tune. */
-export const BATCH_RULES = {
-  /** Rule 4: units (frames) per batch as a rule. */
-  maxUnits: 12,
-  /** Rule 3: foil one side and foil two sides share a batch only below this many foil units. */
-  foilMixBelow: 3,
-  /** Rule 7: grey and white of one order share a batch only when the smaller colour is below this. */
-  colourMixBelow: 4,
-  /** Rule 6: batches this small are merged with another of their group when both fit in one. */
-  smallBatchBelow: 6,
-  /** Week plan: about 17 doors a day. */
-  doorsPerDay: 17,
-  /** Week plan: about 85 to 90 welds a day; a day is not filled past this. */
-  weldsPerDay: 90,
-  /** Monday to Friday. */
-  days: 5,
-  /**
-   * Rule 8: the big customers, by name. The production lists write "Link
-   * Betong AS" and "Bygma Balslev" (the rules say "Baslev"); other Bygma
-   * stores are not big customers.
-   */
-  bigCustomers: [
-    { name: "JS Service", pattern: /\bjs[\s.-]*service\b/i },
-    { name: "Link Betong", pattern: /\blink[\s-]*betong\b/i },
-    { name: "Bygma Balslev", pattern: /\bbygma\b.*\bbal?slev\b/i },
-  ],
-  /** Week plan: the categories alternate in this order. */
-  sequence: ["Døre", "Danline", "Vinduer", "SV & SJV"],
-} as const;
+export type { BatchCategory, BatchRules };
 
-export type BatchRules = typeof BATCH_RULES;
+/** The default rules (DEFAULT_BATCH_RULES_CONFIG), for callers without the stored ones. */
+export const BATCH_RULES: BatchRules = toBatchRules(DEFAULT_BATCH_RULES_CONFIG);
 
 export type SystemGroup = "danline" | "sv" | "softline-industri" | "andet";
-export type BatchCategory = (typeof BATCH_RULES.sequence)[number];
 
-/** Rules 1 and 2: Danline and SV & SJV alone, Softline and 70 mm Industri together. */
-export function systemGroup(system: string | null | undefined): SystemGroup {
-  const s = (system ?? "").toUpperCase();
-  if (s.includes("DANLINE")) return "danline";
-  if (isSvSystem(s)) return "sv";
-  if (s.includes("SOFTLINE") || s.includes("INDUSTRI")) return "softline-industri";
+/**
+ * Rules 1 and 2: Danline and SV & SJV alone, Softline and 70 mm Industri
+ * together. The element types (classify.ts) read SV & SJV by the fixed
+ * SV_SYSTEM; this reads it by the rules.
+ */
+export function systemGroup(system: string | null | undefined, rules: BatchRules = BATCH_RULES): SystemGroup {
+  const s = system ?? "";
+  const any = (list: readonly RegExp[]) => list.some((p) => p.test(s));
+  if (any(rules.systems.danline)) return "danline";
+  if (any(rules.systems.sv)) return "sv";
+  if (any(rules.systems.softlineIndustri)) return "softline-industri";
   return "andet";
 }
 
@@ -79,8 +59,6 @@ export interface ColourClass {
 }
 
 const tidy = (s: string) => s.trim().replace(/\s+/g, " ");
-const WHITE = /^(hvid|white|weiss|weiß)\b/i;
-const GREY = /^(grå|gra|grey|gray|grau)$/i;
 
 /**
  * What a profile colour means for batching. Plain white and grey are the
@@ -88,7 +66,8 @@ const GREY = /^(grå|gra|grey|gray|grau)$/i;
  * foil on one side; "X/X", or any other single colour ("Sort fin struktur"),
  * is foil on both sides.
  */
-export function colourClass(colour: string | null | undefined): ColourClass {
+export function colourClass(colour: string | null | undefined, rules: BatchRules = BATCH_RULES): ColourClass {
+  const { white: WHITE, grey: GREY } = rules.colours;
   const label = tidy(colour ?? "");
   if (!label) return { kind: "ukendt", base: "ukendt", label: "" };
   if (label.includes("/")) {
@@ -286,9 +265,9 @@ function piecesOf(orders: readonly WeekPlanOrder[], rules: BatchRules, notes: st
     const byKey = new Map<string, Piece>();
     for (const line of lines) {
       if (line.units <= 0) continue;
-      const group = systemGroup(line.system);
+      const group = systemGroup(line.system, rules);
       const systemKey = group === "andet" ? `andet:${(line.system ?? "").trim().toUpperCase()}` : group;
-      const colour = colourClass(line.colour);
+      const colour = colourClass(line.colour, rules);
       // Foil of one colour on one side and on both may share a batch (rule 3): one key, two pieces.
       const colourKey = isFoil(colour.kind) ? `folie:${colour.base}` : colour.kind;
       const key = `${systemKey}|${colourKey}`;

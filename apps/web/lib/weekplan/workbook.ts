@@ -9,7 +9,7 @@
 import writeXlsxFile from "write-excel-file/node";
 import type { Cell, CellObject, Row, SheetData } from "write-excel-file/node";
 import { foilText, OFFICE_GROUPS, PRODUCTION_GROUPS, WELDS_PER_TYPE, type ProductionGroup } from "./classify";
-import { batchAssumptions, dayLabel, proposalBasis, weekPlanProposal, type ProposedBatch } from "./batches";
+import { BATCH_RULES, batchAssumptions, dayLabel, proposalBasis, weekPlanProposal, type BatchRules, type ProposedBatch } from "./batches";
 import { ELEMENT_TYPES, type ElementType, type WeekPlan, type WeekPlanOrder } from "./types";
 
 /** What the portal knows of an order's production. */
@@ -26,6 +26,8 @@ export interface WorkbookInput {
   status: Map<number, ProductionStatus>;
   /** "Dannet 18-11-2026 11:05". */
   generated: string;
+  /** The batch proposal rules in force (loadBatchRules); the defaults when left out. */
+  rules?: BatchRules;
 }
 
 const INPUT_FILL = "#FFF2CC";
@@ -284,8 +286,8 @@ function productionSheet(plan: WeekPlan, status: Map<number, ProductionStatus>):
  * "Batchforslag": the proposed batches in the order of the week, one row per
  * batch, then what the proposal assumes. lib/weekplan/batches.ts.
  */
-function batchSheet(plan: WeekPlan): { data: SheetData; widths: number[] } {
-  const { proposal, monday } = weekPlanProposal(plan);
+function batchSheet(plan: WeekPlan, rules: BatchRules): { data: SheetData; widths: number[] } {
+  const { proposal, monday } = weekPlanProposal(plan, rules);
   const columns: { header: string; width: number; value: (b: ProposedBatch) => Cell; sum?: boolean }[] = [
     { header: "Forslag nr.", width: 8, value: (b) => ({ value: b.no, type: Number }) },
     { header: "Dag", width: 22, value: (b) => text(dayLabel(b.day, monday)) },
@@ -314,7 +316,7 @@ function batchSheet(plan: WeekPlan): { data: SheetData; widths: number[] } {
     text(dayLabel(d.day, monday)),
     text(`${d.batches.length} batches, ${d.doors} døre, ${d.units} enheder, ca. ${d.welds} svejsninger`),
   ]);
-  const notes = [...proposal.notes, ...batchAssumptions()];
+  const notes = [...proposal.notes, ...batchAssumptions(rules)];
   const data: SheetData = [
     [bold(`Batchforslag, ${weekTitle(plan)} (forslag)`)],
     [text(`Forslag til ugens batches og rækkefølge efter Bentes regler. ${proposalBasis(plan)} Ret og flyt frit.`)],
@@ -377,13 +379,13 @@ export function infoLines(plan: WeekPlan, status: Map<number, ProductionStatus>,
   return lines;
 }
 
-export async function weekPlanWorkbook({ plan, status, generated }: WorkbookInput): Promise<Buffer> {
+export async function weekPlanWorkbook({ plan, status, generated, rules = BATCH_RULES }: WorkbookInput): Promise<Buffer> {
   const office = officeSheet(plan);
   const bks = bksSheet(plan, status);
   const production = productionSheet(plan, status);
   const info = infoLines(plan, status, generated).map((line, i): Row => [i === 0 ? bold(line) : text(line)]);
   const free = freeFieldsSheet(plan);
-  const batches = batchSheet(plan);
+  const batches = batchSheet(plan, rules);
 
   return writeXlsxFile([
     { sheet: "Kontor", data: office.data, columns: office.widths.map((width) => ({ width })), stickyRowsCount: 8, stickyColumnsCount: 2 },

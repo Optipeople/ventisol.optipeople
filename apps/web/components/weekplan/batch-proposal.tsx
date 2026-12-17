@@ -14,7 +14,7 @@ import {
 } from "@optipeople/ui";
 import { EmptyState, Note, Notice, SectionTitle, TableFrame } from "@optipeople/ui/blocks";
 import { orderHref } from "@/lib/orders-view/params";
-import { batchAssumptions, dayLabel, type BatchProposal, type ProposedBatch } from "@/lib/weekplan/batches";
+import { dayLabel, type BatchProposal, type ProposedBatch } from "@/lib/weekplan/batches";
 
 const countFormat = new Intl.NumberFormat("da-DK");
 
@@ -77,16 +77,19 @@ function BatchTable({ batches }: { batches: readonly ProposedBatch[] }) {
 
 /**
  * `proposal` and `monday` come from weekPlanProposal, as the sheet's do;
- * `basis` (proposalBasis) says what the proposal was made from.
+ * `basis` (proposalBasis) says what the proposal was made from;
+ * `assumptions` is batchAssumptions of the rules the proposal was made by.
  */
 export function BatchProposalSection({
   proposal,
   monday,
   basis,
+  assumptions,
 }: {
   proposal: BatchProposal;
   monday: string | null;
   basis: string;
+  assumptions: readonly string[];
 }) {
   return (
     <>
@@ -131,7 +134,7 @@ export function BatchProposalSection({
           )}
           <details>
             <summary className="cursor-pointer text-[13px] font-bold">Sådan er forslaget lavet</summary>
-            {batchAssumptions().map((line) => (
+            {assumptions.map((line) => (
               <Note key={line}>{line}</Note>
             ))}
           </details>

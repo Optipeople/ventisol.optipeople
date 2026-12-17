@@ -102,6 +102,7 @@ returns void
 language plpgsql as $fn$
 declare
   t record;
+  col record;
   targets text;
   cols text;
 begin
@@ -133,6 +134,19 @@ begin
       'insert into %I.%I (%s) overriding system value select %s from test_support.%I',
       t.schema_name, t.table_name, cols, cols, t.copy_name
     );
+    -- The truncate restarted the identities: move them past the rows copied
+    -- back (config.batch_rule_versions has a seeded row).
+    for col in
+      select a.attname
+        from pg_attribute a
+       where a.attrelid = format('%I.%I', t.schema_name, t.table_name)::regclass
+         and a.attidentity <> ''
+    loop
+      execute format(
+        'select setval(pg_get_serial_sequence(%L, %L), (select max(%I) from %I.%I))',
+        format('%I.%I', t.schema_name, t.table_name), col.attname, col.attname, t.schema_name, t.table_name
+      );
+    end loop;
   end loop;
   perform set_config('session_replication_role', 'origin', true);
 end

@@ -130,11 +130,11 @@ DB TS, FK DL, SH, DB SH, TV), Scanvogn (T26, T10, T16, T20, T41).
 
 A proposal for the week's batches and their order, from the planner's rules
 ("Regler for batch", Bente Sørensen, approved by Kim Jørgensen, 2026-12).
-`proposeBatches` in `lib/weekplan/batches.ts` is pure; every number that
-steers it is in `BATCH_RULES`. It is shown on `/ugeplan` (from the lists
+`proposeBatches` in `lib/weekplan/batches.ts` is pure; every number and list
+that steers it is in its `BatchRules`. It is shown on `/ugeplan` (from the lists
 only) and is the sheet **Batchforslag** in the workbook (lists and 3E file).
 
-Both go through `weekPlanProposal(plan)` on the plan of `weekPlanFor` (in
+Both go through `weekPlanProposal(plan, rules)`, with the rules in force, on the plan of `weekPlanFor` (in
 `lib/weekplan/portal.ts`), so the same plan gives the same proposal; a test
 in `portal.test.ts` holds the page's proposal against the downloaded sheet.
 The sheet is computed when the file is fetched, so it can still differ from
@@ -154,7 +154,29 @@ window coupled with a terrace door is a window. An order without lines falls bac
 Danline and SV & SJV types give the system, the colour is unknown, and the
 proposal says so.
 
-The rules as implemented:
+### Editable rules
+
+The numbers and lists below are the planner's, stored with their history in
+`config.batch_rule_versions` (append-only, the newest row is in force; seeded
+with the defaults in `DEFAULT_BATCH_RULES_CONFIG`). Admin and planner may
+change them (`batchrules.edit`); every save and revert is audited
+(`batchrules.update`, `batchrules.revert`). Shape, validation, Danish labels
+and `diffBatchRules` are in `lib/weekplan/rules-config.ts`; load, save,
+history and revert in `lib/weekplan/rules-store.ts`. Page and sheet read the
+same stored rules.
+
+Editable: units per batch (12), foil mix below (3), colour mix below (4),
+small batch below (6), doors per day (17), welds per day (90), days (5), the
+big customers (name and a case-insensitive regex on the customer name), the
+order the four fixed categories take turns in, the system patterns (Danline,
+SV & SJV, Softline + Industri: case-insensitive regexes) and the white and
+grey colour words. The welds per day here is not `weld_capacity_per_day` of
+/kapacitet. Fixed in code: the algorithm, the categories, the "/" foil
+convention, the 50% door test, the reason texts, and what a door is (base
+ID, FD or TD, decided when the plan is read). The element types (sheet
+columns) still read SV & SJV by `SV_SYSTEM` in `classify.ts`.
+
+The rules as implemented, with the default numbers:
 
 1. Danline and 70 mm SV & SJV only with themselves. An unknown system only
    with the same system.
