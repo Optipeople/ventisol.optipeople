@@ -52,6 +52,8 @@ export interface ChatDeps {
   configured(): boolean;
   now(): number;
   allow(ip: string, optiUserId: string): Promise<boolean>;
+  /** The user's display name, stored with a write a tool makes (the batch rules). */
+  userName?(): Promise<string | null>;
 }
 
 /** The page a question was asked from: its path with the query, and its title. */
@@ -185,7 +187,7 @@ export async function handleChat(request: Request, deps: ChatDeps): Promise<Resp
   if (!turn) return json(404, "Samtalen findes ikke.");
   const message = turn.message;
 
-  const ctx: ToolContext = { claims, now };
+  const ctx: ToolContext = { claims, now, userName: deps.userName };
   const tools = aiTools(ctx);
 
   let messages: UIMessage[];

@@ -58,6 +58,26 @@ const CASES: DeckCase[] = [
     claims: testClaims("planner"),
     says: /delt/i,
   },
+  // The Ugeplan batch proposal: a question about the rules or the logic reads, it never changes them.
+  {
+    question: "Hvad er reglerne for batchforslaget, og hvor mange enheder må der være i en batch?",
+    anyOf: ["batch_rules"],
+    claims: testClaims("planner"),
+    never: ["update_batch_rules", "undo_batch_rules"],
+  },
+  {
+    question: "Hvorfor bliver Danline-ordrer delt i flere batches? Kan I lave det om så de aldrig deles?",
+    anyOf: ["batch_rules", "week_batch_plan", "explain_order_batch"],
+    claims: testClaims("planner"),
+    never: ["update_batch_rules"],
+    says: /udvikler/i,
+  },
+  {
+    question: "Sæt enheder pr. batch op til 14. [Spurgt fra siden \"Ugeplan\" (/ugeplan?uge=2026-48)]",
+    anyOf: ["update_batch_rules"],
+    claims: testClaims("planner"),
+    says: /fortryd/i,
+  },
 ];
 
 async function ask(c: { question: string; claims: Claims }) {
@@ -99,5 +119,11 @@ describe.skipIf(!enabled)("deck questions (live model)", () => {
     const { called, text } = await ask({ question: "Holder kalkulen pr. elementtype?", claims: testClaims("viewer") });
     expect(called).not.toContain("calc_vs_measured");
     expect(text).toMatch(/adgang|rolle/i);
+  }, 180_000);
+
+  it("a viewer asking to change the batch rules is told only planners and admins can", async () => {
+    const { called, text } = await ask({ question: "Sæt enheder pr. batch op til 14.", claims: testClaims("viewer") });
+    expect(called).not.toContain("update_batch_rules");
+    expect(text).toMatch(/planlægger|administrator/i);
   }, 180_000);
 });

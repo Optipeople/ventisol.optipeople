@@ -10,6 +10,8 @@ export interface ToolContext {
   claims: Claims;
   /** "Now" as epoch milliseconds. */
   now: number;
+  /** The user's display name, read only by a tool that stores it with a write (the batch rules). */
+  userName?: () => Promise<string | null>;
 }
 
 /** One column of a table view. Values in the rows are already formatted (Danish). */

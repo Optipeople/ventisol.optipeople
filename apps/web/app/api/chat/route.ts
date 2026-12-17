@@ -4,7 +4,7 @@
 //
 // DELETE /api/chat?id=<conversation>: hides a conversation from the list.
 
-import { getPortalAccess } from "@/lib/auth";
+import { getPortalAccess, getSession } from "@/lib/auth";
 import { can } from "@/lib/portal/roles";
 import { aiConfigured, chatModel, chatModelId } from "./config";
 import { defaultAllow, handleChat } from "./handler";
@@ -21,6 +21,10 @@ export async function POST(request: Request): Promise<Response> {
     configured: aiConfigured,
     now: Date.now,
     allow: defaultAllow,
+    userName: async () => {
+      const session = await getSession();
+      return session.status === "ok" ? (session.user.name ?? session.user.email ?? null) : null;
+    },
   });
 }
 

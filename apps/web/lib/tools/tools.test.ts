@@ -32,7 +32,11 @@ const ctx = (claims = admin): ToolContext => ({ claims, now: NOW });
 const names = (claims = admin) => chatToolsFor(claims).map((t) => t.name);
 
 /** What the model would send to every tool: no `now`, the tool adds it. */
-const MODEL_INPUTS: Record<ReportQueryName | "station_timeline" | "search_documents", unknown> = {
+const BATCH_TOOLS = ["batch_rules", "batch_rule_history", "week_batch_plan", "explain_order_batch"] as const;
+const BATCH_WRITE_TOOLS = ["update_batch_rules", "undo_batch_rules"] as const;
+type BatchToolName = (typeof BATCH_TOOLS)[number] | (typeof BATCH_WRITE_TOOLS)[number];
+
+const MODEL_INPUTS: Record<ReportQueryName | "station_timeline" | "search_documents" | BatchToolName, unknown> = {
   find_order: { query: "5000" },
   order_status: { orderNo: 50006 },
   order_route: { orderNo: 50002 },
@@ -59,11 +63,32 @@ const MODEL_INPUTS: Record<ReportQueryName | "station_timeline" | "search_docume
   staffing_analysis: OCTOBER,
   station_timeline: { stationNo: 1, from: "2026-10-21" },
   search_documents: { query: "terrassedør" },
+  batch_rules: {},
+  batch_rule_history: {},
+  week_batch_plan: { year: 2026, week: 48 },
+  explain_order_batch: { year: 2026, week: 48, orderNo: 50006 },
+  update_batch_rules: { patch: { maxUnits: 13 }, note: "Test", year: 2026, week: 48 },
+  // The seeded version: already in force, so nothing is written.
+  undo_batch_rules: { versionId: "1" },
 };
 
 describe("which tools a role gets", () => {
-  it("admin gets one tool per report query plus station_timeline and search_documents", () => {
-    expect(names(admin)).toEqual([...REPORT_QUERY_NAMES, "station_timeline", "search_documents"]);
+  it("admin gets one tool per report query plus station_timeline, search_documents and the batch tools", () => {
+    expect(names(admin)).toEqual([
+      ...REPORT_QUERY_NAMES,
+      "station_timeline",
+      "search_documents",
+      ...BATCH_TOOLS,
+      ...BATCH_WRITE_TOOLS,
+    ]);
+  });
+
+  it("every role reads the batch proposal; only admin and planner may change its rules", () => {
+    for (const claims of [admin, ledelse, planner, viewer]) {
+      for (const t of BATCH_TOOLS) expect(names(claims), `${claims.role} ${t}`).toContain(t);
+    }
+    for (const claims of [admin, planner]) for (const t of BATCH_WRITE_TOOLS) expect(names(claims)).toContain(t);
+    for (const claims of [ledelse, viewer]) for (const t of BATCH_WRITE_TOOLS) expect(names(claims)).not.toContain(t);
   });
 
   it("every role that sees stations gets station_timeline", () => {

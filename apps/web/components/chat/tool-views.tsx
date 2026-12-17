@@ -41,6 +41,12 @@ export const TOOL_LABELS: Record<string, string> = {
   staffing_analysis: "Henter bemanding",
   station_timeline: "Henter stationens passager",
   search_documents: "Søger i produktionslisterne",
+  batch_rules: "Henter batchreglerne",
+  batch_rule_history: "Henter ændringer af batchreglerne",
+  week_batch_plan: "Henter batchforslaget",
+  explain_order_batch: "Forklarer ordrens batch",
+  update_batch_rules: "Ændrer batchreglerne",
+  undo_batch_rules: "Fortryder ændring af batchreglerne",
 };
 
 export function toolLabel(name: string): string {
