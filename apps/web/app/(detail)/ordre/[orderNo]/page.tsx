@@ -73,7 +73,11 @@ export default async function OrderPage({ params, searchParams }: { params: Para
   const orderNo = parseOrderNo(raw);
   if (orderNo == null) notFound();
   const now = requestTime();
-  const detail = await getOrderDetail(ctx.claims, { orderNo, now, clock });
+  // The element types (masterdata.edit only) are read beside the order, not after it.
+  const [detail, types] = await Promise.all([
+    getOrderDetail(ctx.claims, { orderNo, now, clock }),
+    can(ctx.role, "masterdata.edit") ? listElementTypes(ctx.claims) : Promise.resolve(null),
+  ]);
   if (!detail) {
     // No scans yet, but the 3E list may be in: the order is known, just not started.
     const documents = await getOrderDocuments(ctx.claims, { orderNo });
@@ -97,7 +101,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
   // The checklist (Arbejdsform Pakning): only on an order checked out at all.
   const packing = packingList(orderLists(detail.documents).positions, detail.elements, detail.intervals);
   const everCheckedOut = packing ? new Set(detail.intervals.filter((i) => i.isCheckout).map((i) => i.barcode)) : undefined;
-  const addType = await addElementType(ctx, detail.elements, orderLists(detail.documents).positions);
+  const addType = addElementType(types, detail.elements, orderLists(detail.documents).positions);
 
   return (
     <PageShell width="wide">
@@ -195,14 +199,13 @@ export default async function OrderPage({ params, searchParams }: { params: Para
  * masterdata.edit only. Not offered while no type is configured: the
  * built-in rules apply then, and a first type of its own would replace them.
  */
-async function addElementType(
-  ctx: Awaited<ReturnType<typeof requireCapability>>,
+function addElementType(
+  types: Awaited<ReturnType<typeof listElementTypes>> | null,
   elements: OrderElement[],
   positions: OrderPosition[]
-): Promise<AddElementType | undefined> {
-  if (!can(ctx.role, "masterdata.edit")) return undefined;
-  const types = await listElementTypes(ctx.claims);
-  if (!types.some((t) => t.active && t.rule)) return undefined;
+): AddElementType | undefined {
+  // Null: the role may not edit master data.
+  if (!types || !types.some((t) => t.active && t.rule)) return undefined;
   const suggestions = suggestionsForElements(elements, positions, types.map((t) => t.id));
   if (suggestions.size === 0) return undefined;
   // The form takes 0 to 9999.

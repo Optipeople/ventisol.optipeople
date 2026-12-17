@@ -57,12 +57,14 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const ctx = await requireCapability(viewHref(view), "reports.view");
   const now = requestTime();
   const canEdit = can(ctx.role, "orders.correct");
-  // The clock the lists are read on: the URL's, else the setting's.
-  const clock: Clock = view.clock ?? (await report(ctx.claims, undefined, async (_db, c) => c.clock));
-  const weeks =
+  // The clock the lists are read on (the URL's, else the setting's) and the
+  // delivery weeks: two transactions, read side by side rather than in turn.
+  const [clock, weeks] = await Promise.all([
+    view.clock ?? report(ctx.claims, undefined, async (_db, c): Promise<Clock> => c.clock),
     view.tab === "all"
-      ? await listAllDeliveryWeeks(ctx.claims)
-      : await listDeliveryWeeks(ctx.claims, { status: view.tab === "finished" ? "packed" : "in_progress" });
+      ? listAllDeliveryWeeks(ctx.claims)
+      : listDeliveryWeeks(ctx.claims, { status: view.tab === "finished" ? "packed" : "in_progress" }),
+  ]);
   const weekFilter = weekSelect(view, weeks);
 
   // The file holds the list as it is filtered and sorted, every page of it.
