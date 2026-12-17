@@ -27,7 +27,9 @@ import {
   getStationDay,
   getTodayStrip,
 } from "./index";
-import { bufferDay, clipMachineTimeline, counterTotals, groupStops, stateSeconds } from "./machines";
+import { bufferDay, clipMachineTimeline, counterTotals, groupStops, labelPartPaths, stateSeconds } from "./machines";
+import type { OrderPosition } from "@/lib/orderdoc/types";
+import type { OrderPartPath } from "./types";
 import { bandPieces, counterHourSlots, cutByShifts, dayAxis, runningOvertimeSeconds, type Span } from "@/lib/machines/shift-day";
 import { DEFAULT_CALENDAR } from "@/lib/derive/calendar";
 import { barcode, CET, IN_PROGRESS_ORDERS, local, NOW, seedConfig, seedOctober } from "./test-support";
@@ -386,6 +388,77 @@ describe("the order's part path", () => {
   it("a part still in the buffer has no exit and its time runs to now", async () => {
     const detail = await getOrderDetail(viewer, { orderNo: 50006, now: NOW });
     expect(detail?.partPaths[0]).toMatchObject({ bufferOutAt: null, bufferOpen: 1, bufferSeconds: 5 * 3600 + 8 * 60 });
+  });
+
+  it("an element not yet scanned at a station is named from its barcode", async () => {
+    // Piece 3 of order 50006 has left the Schirmer and has no row in core.elements.
+    await insertEvents(db, [
+      { machine: "schirmer", stationNo: 901, type: "part", at: at("09:00"), orderNo: 50006, barcode: barcode(50006, 3) },
+    ]);
+    const detail = await getOrderDetail(viewer, { orderNo: 50006, now: NOW });
+    expect(detail?.partPaths.find((p) => p.barcode === barcode(50006, 3))).toMatchObject({
+      position: 1,
+      subPosition: 1,
+      piece: 3,
+      stationAt: null,
+    });
+    const route = await getOrderRoute(viewer, { orderNo: 50006, now: NOW });
+    expect(route?.partPaths.find((p) => p.barcode === barcode(50006, 3))).toMatchObject({ position: 1, piece: 3 });
+  });
+
+  it("labelPartPaths: position from the barcode, type from the 3E list, scanned rows kept", () => {
+    const path = (code: string, over: Partial<OrderPartPath> = {}): OrderPartPath => ({
+      barcode: code,
+      position: null,
+      subPosition: null,
+      piece: null,
+      elementTypeName: null,
+      schirmerParts: 1,
+      labelledFirstAt: null,
+      labelledLastAt: null,
+      weldStartAt: null,
+      weldEndAt: null,
+      weldSeconds: null,
+      cleanedAt: null,
+      bufferInAt: null,
+      bufferOutAt: null,
+      bufferParts: 0,
+      bufferOpen: 0,
+      bufferSeconds: null,
+      stationAt: null,
+      stationNo: null,
+      stationName: null,
+      ...over,
+    });
+    const line = (number: number, opening: string) =>
+      ({ number, subNumber: null, fields: [{ opening }] }) as unknown as OrderPosition;
+    const types = [
+      { id: "terrassedoer", name: "Terrassedør", recognition: { anyOpeningContains: ["terrassedør"] }, active: true },
+      { id: "vindue", name: "Vindue", recognition: { minFields: 1 }, active: true },
+    ];
+    const out = labelPartPaths(
+      [
+        path("058987020101", { position: 2, subPosition: 1, piece: 1, elementTypeName: "Terrassedør" }),
+        path("058987010102"),
+        path("058987010101"),
+        path("058987030101"),
+        path("058111010101"),
+        path("ABC"),
+      ],
+      58987,
+      [line(1, "Dreje/kip"), line(2, "Terrassedør")],
+      types
+    );
+    expect(out.map((p) => [p.barcode, p.position, p.subPosition, p.piece, p.elementTypeName])).toEqual([
+      ["058987010101", 1, 1, 1, "Vindue"],
+      ["058987010102", 1, 1, 2, "Vindue"],
+      ["058987020101", 2, 1, 1, "Terrassedør"],
+      // On no list: the position is still the barcode's.
+      ["058987030101", 3, 1, 1, null],
+      // Another order's barcode, and no barcode: as they came.
+      ["058111010101", null, null, null, null],
+      ["ABC", null, null, null, null],
+    ]);
   });
 
   it("an order without machine events has no path", async () => {

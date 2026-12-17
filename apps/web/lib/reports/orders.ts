@@ -30,8 +30,10 @@ import {
   fromDb,
   type ReportContext,
 } from "./shared";
-import { partPathsOn } from "./machines";
+import { orderLists } from "@/lib/orders-view/documents";
+import { labelPartPaths, partPathLacksLabel, partPathsOn } from "./machines";
 import type {
+  OrderPartPath,
   AllOrderRow,
   AllOrderStatus,
   DeliveryStatusKey,
@@ -574,6 +576,26 @@ async function documentsOn(db: Db, orderNo: number): Promise<OrderDocumentInfo[]
   });
 }
 
+/**
+ * The part paths of one order. rpt.order_part_paths names an element from
+ * core.elements, which has it only once it is scanned at a station: the rest
+ * are named from the barcode and the order's 3E list.
+ */
+async function namedPartPathsOn(
+  db: Db,
+  orderNo: number,
+  now: number,
+  documents?: OrderDocumentInfo[]
+): Promise<OrderPartPath[]> {
+  const paths = await partPathsOn(db, orderNo, now);
+  if (!paths.some(partPathLacksLabel)) return paths;
+  const types = await db.query<{ id: string; name: string; recognition: unknown; active: boolean }>(
+    "select id, name, recognition, active from config.element_types order by sort_order, id"
+  );
+  const { positions } = orderLists(documents ?? (await documentsOn(db, orderNo)));
+  return labelPartPaths(paths, orderNo, positions, types);
+}
+
 interface OrderParts {
   order: OrderHeader;
   steps: OrderStep[];
@@ -657,12 +679,13 @@ export async function getOrderDetail(claims: Claims, params: z.input<typeof orde
   return report(claims, p.clock, async (db, ctx) => {
     const parts = await orderPartsOn(db, ctx, p.orderNo, p.now);
     if (!parts) return null;
+    const documents = await documentsOn(db, p.orderNo);
     return {
       clock: ctx.clock,
       ...parts,
       notesHeadline: notesHeadline(parts.notes),
-      documents: await documentsOn(db, p.orderNo),
-      partPaths: await partPathsOn(db, p.orderNo, p.now),
+      documents,
+      partPaths: await namedPartPathsOn(db, p.orderNo, p.now, documents),
     };
   });
 }
@@ -732,7 +755,7 @@ export async function getOrderRoute(claims: Claims, params: z.input<typeof order
       steps: parts.steps,
       notes: parts.notes,
       notesHeadline: notesHeadline(parts.notes),
-      partPaths: await partPathsOn(db, p.orderNo, p.now),
+      partPaths: await namedPartPathsOn(db, p.orderNo, p.now),
     };
   });
 }

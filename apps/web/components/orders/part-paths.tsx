@@ -47,9 +47,12 @@ export function PartPathsTable({ paths }: { paths: OrderPartPath[] }) {
             <DataTableRow key={p.barcode}>
               <DataTableCell className="whitespace-nowrap">
                 <span className="font-bold">{elementName(p)}</span>
-                <span className="block text-[12px] text-[var(--ds-grey-medium-05)]">
-                  {p.elementTypeName ?? p.barcode}
-                </span>
+                {/* Without a position the name is the barcode already: not twice. */}
+                {(p.elementTypeName != null || p.position != null) && (
+                  <span className="block text-[12px] text-[var(--ds-grey-medium-05)]">
+                    {p.elementTypeName ?? p.barcode}
+                  </span>
+                )}
               </DataTableCell>
               <DataTableCell className="whitespace-nowrap tabular-nums">
                 {when(p.labelledFirstAt)}

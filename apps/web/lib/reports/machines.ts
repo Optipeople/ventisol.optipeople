@@ -13,7 +13,12 @@ import { z } from "zod";
 import type { Claims, Db } from "@/lib/db";
 import { mainCounterOf } from "@/lib/derive";
 import { runningOvertimeSeconds, shiftSpansOn } from "@/lib/machines/shift-day";
+import { classifyElementType, elementTypeName as builtInTypeName } from "@/lib/orderdoc/element-types";
+import { positionFor } from "@/lib/orderdoc/position";
+import type { OrderPosition } from "@/lib/orderdoc/types";
 import { loadCalendar } from "@/lib/readmodel/config";
+import { rulesFromConfig } from "@/lib/readmodel/orderinfo";
+import { parseBarcode } from "@/lib/scans";
 import { dayEnd, dayStart } from "@/lib/time";
 import { getStationDetailRow } from "./stations";
 import {
@@ -226,6 +231,58 @@ async function bufferFillOn(db: Db, day: string): Promise<BufferFillPoint[]> {
     new Date(dayStart(day)),
     new Date(dayEnd(day)),
   ]);
+}
+
+/** A path rpt.order_part_paths could not name: core.elements has a row only once the element is scanned at a station. */
+export const partPathLacksLabel = (p: Pick<OrderPartPath, "position" | "elementTypeName">): boolean =>
+  p.position == null || p.elementTypeName == null;
+
+/**
+ * Names the paths of elements not yet scanned at a station from the order's
+ * own data: position, sub-position and piece from the barcode, the element
+ * type from the position on the 3E list (the same rules the read model types
+ * a scanned element with). What the read model already gave is kept. A
+ * barcode of another order, or a position the list does not have, stays as it is.
+ */
+export function labelPartPaths(
+  paths: OrderPartPath[],
+  orderNo: number,
+  positions: readonly OrderPosition[],
+  types: { id: string; name: string; recognition: unknown; active: boolean }[]
+): OrderPartPath[] {
+  if (!paths.some(partPathLacksLabel)) return paths;
+  const doc = { positions: positions.filter((p) => p != null && typeof p.number === "number") };
+  const rules = rulesFromConfig(types);
+  const names = new Map(types.map((t) => [t.id, t.name]));
+  const labelled = paths.map((p) => {
+    if (!partPathLacksLabel(p)) return p;
+    let { position, subPosition, piece, elementTypeName: typeName } = p;
+    if (position == null) {
+      const parts = parseBarcode(p.barcode);
+      if (!parts || parts.orderNo !== orderNo) return p;
+      ({ position, subPosition, piece } = parts);
+    }
+    if (typeName == null) {
+      const line = positionFor(doc, position, subPosition ?? 1);
+      if (line) {
+        const id = classifyElementType({ fields: Array.isArray(line.fields) ? line.fields : [] }, rules);
+        typeName = names.get(id) ?? builtInTypeName(id);
+      }
+    }
+    return { ...p, position, subPosition, piece, elementTypeName: typeName };
+  });
+  // The SQL sorted the unnamed ones last: by position again, the rest as it came.
+  const key = (v: number | null) => v ?? Number.MAX_SAFE_INTEGER;
+  return labelled
+    .map((p, i) => ({ p, i }))
+    .sort(
+      (a, b) =>
+        key(a.p.position) - key(b.p.position) ||
+        key(a.p.subPosition) - key(b.p.subPosition) ||
+        key(a.p.piece) - key(b.p.piece) ||
+        a.i - b.i
+    )
+    .map((x) => x.p);
 }
 
 type PartPathRaw = Omit<OrderPartPath, "bufferSeconds">;
