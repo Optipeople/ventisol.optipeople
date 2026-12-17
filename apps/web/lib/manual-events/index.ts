@@ -9,7 +9,7 @@
 // station screens. Raw scans are never touched.
 
 import { z } from "zod";
-import { withUser, type Claims, type Db } from "@/lib/db";
+import { withService, withUser, type Claims, type Db } from "@/lib/db";
 import { STEP_LABELS, type StepKey } from "@/lib/derive/types";
 import { audit } from "@/lib/portal/audit";
 import { fail, Refused, runWrite, type ActionResult } from "@/lib/settings/result";
@@ -162,16 +162,20 @@ export async function setManualEvent(
   const parsed = setManualEventInput.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Ugyldige oplysninger.");
   const p = parsed.data;
-  const result = await runWrite(claims, async (db) => {
-    // A known order: in core.orders, or on a 3E production list.
-    const known = await db.query<{ ok: boolean }>(
+  // A known order: in core.orders, or on a 3E production list. Two index
+  // lookups as the service (raw.* has no grant to users). Not the access
+  // check: row level security on the insert below is. Going through
+  // rpt.orders_all instead built the whole order list (every list's JSON) on
+  // each click.
+  const known = await withService((db) =>
+    db.query<{ ok: boolean }>(
       `select exists (select 1 from core.orders where order_no = $1)
-              or exists (select 1 from rpt.orders_all($1::text, null, 'order', 'desc', 1000, 0) a
-                          where a.order_no = $1) as ok`,
+              or exists (select 1 from raw.order_documents where order_no = $1) as ok`,
       [p.orderNo]
-    );
-    if (!known[0]?.ok) throw new Refused(fail(UNKNOWN_ORDER));
-
+    )
+  );
+  if (!known[0]?.ok) return fail(UNKNOWN_ORDER);
+  const result = await runWrite(claims, async (db) => {
     let step: StepKey | null = null;
     let stationNo: number | null = null;
     if (p.kind === "moved") {

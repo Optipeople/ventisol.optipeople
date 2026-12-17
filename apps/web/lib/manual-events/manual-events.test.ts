@@ -86,6 +86,18 @@ describe("manual order events", () => {
     expect((await undoManualEvent(planner, state!.status!.id, null)).ok).toBe(false);
   });
 
+  it("re-derives only the marked order, not every order in progress (the button waits on it)", async () => {
+    const before = await query<{ computed_at: Date }>("select computed_at from core.orders where order_no = 58002");
+    await set(58001, "packed");
+    const after = await query<{ computed_at: Date }>("select computed_at from core.orders where order_no = 58002");
+    expect(after[0].computed_at.getTime()).toBe(before[0].computed_at.getTime());
+  });
+
+  it("an order neither scanned nor on a production list is refused", async () => {
+    const r = await setManualEvent(planner, { orderNo: 58999, kind: "packed" }, null);
+    expect(r).toMatchObject({ ok: false });
+  });
+
   it("cancelled: its own status, in no stuck list", async () => {
     await set(58002, "cancelled");
     expect(await order(58002)).toMatchObject({ status: "cancelled", manual_status: "cancelled", current_step: null });

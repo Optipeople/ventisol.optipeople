@@ -303,7 +303,7 @@ async function recordFailure(name: string, now: number, error: unknown, detail: 
 }
 
 async function apply(
-  kind: "scans" | "documents" | "manual",
+  kind: "scans" | "documents",
   changed: ChangedScan[],
   documentOrders: number[],
   now: number
@@ -394,9 +394,22 @@ export async function applyDocumentChanges(orderNos: number[], now: number): Pro
 /**
  * Recompute orders whose manual events (app.order_manual_events) were set or
  * undone. Call after the write has committed, never inside a transaction.
+ *
+ * Runs while the user waits (a button on the order page), so it does only
+ * what the mark changes: those orders, and the station days their old and new
+ * passes lie on. What moves with the clock (every order in progress, today's
+ * station days, the forecasts when the typical times moved) is left to the
+ * minute sync (applyScanChanges), which does it on every run anyway. Going
+ * through `apply` here re-derived every order in progress and every station's
+ * day on each click. No row in app.sync_state: that is the sync's own record.
  */
 export async function applyManualEventChanges(orderNos: number[], now: number): Promise<ApplyResult> {
-  return apply("manual", [], uniqueSorted(orderNos), now);
+  const list = uniqueSorted(orderNos.filter((no) => Number.isInteger(no)));
+  if (list.length === 0) return { orders: 0, stationDays: 0 };
+  const config = await withService((db) => loadConfig(db, now));
+  const { days } = await rebuildOrders(list, config, now, ORDER_CHUNK);
+  const stationDays = await rebuildStationDays(days, config, now);
+  return { orders: list.length, stationDays };
 }
 
 /** The machine writer's row in app.sync_state. */
