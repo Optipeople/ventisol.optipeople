@@ -121,8 +121,10 @@ listed on "Om udtrækket".
 
 Kontor groups the types: D.døre (DB doors), døre (SD, FD/ID, TD, DK TD, KS
 dør), D/K (DK, DB DK, FK, Scan), Danline (TS, SH, FK DL), sv (SV, FK S).
-Kim groups by the leading part: an industrial door (ID) is a stable door
-whether galvanised or alu, a turn and tilt terrace door goes under Dr/ki.
+Kim groups the types too (`PRODUCTION_GROUPS`), each type in exactly one
+column: SV - SJV (SV, FK S), Døre (SD, FD/ID, TD, DK TD, KS dør), DB døre
+(DB SD, DB FD/ID, DB TD, DB DK TD), Vinduer SL (FK, DK, DB DK), Danline (TS,
+DB TS, FK DL, SH, DB SH, TV), Scanvogn (T26, T10, T16, T20, T41).
 
 ## Batchforslag
 

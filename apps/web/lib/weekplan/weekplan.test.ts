@@ -5,9 +5,10 @@
 
 import { readSheet } from "read-excel-file/node";
 import { describe, expect, it } from "vitest";
-import { foilText, frameFields, frameType, isFoilColour, orderFoil, parseParts, positionFrameTypes, productionGroup, type PositionFacts } from "./classify";
+import { foilText, frameFields, frameType, isFoilColour, orderFoil, parseParts, positionFrameTypes, PRODUCTION_GROUPS, type PositionFacts } from "./classify";
 import { readWeekPlanTables, splitYearWeek } from "./mdb";
 import { tables } from "./test-support";
+import { ELEMENT_TYPES, type ElementType } from "./types";
 import { columnLetter, infoLines, productionText, weekPlanFileName, weekPlanWorkbook } from "./workbook";
 
 const facts = (firstLine: string, system: string, secondLine = "", typeNumber: string | null = null): PositionFacts => ({
@@ -84,13 +85,18 @@ describe("classify", () => {
     expect(positionFrameTypes(door, ["00~00~02~00", "01~00"]).map((t) => t?.type)).toEqual(["FD/ID", "FK"]);
   });
 
-  it("groups for the production sheet by the leading part", () => {
-    expect(productionGroup({ type: "FD/ID", base: "ID" })).toBe("stableDoors");
-    expect(productionGroup({ type: "FD/ID", base: "FD" })).toBe("facadeDoors");
-    expect(productionGroup({ type: "DB DK TD", base: "TD" })).toBe("turnTiltFixed");
-    expect(productionGroup({ type: "FK S", base: "FK" })).toBe("turnTiltFixed");
-    expect(productionGroup({ type: "FK DL", base: "FK" })).toBe("danline");
-    expect(productionGroup({ type: "T10", base: "T" })).toBe("scan");
+  it("groups for the production sheet by the element type", () => {
+    expect(PRODUCTION_GROUPS).toEqual({
+      sv: ["SV", "FK S"],
+      doors: ["SD", "FD/ID", "TD", "DK TD", "KS dør"],
+      doubleDoors: ["DB SD", "DB FD/ID", "DB TD", "DB DK TD"],
+      windows: ["FK", "DK", "DB DK"],
+      danline: ["TS", "DB TS", "FK DL", "SH", "DB SH", "TV"],
+      scan: ["T26", "T10", "T16", "T20", "T41"],
+    });
+    // Every element type is in exactly one column.
+    const grouped: ElementType[] = Object.values(PRODUCTION_GROUPS).flat();
+    expect([...grouped].sort()).toEqual([...ELEMENT_TYPES].sort());
   });
 });
 
@@ -179,7 +185,8 @@ describe("workbook", () => {
     expect(kim[1][0]).toBe("Kunde");
     const kimRow = kim[2];
     expect(kimRow[kim[1].indexOf("Danline")]).toBe(4);
-    expect(kimRow[kim[1].indexOf("FD-døre")]).toBe(1);
+    expect(kimRow[kim[1].indexOf("Døre")]).toBe(1);
+    expect(kim[1].slice(8, 17)).toEqual(["SV - SJV", "Døre", "DB døre", "Vinduer SL", "Danline", "Spec.", "Påklæ", "Scanvogn", "Total antal"]);
     expect(kimRow[kim[1].indexOf("Batch nr.")]).toBe("260825/260827");
     expect(kim[1].slice(-2)).toEqual(["Pakkeinfo", "Info"]);
 
@@ -206,7 +213,7 @@ describe("workbook", () => {
 
     const kim = await readSheet(buffer, "Kim_Produktion");
     expect(kim[2][kim[1].indexOf("SV - SJV")]).toBe(3);
-    expect(kim[2][kim[1].indexOf("Dr/ki - Fast")] ?? 0).toBe(0);
+    expect(kim[2][kim[1].indexOf("Vinduer SL")] ?? 0).toBe(0);
   });
 
   it("says what to check by hand", () => {

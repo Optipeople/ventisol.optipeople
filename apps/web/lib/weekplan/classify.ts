@@ -184,18 +184,17 @@ export const OFFICE_GROUPS = {
   sv: ["SV", "FK S"],
 } as const satisfies Record<string, readonly ElementType[]>;
 
-export type ProductionGroup = "sv" | "stableDoors" | "facadeDoors" | "turnTiltFixed" | "danline" | "scan";
+/** Kim's count columns, from the element types (Bente, 12-2026). Every type is in exactly one. */
+export const PRODUCTION_GROUPS = {
+  sv: OFFICE_GROUPS.sv,
+  doors: OFFICE_GROUPS.doors,
+  doubleDoors: OFFICE_GROUPS.doubleDoors,
+  windows: ["FK", "DK", "DB DK"],
+  danline: ["TS", "DB TS", "FK DL", "SH", "DB SH", "TV"],
+  scan: ["T26", "T10", "T16", "T20", "T41"],
+} as const satisfies Record<string, readonly ElementType[]>;
 
-/** Kim's count columns: by the frame's leading part, so an industrial door is a stable door. */
-export function productionGroup(t: { type: ElementType; base: FrameBase }): ProductionGroup {
-  if (t.base === "SV") return "sv";
-  if (t.base === "T") return "scan";
-  if (t.base === "ID") return "stableDoors";
-  if (t.type === "DK TD" || t.type === "DB DK TD") return "turnTiltFixed";
-  if (t.base === "FD" || t.base === "TD") return "facadeDoors";
-  if (t.base === "TS" || t.base === "SH" || t.type === "FK DL") return "danline";
-  return "turnTiltFixed";
-}
+export type ProductionGroup = keyof typeof PRODUCTION_GROUPS;
 
 /** Welds per element of a type: one per frame and one per sash. The BKS sheet's "Antal svejsninger" row. */
 export const WELDS_PER_TYPE: Record<ElementType, number> = {

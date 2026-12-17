@@ -8,7 +8,7 @@
 
 import writeXlsxFile from "write-excel-file/node";
 import type { Cell, CellObject, Row, SheetData } from "write-excel-file/node";
-import { foilText, OFFICE_GROUPS, productionGroup, WELDS_PER_TYPE, type ProductionGroup } from "./classify";
+import { foilText, OFFICE_GROUPS, PRODUCTION_GROUPS, WELDS_PER_TYPE, type ProductionGroup } from "./classify";
 import { batchAssumptions, dayLabel, proposalBasis, weekPlanProposal, type ProposedBatch } from "./batches";
 import { ELEMENT_TYPES, type ElementType, type WeekPlan, type WeekPlanOrder } from "./types";
 
@@ -66,10 +66,6 @@ export function columnLetter(index: number): string {
 
 function countOf(order: WeekPlanOrder, types: readonly ElementType[]): number {
   return order.types.filter((t) => types.includes(t.type)).reduce((n, t) => n + t.count, 0);
-}
-
-function countByGroup(order: WeekPlanOrder, group: ProductionGroup): number {
-  return order.types.filter((t) => productionGroup(t) === group).reduce((n, t) => n + t.count, 0);
 }
 
 /** "20-11-2026". */
@@ -235,7 +231,7 @@ function productionSheet(plan: WeekPlan, status: Map<number, ProductionStatus>):
   const group = (header: string, g: ProductionGroup): Column => ({
     header,
     width: 8,
-    value: (o) => int(countByGroup(o, g)),
+    value: (o) => int(countOf(o, PRODUCTION_GROUPS[g])),
     sum: true,
   });
   const columns: Column[] = [
@@ -257,9 +253,9 @@ function productionSheet(plan: WeekPlan, status: Map<number, ProductionStatus>):
     { header: "Batch nr.", width: 15, value: (o) => text(o.batches.join("/")) },
     { header: "Folie", width: 8, value: (o) => text(o.foilApproved || o.foil === "folie" ? "x" : o.foil === "delvis" ? "delvis" : null) },
     group("SV - SJV", "sv"),
-    group("St. døre", "stableDoors"),
-    group("FD-døre", "facadeDoors"),
-    group("Dr/ki - Fast", "turnTiltFixed"),
+    group("Døre", "doors"),
+    group("DB døre", "doubleDoors"),
+    group("Vinduer SL", "windows"),
     group("Danline", "danline"),
     { header: "Spec.", width: 7, value: () => null, sum: true },
     { header: "Påklæ", width: 7, value: () => null },

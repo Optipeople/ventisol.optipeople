@@ -44,7 +44,7 @@ export const ELEMENT_TYPES = [
 
 export type ElementType = (typeof ELEMENT_TYPES)[number];
 
-/** What the frame's leading part is, for the sheets that group finer than the type (Kim's ID and FD). */
+/** What the frame's leading part is, for the code that groups finer than the type (batches, ID and FD). */
 export const FRAME_BASES = ["SV", "FK", "ID", "FD", "TD", "DK", "TS", "SH", "T"] as const;
 export type FrameBase = (typeof FRAME_BASES)[number];
 
