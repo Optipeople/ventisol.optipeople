@@ -75,6 +75,8 @@ describe("reading system, colour and customer", () => {
     expect(systemGroup("70 mm DANLINE")).toBe("danline");
     expect(systemGroup("70 mm SV & SJV")).toBe("sv");
     expect(systemGroup("70 mm SV & SJ")).toBe("sv");
+    expect(systemGroup("70 mm SV")).toBe("sv");
+    expect(systemGroup("Staldvindue")).toBe("sv");
     expect(systemGroup("SOFTLINE")).toBe("softline-industri");
     expect(systemGroup("70 mm softline")).toBe("softline-industri");
     expect(systemGroup("70 mm Industri")).toBe("softline-industri");

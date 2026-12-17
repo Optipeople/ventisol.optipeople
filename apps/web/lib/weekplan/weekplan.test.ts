@@ -47,6 +47,20 @@ describe("classify", () => {
     // Bottom hung outside SV & SJ: a normal window, not a stable window.
     expect(typeOf(facts("BH", "70 mm softline"))).toBe("DK");
     expect(typeOf(facts("FK / BH", "70 mm softline"))).toBe("DK");
+  });
+
+  it("never types a stable window as D/K", () => {
+    // Any system naming SV, SJ(V) or "stald" is the stable window system.
+    for (const system of ["70 mm SV & SJV", "70 mm SV&SJ", "SV", "70 mm SV", "SJV", "70 mm SJ", "Staldvindue", "70 mm stald"]) {
+      expect(typeOf(facts("BH", system)), system).toBe("SV");
+      expect(typeOf(facts("FK", system)), system).toBe("FK S");
+    }
+    // "SV" on the part decides in any system (MDB "BH SV", production list "Bundhængt SV").
+    for (const line of ["BH SV", "BH  SV", "BH-SV", "BH sv"]) expect(typeOf(facts(line, "70 mm softline")), line).toBe("SV");
+    // Normal systems are not stable windows.
+    for (const system of ["SOFTLINE", "70 mm softline", "DANLINE", "70 mm Industri", "Profil 82 AD"]) {
+      expect(typeOf(facts("BH", system)), system).not.toBe("SV");
+    }
     expect(typeOf(facts("DK HI / DK VI", "70 mm softline"))).toBe("DB DK");
     expect(typeOf(facts("DK HI / FK", "70 mm Industri"))).toBe("DK");
     expect(typeOf(facts("SH V / FR / SH H", "70 mm DANLINE"))).toBe("DB SH");
@@ -176,6 +190,23 @@ describe("workbook", () => {
     });
     const kim2 = await readSheet(listed, "Kim_Produktion");
     expect(kim2[2][kim2[1].indexOf("Pakkeinfo")]).toBe("Lavt pakket på palle");
+  });
+
+  it("counts a stable window in BKS SV and Kim's SV - SJV, never in D/K", async () => {
+    const plan = readWeekPlanTables(tables(), "Uge 48.MDB");
+    const sv = frameType(parseParts("BH"), facts("BH", "70 mm SV & SJV"))!;
+    const order = { ...plan.orders[0], types: [{ ...sv, count: 3 }] };
+    const buffer = await weekPlanWorkbook({ plan: { ...plan, orders: [order] }, status: new Map(), generated: "Dannet" });
+
+    const bks = await readSheet(buffer, "BKS");
+    const [head, row] = [bks[7], bks[8]];
+    expect(row[head.indexOf("SV")]).toBe(3);
+    expect(row[head.indexOf("Antal sv")]).toBe(3);
+    for (const h of ["Antal D/K", "DK", "DB DK", "FK"]) expect(row[head.indexOf(h)] ?? 0, h).toBe(0);
+
+    const kim = await readSheet(buffer, "Kim_Produktion");
+    expect(kim[2][kim[1].indexOf("SV - SJV")]).toBe(3);
+    expect(kim[2][kim[1].indexOf("Dr/ki - Fast")] ?? 0).toBe(0);
   });
 
   it("says what to check by hand", () => {

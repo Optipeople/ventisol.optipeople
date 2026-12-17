@@ -71,6 +71,11 @@ describe("from the production lists", () => {
       documentFrameType(openings.map((opening) => ({ opening })), system)?.type ?? null;
     expect(t(["Bundhængt SV"], "70 mm SV & SJV")).toBe("SV");
     expect(t(["Bundhængt SV"], "70 mm SV & SJ")).toBe("SV");
+    // "SV" on the opening decides in any system, however it is spaced or cased.
+    for (const o of ["Bundhængt SV", "Bundhængt  SV", "Bundhængt-SV", "bundhængt sv", " BUNDHÆNGT SV "]) {
+      expect(t([o], "SOFTLINE"), o).toBe("SV");
+      expect(t(["Fast karm", o], "SOFTLINE"), o).toBe("SV");
+    }
     // Order 58962: a plain bottom hung sash in Softline is a normal D/K window.
     expect(t(["Fast karm", "Bundhængt"], "SOFTLINE")).toBe("DK");
     expect(t(["Fast karm"], "70 mm SV & SJV")).toBe("FK S");

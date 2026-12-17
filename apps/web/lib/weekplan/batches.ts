@@ -20,7 +20,7 @@
 //      doors and welds per day.
 
 import { addDays, isoWeek } from "@/lib/time";
-import { WELDS_PER_TYPE } from "./classify";
+import { isSvSystem, WELDS_PER_TYPE } from "./classify";
 import type { PlanLine, WeekPlan, WeekPlanOrder } from "./types";
 import { mondayOf, shortDate } from "./week";
 
@@ -63,7 +63,7 @@ export type BatchCategory = (typeof BATCH_RULES.sequence)[number];
 export function systemGroup(system: string | null | undefined): SystemGroup {
   const s = (system ?? "").toUpperCase();
   if (s.includes("DANLINE")) return "danline";
-  if (/SV\s*&\s*SJ/i.test(s)) return "sv";
+  if (isSvSystem(s)) return "sv";
   if (s.includes("SOFTLINE") || s.includes("INDUSTRI")) return "softline-industri";
   return "andet";
 }

@@ -88,8 +88,20 @@ const INTERIOR_DOOR = /^indv\.? ?dør|^indvendig dør/;
  */
 const HORSE_BOX = /^hesteboks/;
 
-/** The stable window system: "70 mm SV & SJV", "70 mm SV & SJ". */
-const SV_SYSTEM = /SV\s*&\s*SJ/i;
+/**
+ * The stable window system: "70 mm SV & SJV", "70 mm SV & SJ", and to be safe any system with the
+ * word SV, SJ or SJV or "stald" ("Staldvindue"). A stable window must never be counted as D/K.
+ * Not SOFTLINE, DANLINE, 70 mm Industri.
+ */
+export const SV_SYSTEM = /\bSV\b|\bSJV?\b|stald/i;
+
+/** A part that says it is a stable window: "Bundhængt SV", "Bundhængt-SV", "BH SV", "Staldvindue". */
+const SV_PART = /SV|stald/i;
+
+/** True when `system` is the stable window system (SV & SJV). */
+export function isSvSystem(system: string | null | undefined): boolean {
+  return SV_SYSTEM.test(system ?? "");
+}
 
 /** Opens inwards: HI, VI, H.I., V.I. */
 const INWARD = /\b[HV]\.?\s?I\b\.?/i;
@@ -101,7 +113,7 @@ const INWARD = /\b[HV]\.?\s?I\b\.?/i;
 export function frameType(parts: Part[], facts: PositionFacts): FrameType | null {
   const system = (facts.system ?? "").toUpperCase();
   const danline = system.includes("DANLINE");
-  const svSystem = SV_SYSTEM.test(system);
+  const svSystem = isSvSystem(system);
 
   const scan = /scan\s*type\s*(\d+)/i.exec(facts.typeNumber ?? "");
   if (scan && SCAN_TYPES.has(scan[1])) return { type: `T${scan[1]}` as ElementType, base: "T" };
@@ -119,7 +131,7 @@ export function frameType(parts: Part[], facts: PositionFacts): FrameType | null
     case "BH":
       // A stable window only with "SV" on the part ("Bundhængt SV") or in the SV & SJ system; else a
       // bottom hung sash in a normal window, counted with the turn and tilt windows.
-      return svSystem || /SV/i.test(lead.text) ? { type: "SV", base: "SV" } : { type: db("DK", "DB DK"), base: "DK" };
+      return svSystem || SV_PART.test(lead.text) ? { type: "SV", base: "SV" } : { type: db("DK", "DB DK"), base: "DK" };
     case "ID":
       // "alu" on the second line (MDB) or on any leaf (production list: "m/alu.trin", "med alutrin").
       return /\balu/i.test(facts.secondLine) || openings.some((p) => /\balu/i.test(p.text))

@@ -94,9 +94,14 @@ The parts of a 3E position come from the first line of its text ("TS",
 its fields in `Feldnummer` ("00~00~04~00" is fields 0 and 4), so a coupled
 element is typed frame by frame. The Scan types come from `Typnummer`.
 
+An SV system (`SV_SYSTEM`) is any system with the word SV, SJ or SJV or
+"stald" ("70 mm SV & SJV", "70 mm SV", "Staldvindue"); the batches use the same
+rule. A stable window must never count as D/K: it goes in BKS "SV" and "Antal
+sv" and in Kim's "SV - SJV".
+
 | Part | Type |
 | --- | --- |
-| BH with "SV" on the part ("Bundhængt SV") or system SV & SJ(V) | SV |
+| BH with "SV" or "stald" on the part ("Bundhængt SV", "BH-SV") or an SV system | SV |
 | BH otherwise (a normal bottom hung window) | DK |
 | ID, galvanised | SD |
 | ID with "alu", FD | FD/ID |
