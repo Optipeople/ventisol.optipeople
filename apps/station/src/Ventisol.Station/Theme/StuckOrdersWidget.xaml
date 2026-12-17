@@ -1,0 +1,13 @@
+<!-- "Fastlåste ordrer" widget: the same panel as the other widgets (Widgets.xaml WidgetPanel, repeated here
+     so this dictionary stands alone), with StuckOrdersWidgetView inside. Merge after Theme.xaml in App.xaml. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="clr-namespace:Ventisol.Station.ViewModels"
+                    xmlns:local="clr-namespace:Ventisol.Station">
+
+    <DataTemplate DataType="{x:Type vm:StuckOrdersWidget}">
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Margin="10" ClipToBounds="True">
+            <local:StuckOrdersWidgetView />
+        </Border>
+    </DataTemplate>
+</ResourceDictionary>
