@@ -60,6 +60,13 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
     intro: "Hvornår noget tæller som forsinket, langsomt eller stillestående.",
   },
   {
+    id: "batchregler",
+    label: "Batchregler",
+    href: "/indstillinger/batchregler",
+    needs: "settings.view",
+    intro: "Reglerne bag batchforslaget på Ugeplan: tal, storkunder, rækkefølge, systemer og farver.",
+  },
+  {
     id: "kommandokort",
     label: "Kommandokort",
     href: "/indstillinger/kommandokort",

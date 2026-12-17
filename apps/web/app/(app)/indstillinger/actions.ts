@@ -32,6 +32,7 @@ import {
   saveShift,
   setDeductOffShift,
 } from "@/lib/settings/calendar";
+import { revertBatchRulesFromPage, saveBatchRulesFromPage } from "@/lib/settings/batch-rules";
 import {
   createElementType,
   restoreDefaultElementTypes,
@@ -253,6 +254,32 @@ export async function setParallelSplitAction(value: unknown): Promise<ActionResu
         );
       }
     }
+  );
+}
+
+// --- Batchregler ---
+
+/** The user's name, kept with a saved version for the history. Null when there is no session (fixtures). */
+async function userName(): Promise<string | null> {
+  const session = await getSession();
+  return session.status === "ok" ? (session.user.name ?? session.user.email) : null;
+}
+
+/** Saves the batch proposal's rules (read by /ugeplan, so the whole portal is refreshed). */
+export async function saveBatchRulesAction(input: {
+  config: unknown;
+  note?: unknown;
+  baseVersionId?: unknown;
+}): Promise<ActionResult> {
+  return run("batchrules.edit", "config", async (claims) =>
+    saveBatchRulesFromPage(claims, input ?? { config: null }, await userName())
+  );
+}
+
+/** "Gendan": an older version's rules become the rules again, as a new version. */
+export async function revertBatchRulesAction(versionId: unknown): Promise<ActionResult> {
+  return run("batchrules.edit", "config", async (claims) =>
+    revertBatchRulesFromPage(claims, versionId, await userName())
   );
 }
 
