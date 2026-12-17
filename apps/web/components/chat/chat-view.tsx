@@ -12,7 +12,7 @@
 // other page (chat-dock.tsx): no sidebar, tighter text, and each question
 // carries the page it was asked from.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
@@ -36,6 +36,11 @@ import { ToolFailedLine, ToolResultCard, toolLabel } from "./tool-views";
 
 /** The longest question the server takes (MAX_TEXT in app/api/chat/handler.ts). */
 const MAX_QUESTION = 4000;
+
+/** Closer to the bottom than this counts as parked there: the view follows new text. */
+const PINNED_PX = 40;
+/** Room left above an answer's first line when following stops at it. */
+const ANSWER_TOP_GAP_PX = 16;
 
 const newId = () => crypto.randomUUID();
 
@@ -109,7 +114,7 @@ function AnswerRow({
   const hasRow = streaming || row.message.content !== "";
   if (!hasRow && row.outcomes.length === 0) return null;
   return (
-    <div className="flex flex-col gap-4">
+    <div data-answer className="flex flex-col gap-4">
       {row.outcomes.map((o) =>
         o.state === "done" ? (
           <ToolResultCard key={o.id} name={o.name} result={o.result} />
@@ -203,6 +208,58 @@ export function ChatView({
   const last = rows[rows.length - 1];
   const lastIsAnswer = last?.message.role === "assistant";
 
+  // Scrolling. ChatLayout's own following (scrollKey) is not used: it counts
+  // 120px from the bottom as "at the bottom" and only learns where the reader
+  // is when they scroll, so the finished answer pulled a reader back down to
+  // its end. Here the view follows new text only while the reader is parked
+  // at the bottom, and stops for good once the new answer's first line
+  // reaches the top, so the answer is read from its start. Scrolling up stops
+  // it; scrolling back to the bottom or asking again starts it.
+  const content = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  /** Stop at the start of the new answer. Off when the reader went back down to follow on. */
+  const stopAtAnswer = useRef(false);
+  useEffect(() => {
+    const scroller = content.current?.closest<HTMLElement>(".scroll-area");
+    if (!scroller) return;
+    const onScroll = () => {
+      const pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= PINNED_PX;
+      if (pinned && !following.current) stopAtAnswer.current = false;
+      following.current = pinned;
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", onScroll);
+  }, []);
+
+  const growth = growthKey(rows);
+  useLayoutEffect(() => {
+    const scroller = content.current?.closest<HTMLElement>(".scroll-area");
+    if (!scroller || !following.current) return;
+    let target = scroller.scrollHeight - scroller.clientHeight;
+    const answers = content.current?.querySelectorAll<HTMLElement>("[data-answer]");
+    const answer = answers?.[answers.length - 1];
+    if (stopAtAnswer.current && lastIsAnswer && answer) {
+      const answerTop =
+        scroller.scrollTop +
+        answer.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top -
+        ANSWER_TOP_GAP_PX;
+      if (target >= answerTop) {
+        target = answerTop;
+        following.current = false;
+      }
+    }
+    // Only ever down: following never takes the reader back up.
+    if (target > scroller.scrollTop + 1) scroller.scrollTop = target;
+  }, [growth, status, error, lastIsAnswer]);
+
+  /** A new question: show it, and follow its answer until the answer's start reaches the top. */
+  function followNewAnswer() {
+    following.current = true;
+    stopAtAnswer.current = true;
+    layout.current?.scrollToBottom("auto");
+  }
+
   // The composer is locked while an answer streams, which drops the focus.
   // Give it back when the answer is done, unless the user went elsewhere.
   const wasBusy = useRef(false);
@@ -218,7 +275,7 @@ export function ChatView({
     if (!question || busy || !configured) return;
     clearError();
     setInput("");
-    layout.current?.scrollToBottom();
+    followNewAnswer();
     if (!dock && isNew && messages.length === 0) {
       window.history.replaceState(null, "", `/chat?samtale=${conversationId}`);
     }
@@ -251,7 +308,7 @@ export function ChatView({
   function askAgain() {
     if (busy || !configured) return;
     clearError();
-    layout.current?.scrollToBottom();
+    followNewAnswer();
     setSentAt(Date.now());
     onAsked?.();
     void regenerate();
@@ -308,42 +365,43 @@ export function ChatView({
       ref={layout}
       sidebar={sidebar}
       footer={footer}
-      scrollKey={`${growthKey(rows)}:${status}:${error ? 1 : 0}`}
       showJumpToLatest={rows.length > 0}
       // The root layout already draws the stripe under every page.
       brandStripe={false}
     >
-      {rows.length === 0 ? (
-        <Intro dock={dock} />
-      ) : (
-        <div className="flex flex-col gap-6 sm:gap-8">
-          {rows.map((row, i) => {
-            if (row.message.role === "user") return <MessageRow key={row.message.id} message={row.message} />;
-            const isLast = i === rows.length - 1;
-            return (
-              <AnswerRow
-                key={row.message.id}
-                row={row}
-                streaming={busy && isLast}
-                onAsk={!busy && isLast ? ask : undefined}
-                onRegenerate={!busy && isLast && !error && configured ? askAgain : undefined}
+      <div ref={content}>
+        {rows.length === 0 ? (
+          <Intro dock={dock} />
+        ) : (
+          <div className="flex flex-col gap-6 sm:gap-8">
+            {rows.map((row, i) => {
+              if (row.message.role === "user") return <MessageRow key={row.message.id} message={row.message} />;
+              const isLast = i === rows.length - 1;
+              return (
+                <AnswerRow
+                  key={row.message.id}
+                  row={row}
+                  streaming={busy && isLast}
+                  onAsk={!busy && isLast ? ask : undefined}
+                  onRegenerate={!busy && isLast && !error && configured ? askAgain : undefined}
+                />
+              );
+            })}
+            {/* Sent, and nothing has come back yet. */}
+            {status === "submitted" && !lastIsAnswer && <WorkingRow />}
+            {error && (
+              <OutageCard
+                info={{ kind: "error", title: "Noget gik galt" }}
+                message={errorText(error)}
+                onRetry={configured ? askAgain : undefined}
               />
-            );
-          })}
-          {/* Sent, and nothing has come back yet. */}
-          {status === "submitted" && !lastIsAnswer && <WorkingRow />}
-          {error && (
-            <OutageCard
-              info={{ kind: "error", title: "Noget gik galt" }}
-              message={errorText(error)}
-              onRetry={configured ? askAgain : undefined}
-            />
-          )}
+            )}
+          </div>
+        )}
+        {/* A streamed answer is silent to a screen reader: read it out when it is done. */}
+        <div aria-live="polite" className="sr-only">
+          {!busy && !error && last && lastIsAnswer ? speakableText(last.message.content) : ""}
         </div>
-      )}
-      {/* A streamed answer is silent to a screen reader: read it out when it is done. */}
-      <div aria-live="polite" className="sr-only">
-        {!busy && !error && last && lastIsAnswer ? speakableText(last.message.content) : ""}
       </div>
     </ChatLayout>
   );
