@@ -18,13 +18,13 @@
 //      with windows (rule 6). Small batches left over are then merged when
 //      they fit.
 //   3. The batches are put in order, big customers first, alternating Doors,
-//      Danline, Windows and SV & SJV, and spread over Monday to Friday by
-//      doors and welds per day.
+//      Danline, Windows and SV & SJV, and spread over the week's days (from
+//      Monday, `days` of them) by doors and welds per day.
 
 import { addDays, isoWeek } from "@/lib/time";
 import { WELDS_PER_TYPE } from "./classify";
-import { DEFAULT_BATCH_RULES_CONFIG, toBatchRules, type BatchCategory, type BatchRules } from "./rules-config";
-import type { PlanLine, WeekPlan, WeekPlanOrder } from "./types";
+import { DEFAULT_BATCH_RULES_CONFIG, MATCH_TEXT_LIMIT, toBatchRules, type BatchCategory, type BatchRules } from "./rules-config";
+import type { PlanLine, SystemGroup, WeekPlan, WeekPlanOrder } from "./types";
 import { mondayOf, shortDate } from "./week";
 
 export type { BatchCategory, BatchRules };
@@ -32,7 +32,7 @@ export type { BatchCategory, BatchRules };
 /** The default rules (DEFAULT_BATCH_RULES_CONFIG), for callers without the stored ones. */
 export const BATCH_RULES: BatchRules = toBatchRules(DEFAULT_BATCH_RULES_CONFIG);
 
-export type SystemGroup = "danline" | "sv" | "softline-industri" | "andet";
+export type { SystemGroup } from "./types";
 
 /**
  * Rules 1 and 2: Danline and SV & SJV alone, Softline and 70 mm Industri
@@ -40,7 +40,7 @@ export type SystemGroup = "danline" | "sv" | "softline-industri" | "andet";
  * SV_SYSTEM; this reads it by the rules.
  */
 export function systemGroup(system: string | null | undefined, rules: BatchRules = BATCH_RULES): SystemGroup {
-  const s = system ?? "";
+  const s = (system ?? "").slice(0, MATCH_TEXT_LIMIT);
   const any = (list: readonly RegExp[]) => list.some((p) => p.test(s));
   if (any(rules.systems.danline)) return "danline";
   if (any(rules.systems.sv)) return "sv";
@@ -88,22 +88,25 @@ const isFoil = (k: ColourKind) => k === "folie1" || k === "folie2";
 
 /** Rule 8: the big customer an order's customer is, or null. */
 export function bigCustomer(customer: string, rules: BatchRules = BATCH_RULES): string | null {
-  return rules.bigCustomers.find((b) => b.pattern.test(customer))?.name ?? null;
+  const text = customer.slice(0, MATCH_TEXT_LIMIT);
+  return rules.bigCustomers.find((b) => b.pattern.test(text))?.name ?? null;
 }
 
 /**
  * The order's lines; for an order without them (a plan made before they were
- * read) from its element types: Danline and SV & SJV types give the system,
- * the colour is unknown.
+ * read) from its element types: Danline and SV & SJV types give the system
+ * and its group (`group`, so the editable system lists cannot move them), the
+ * colour is unknown.
  */
 export function orderLines(order: WeekPlanOrder): { lines: PlanLine[]; fromTypes: boolean } {
   if (order.lines && order.lines.length > 0) return { lines: order.lines, fromTypes: false };
   const lines: PlanLine[] = [];
   for (const t of order.types) {
     if (t.count <= 0) continue;
-    const system = t.base === "SV" || t.type === "FK S" ? "70 mm SV & SJV" : ["TS", "DB TS", "SH", "DB SH", "FK DL"].includes(t.type) ? "DANLINE" : null;
+    const group = t.base === "SV" || t.type === "FK S" ? "sv" : ["TS", "DB TS", "SH", "DB SH", "FK DL"].includes(t.type) ? "danline" : null;
     addPlanLine(lines, {
-      system,
+      system: group ? SYSTEM_LABEL[group] : null,
+      ...(group ? { group } : {}),
       colour: null,
       door: t.base === "ID" || t.base === "FD" || t.base === "TD",
       units: t.count,
@@ -116,7 +119,9 @@ export function orderLines(order: WeekPlanOrder): { lines: PlanLine[]; fromTypes
 /** Adds a line to `lines`, onto one of the same system, colour and door or window. */
 export function addPlanLine(lines: PlanLine[], line: PlanLine): void {
   if (line.units <= 0) return;
-  const same = lines.find((l) => l.system === line.system && l.colour === line.colour && l.door === line.door);
+  const same = lines.find(
+    (l) => l.system === line.system && l.group === line.group && l.colour === line.colour && l.door === line.door
+  );
   if (same) {
     same.units += line.units;
     same.welds += line.welds;
@@ -189,6 +194,18 @@ export function dayLabel(day: number | null, monday: string | null): string {
   return `${name} ${shortDate(date)} · uge ${isoWeek(date)}`;
 }
 
+/** The system group of a line: the one the fallback set (orderLines), else as the rules read its system. */
+export function lineGroup(line: PlanLine, rules: BatchRules = BATCH_RULES): SystemGroup {
+  return line.group ?? systemGroup(line.system, rules);
+}
+
+/** "mandag til fredag" for 5 days, "mandag" for 1. */
+export function weekdaysText(days: number): string {
+  const n = Math.max(1, Math.min(DAY_NAMES.length, Math.trunc(days) || 1));
+  const last = DAY_NAMES[n - 1].toLowerCase();
+  return n === 1 ? last : `mandag til ${last}`;
+}
+
 /** What the proposal assumes, always said with it. */
 export function batchAssumptions(rules: BatchRules = BATCH_RULES): string[] {
   return [
@@ -198,7 +215,7 @@ export function batchAssumptions(rules: BatchRules = BATCH_RULES): string[] {
     'Farve læses af karmfarven: Hvid og Grå er standard, "X/hvid" er folie på én side, "X/X" og andre ensfarvede farver (fx "Sort fin struktur") er folie på begge sider.',
     `Folie blandes ikke med hvid eller grå, og forskellige foliefarver blandes ikke. Folie på én og på begge sider i samme farve deles kun om en batch, når der er under ${rules.foilMixBelow} folie-enheder i alt.`,
     `Grå og hvid blandes kun inden for samme ordre, når den mindste farve er under ${rules.colourMixBelow} enheder.`,
-    `Dagene fyldes til ca. ${rules.doorsPerDay} døre og højst ${rules.weldsPerDay} svejsninger og jævnes ud over mandag til fredag. Rækkefølgen skifter mellem ${rules.sequence.join(", ")}, storkunder først.`,
+    `Dagene fyldes til ca. ${rules.doorsPerDay} døre og højst ${rules.weldsPerDay} svejsninger og jævnes ud over ${weekdaysText(rules.days)}. Rækkefølgen skifter mellem ${rules.sequence.join(", ")}, storkunder først.`,
     `Storkunder (efter kundenavnet): ${rules.bigCustomers.map((b) => b.name).join(", ")}.`,
   ];
 }
@@ -265,7 +282,7 @@ function piecesOf(orders: readonly WeekPlanOrder[], rules: BatchRules, notes: st
     const byKey = new Map<string, Piece>();
     for (const line of lines) {
       if (line.units <= 0) continue;
-      const group = systemGroup(line.system, rules);
+      const group = lineGroup(line, rules);
       const systemKey = group === "andet" ? `andet:${(line.system ?? "").trim().toUpperCase()}` : group;
       const colour = colourClass(line.colour, rules);
       // Foil of one colour on one side and on both may share a batch (rule 3): one key, two pieces.

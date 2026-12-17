@@ -19,9 +19,9 @@ import {
   colourClass,
   DAY_NAMES,
   dayLabel,
+  lineGroup,
   orderLines,
   proposalBasis,
-  systemGroup,
   weekPlanProposal,
   type BatchProposal,
   type ProposedBatch,
@@ -33,12 +33,13 @@ import {
   batchRuleLabel,
   BatchRulesInvalidError,
   BatchRuleVersionNotFoundError,
-  diffBatchRules,
   listBatchRuleVersions,
   loadBatchRules,
   revertBatchRules,
   saveBatchRules,
   toBatchRules,
+  undoBatchRuleChange,
+  versionChanges,
   type BatchRuleChange,
   type BatchRules,
   type BatchRulesConfig,
@@ -144,12 +145,19 @@ function batchRow(b: ProposedBatch, monday: string | null) {
 
 // --- batch_rules ---
 
-function versionInfo(v: BatchRuleVersion | null) {
+/** Who saved a version, as the settings page says it; never a raw user id. */
+function savedBy(v: BatchRuleVersion, self: string): string {
+  if (v.createdBy === null) return "Standardreglerne";
+  if (v.createdByName) return v.createdByName;
+  return v.createdBy === self ? "Dig" : "Ukendt bruger";
+}
+
+function versionInfo(v: BatchRuleVersion | null, self: string) {
   if (!v) return null;
   return {
     id: v.id,
     savedAt: formatDateTime(v.createdAt.getTime()),
-    savedBy: v.createdByName ?? (v.createdBy ? v.createdBy : "Standardreglerne"),
+    savedBy: savedBy(v, self),
     note: v.note,
   };
 }
@@ -177,7 +185,7 @@ export async function batchRules(ctx: ToolContext): Promise<ToolResult> {
   const loaded = await withUser(ctx.claims, loadBatchRules);
   const { config } = loaded;
   const data = {
-    version: versionInfo(loaded.version),
+    version: versionInfo(loaded.version, ctx.claims.optiUserId),
     source: loaded.source,
     canEdit: can(ctx.claims.role, "batchrules.edit"),
     numbers: BATCH_RULE_NUMBERS.map((d) => ({
@@ -231,9 +239,10 @@ export async function batchRuleHistory(ctx: ToolContext, input: z.output<typeof 
   const rows = versions.slice(0, limit).map((v, i) => {
     const previous = versions[i + 1];
     return {
-      ...versionInfo(v)!,
+      ...versionInfo(v, ctx.claims.optiUserId)!,
       current: i === 0,
-      changes: previous ? diffBatchRules(previous.config, v.config).map((c) => c.text) : ["Første version."],
+      readable: v.valid,
+      changes: v.valid && !previous ? ["Første version."] : versionChanges(v, previous),
     };
   });
   return {
@@ -420,7 +429,7 @@ export async function explainOrderBatch(
       // How the rules read the order's lines: system group (rules 1 and 2) and colour kind (rules 3 and 7).
       lines: orderLines(o).lines.map((l) => ({
         system: l.system,
-        systemGroup: systemGroup(l.system, rules),
+        systemGroup: lineGroup(l, rules),
         colour: l.colour,
         colourKind: colourClass(l.colour, rules).kind,
         door: l.door,
@@ -498,7 +507,9 @@ export const undoSchema = z.object({
     .string()
     .max(20)
     .optional()
-    .describe("Versionen der skal gælde igen (se batch_rule_history). Udelad for at fortryde den seneste ændring."),
+    .describe(
+      "Versionen der skal gælde igen (se batch_rule_history). Udelad for at fortryde den seneste ændring; kaldt igen uden versionId går den et skridt længere tilbage."
+    ),
   note: z.string().max(500).optional().describe("Kort begrundelse."),
   ...weekFields,
 });
@@ -655,12 +666,9 @@ export async function undoBatchRules(
   let result;
   try {
     result = await withUser(ctx.claims, async (db) => {
-      let target = input.versionId?.trim();
-      if (!target) {
-        const [, previous] = await listBatchRuleVersions(db, 2);
-        if (!previous) return null;
-        target = previous.id;
-      }
+      const target = input.versionId?.trim();
+      // No version: the store walks back past what earlier undos already undid.
+      if (!target) return undoBatchRuleChange(db, input.note ?? null, { userName: name });
       return { target, saved: await revertBatchRules(db, target, input.note ?? null, { userName: name }) };
     });
   } catch (error) {
@@ -726,7 +734,7 @@ export const updateBatchRulesTool: ChatTool<typeof updateSchema> = {
 
 export const undoBatchRulesTool: ChatTool<typeof undoSchema> = {
   name: "undo_batch_rules",
-  description: `Fortryder en ændring af batchreglerne: gør en tidligere version gældende igen som en ny version (historikken bevares). Uden versionId: versionen før den gældende. Giver ændringerne og virkningen på ugen. ${WEEK_NOTE}`,
+  description: `Fortryder en ændring af batchreglerne: gør en tidligere version gældende igen som en ny version (historikken bevares). Uden versionId: fortryder den seneste ændring, der ikke allerede er fortrudt, så gentagne kald går et skridt længere tilbage hver gang (A, B, C: første kald giver B, næste A). Med versionId: præcis den version. Giver ændringerne og virkningen på ugen. ${WEEK_NOTE}`,
   inputSchema: undoSchema,
   run: (ctx, input) => undoBatchRules(ctx, input),
 };

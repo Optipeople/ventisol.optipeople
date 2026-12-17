@@ -25,6 +25,7 @@ import {
   BATCH_RULE_NUMBERS,
   type BatchRuleListKey,
   type BatchRuleNumberKey,
+  patternProblem,
   type BatchRulesConfig,
 } from "@/lib/weekplan/rules-config";
 import { FieldError, FormMessage, useSettingsAction } from "./use-settings-action";
@@ -70,15 +71,6 @@ const listsOf = (config: BatchRulesConfig): Lists => ({
 
 /** A typed number as a number; anything else as the text, for the server to refuse in Danish. */
 const toNumber = (text: string): number | string => (/^\s*-?\d+\s*$/.test(text) ? Number(text) : text);
-
-function compiles(source: string): boolean {
-  try {
-    new RegExp(source, "i");
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 const muted = "text-[13px] leading-[19px] text-[var(--ds-grey-medium-05)]";
 
@@ -181,7 +173,7 @@ export function BatchRulesEditor({
                   return "Står allerede på listen.";
                 }
                 if (words && value.includes("/")) return 'Et ord må ikke indeholde "/".';
-                if (!words && !compiles(value)) return "Mønsteret er ikke et gyldigt regulært udtryk.";
+                if (!words) return patternProblem(value);
                 return null;
               }}
               onAdd={(value) => {

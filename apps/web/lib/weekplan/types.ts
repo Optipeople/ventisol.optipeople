@@ -113,9 +113,17 @@ export interface WeekPlanOrder {
 }
 
 /** Elements of one order that share system, colour and door or window. */
+/** The batch proposal's system group (lib/weekplan/batches.ts, rules 1 and 2). */
+export type SystemGroup = "danline" | "sv" | "softline-industri" | "andet";
+
 export interface PlanLine {
   /** As printed: "SOFTLINE", "70 mm Industri", "DANLINE", "70 mm SV & SJV". */
   system: string | null;
+  /**
+   * The system group when it is known without reading `system` by the
+   * editable rules: set only by orderLines' fallback from element types.
+   */
+  group?: SystemGroup;
   /** The profile colour as printed: "Hvid", "Grå", "Lightgrau/hvid". */
   colour: string | null;
   door: boolean;

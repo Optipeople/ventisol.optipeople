@@ -34,7 +34,9 @@ export default async function BatchRulesPage() {
                 : "Dig"
               : (v.createdByName ?? "En anden bruger"),
         note: v.note,
-        changes: v.first
+        changes: !v.valid
+          ? v.changes
+          : v.first
           ? [v.createdBy === null ? "Standardreglerne." : "Første gemte version."]
           : v.changes.length > 0
             ? v.changes

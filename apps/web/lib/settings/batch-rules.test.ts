@@ -108,6 +108,29 @@ describe("Batchregler actions", () => {
     expect(await auditActions()).toEqual([]);
   });
 
+  it("refuses a pattern that could hang the server, with a Danish message on the field", async () => {
+    as(planner);
+    const base = await current();
+    const config = clone(base.config);
+    config.bigCustomers[0].match = "^(.+)+xyz";
+    config.systems.danline = ["DANLINE", "(?<=70 )DL"];
+    const result = await saveBatchRulesAction({ config, baseVersionId: base.versionId });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.fieldErrors?.["bigCustomers.0.match"]).toMatch(/^Mønsteret må ikke gentage en gruppe, der selv gentager noget/);
+    expect(result.fieldErrors?.["systems.danline.1"]).toMatch(/^Mønsteret må ikke se frem eller tilbage/);
+    expect((await current()).versionId).toBe(base.versionId);
+  });
+
+  it("history says a stored version cannot be read instead of a made-up change", async () => {
+    await testDb.withService((db) =>
+      db.query("insert into config.batch_rule_versions (rules, created_by) values ('{\"maxUnits\": 0}'::jsonb, 'u-admin')")
+    );
+    const view = await getBatchRulesView(admin);
+    expect(view.source).toBe("invalid");
+    expect(view.history[0]).toMatchObject({ valid: false, changes: ["Kan ikke læses. Standardreglerne gjaldt i stedet."] });
+  });
+
   it("refuses a save on top of a version that is no longer current", async () => {
     as(admin);
     const base = await current();

@@ -164,6 +164,15 @@ const MAX_PATTERN = 200;
 const MAX_WORD = 40;
 const MAX_ENTRIES = 50;
 
+/**
+ * A pattern is only tried on this much of a text (customer or system name):
+ * defence in depth against a slow pattern, on top of patternRisk.
+ */
+export const MATCH_TEXT_LIMIT = 200;
+
+/** Gentagelser (*, +, {n,m}) a pattern may have: each one more multiplies the worst case by the text's length. */
+export const MAX_PATTERN_REPEATS = 2;
+
 function compiles(source: string): boolean {
   try {
     new RegExp(source, "i");
@@ -173,12 +182,153 @@ function compiles(source: string): boolean {
   }
 }
 
+const RISK = {
+  backref: "Mønsteret må ikke henvise tilbage til en gruppe (\\1, \\k<navn>).",
+  lookaround: "Mønsteret må ikke se frem eller tilbage ((?=, (?!, (?<=, (?<!).",
+  nested: "Mønsteret må ikke gentage en gruppe, der selv gentager noget, fx (a+)+. Det kan gøre Ugeplanen meget langsom.",
+  alternation:
+    "Mønsteret må ikke gentage en gruppe med alternativer, der kan passe på det samme, fx (a|ab)+. Det kan gøre Ugeplanen meget langsom.",
+  repeats: `Mønsteret må højst have ${MAX_PATTERN_REPEATS} gentagelser (*, + eller {n,m}). Det kan ellers gøre Ugeplanen meget langsom.`,
+} as const;
+
+interface RiskFrame {
+  /** Something inside is quantified. */
+  repeat: boolean;
+  /** The finished alternatives: their literal text, null when not plain text. */
+  branches: (string | null)[];
+  branch: string | null;
+}
+
+/** Alternatives that may match the same text: one a prefix of another, or one that is not plain text. */
+function overlapping(branches: (string | null)[]): boolean {
+  if (branches.length < 2) return false;
+  if (branches.some((b) => b === null)) return true;
+  const lowered = branches.map((b) => b!.toLocaleLowerCase("da"));
+  return lowered.some((a, i) => lowered.some((b, j) => i !== j && b.startsWith(a)));
+}
+
+/**
+ * Why a (compiling) pattern could take very long on a short text, in Danish;
+ * null when it is safe. Patterns run synchronously on every Ugeplan load,
+ * sheet and chat call, so a catastrophic one (`^(.+)+x`) would hang the
+ * server. Conservative and dependency-free: no backreferences, no lookaround,
+ * no quantified group holding a quantifier, no quantified group of
+ * alternatives that can match the same text, and at most MAX_PATTERN_REPEATS
+ * quantifiers that repeat (max above 1). Today's default patterns pass.
+ */
+export function patternRisk(source: string): string | null {
+  const stack: RiskFrame[] = [{ repeat: false, branches: [], branch: "" }];
+  const top = () => stack[stack.length - 1];
+  const notLiteral = () => {
+    top().branch = null;
+  };
+  let repeats = 0;
+  // What a quantifier right here would repeat.
+  let atom: { group: RiskFrame | null } | null = null;
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === "\\") {
+      const next = source[i + 1] ?? "";
+      if (/[1-9]/.test(next) || (next === "k" && source[i + 2] === "<")) return RISK.backref;
+      if (/[A-Za-z0-9]/.test(next)) notLiteral();
+      else if (top().branch !== null) top().branch += next;
+      // \b and \B are assertions: nothing to repeat (and a syntax error to try).
+      atom = next === "b" || next === "B" ? null : { group: null };
+      i += 2;
+      continue;
+    }
+    if (ch === "[") {
+      let j = i + 1;
+      if (source[j] === "^") j++;
+      while (j < source.length && source[j] !== "]") j += source[j] === "\\" ? 2 : 1;
+      notLiteral();
+      atom = { group: null };
+      i = j + 1;
+      continue;
+    }
+    if (ch === "(") {
+      if (source[i + 1] === "?") {
+        const kind = source[i + 2];
+        if (kind === ":") i += 3;
+        else if (kind === "<" && source[i + 3] !== "=" && source[i + 3] !== "!") {
+          const end = source.indexOf(">", i);
+          i = end < 0 ? source.length : end + 1;
+        } else return RISK.lookaround;
+      } else i += 1;
+      stack.push({ repeat: false, branches: [], branch: "" });
+      atom = null;
+      continue;
+    }
+    if (ch === ")") {
+      const frame = stack.length > 1 ? stack.pop()! : top();
+      frame.branches.push(frame.branch);
+      if (frame.repeat) top().repeat = true;
+      notLiteral();
+      atom = { group: frame };
+      i += 1;
+      continue;
+    }
+    if (ch === "|") {
+      top().branches.push(top().branch);
+      top().branch = "";
+      atom = null;
+      i += 1;
+      continue;
+    }
+    const brace = ch === "{" ? /^\{(\d+)(,(\d*))?\}/.exec(source.slice(i)) : null;
+    if (atom && (ch === "*" || ch === "+" || ch === "?" || brace)) {
+      const max = brace ? (brace[2] === undefined ? Number(brace[1]) : brace[3] === "" ? Infinity : Number(brace[3])) : ch === "?" ? 1 : Infinity;
+      if (max > 1) {
+        if (atom.group?.repeat) return RISK.nested;
+        if (atom.group && overlapping(atom.group.branches)) return RISK.alternation;
+        repeats += 1;
+        if (repeats > MAX_PATTERN_REPEATS) return RISK.repeats;
+      }
+      top().repeat = true;
+      notLiteral();
+      atom = null;
+      i += brace ? brace[0].length : 1;
+      if (source[i] === "?") i += 1; // lazy
+      continue;
+    }
+    if (ch === "^" || ch === "$") {
+      notLiteral();
+      atom = null;
+    } else if (ch === ".") {
+      notLiteral();
+      atom = { group: null };
+    } else {
+      if (top().branch !== null) top().branch += ch;
+      atom = { group: null };
+    }
+    i += 1;
+  }
+  return null;
+}
+
+/** What is wrong with a pattern, in Danish (as the validation says it); null when it may be saved. */
+export function patternProblem(source: string): string | null {
+  const s = source.trim();
+  if (!s) return "Mønsteret må ikke være tomt.";
+  if (s.length > MAX_PATTERN) return `Mønsteret må højst være ${MAX_PATTERN} tegn.`;
+  if (!compiles(s)) return "Mønsteret er ikke et gyldigt regulært udtryk.";
+  return patternRisk(s);
+}
+
 const pattern = z
   .string()
   .trim()
   .min(1, "Mønsteret må ikke være tomt.")
   .max(MAX_PATTERN, `Mønsteret må højst være ${MAX_PATTERN} tegn.`)
-  .refine(compiles, "Mønsteret er ikke et gyldigt regulært udtryk.");
+  .superRefine((source, ctx) => {
+    if (!compiles(source)) {
+      ctx.addIssue({ code: "custom", message: "Mønsteret er ikke et gyldigt regulært udtryk." });
+      return;
+    }
+    const risk = patternRisk(source);
+    if (risk) ctx.addIssue({ code: "custom", message: risk });
+  });
 
 const patterns = z
   .array(pattern)
@@ -291,7 +441,9 @@ export function toBatchRules(config: BatchRulesConfig): BatchRules {
       softlineIndustri: config.systems.softlineIndustri.map(rx),
     },
     colours: {
-      white: new RegExp(`^(${alternatives(config.colours.white)})\\b`, "i"),
+      // The word, then no letter or digit: \b without the u flag takes å, æ, ø
+      // and ß for non-letters, so "Weiß" and words ending in them never matched.
+      white: new RegExp(`^(${alternatives(config.colours.white)})(?![\\p{L}\\p{N}_])`, "iu"),
       grey: new RegExp(`^(${alternatives(config.colours.grey)})$`, "i"),
     },
   };

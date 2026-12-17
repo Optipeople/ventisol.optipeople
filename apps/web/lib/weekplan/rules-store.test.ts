@@ -3,7 +3,7 @@
 // in-process PGlite with row level security on.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { Claims } from "@/lib/db";
+import type { Claims, Db } from "@/lib/db";
 import { createTestDb, testClaims, type TestDb } from "@/lib/db/testing";
 import { BATCH_RULES, batchAssumptions, bigCustomer, colourClass, proposeBatches, systemGroup } from "./batches";
 import { isSvSystem } from "./classify";
@@ -13,17 +13,21 @@ import {
   BATCH_RULE_NUMBERS,
   DEFAULT_BATCH_RULES_CONFIG,
   diffBatchRules,
+  MATCH_TEXT_LIMIT,
   parseBatchRulesConfig,
+  patternRisk,
   toBatchRules,
   type BatchRulesConfig,
 } from "./rules-config";
 import {
   BatchRulesInvalidError,
+  BatchRulesStaleError,
   BatchRuleVersionNotFoundError,
   listBatchRuleVersions,
   loadBatchRules,
   revertBatchRules,
   saveBatchRules,
+  undoTarget,
 } from "./rules-store";
 import type { PlanLine, WeekPlanOrder } from "./types";
 
@@ -62,7 +66,7 @@ describe("the default rules", () => {
       sequence: ["Døre", "Danline", "Vinduer", "SV & SJV"],
     });
     expect(rules.bigCustomers).toEqual(OLD.bigCustomers);
-    expect(rules.colours).toEqual({ white: OLD.white, grey: OLD.grey });
+    expect(rules.colours.grey).toEqual(OLD.grey);
     expect(parseBatchRulesConfig(DEFAULT_BATCH_RULES_CONFIG)).toEqual({ ok: true, config: DEFAULT_BATCH_RULES_CONFIG });
   });
 
@@ -72,7 +76,8 @@ describe("the default rules", () => {
       "SOFTLINE", "70 mm softline", "70 mm Industri", "Profil 82 AD", "SVEJS", "Danline SV", "", "SJVX",
     ];
     for (const s of [...systems, null]) expect(systemGroup(s), String(s)).toBe(oldSystemGroup(s));
-    const colours = ["Hvid", "hvid ", "White", "Weiß", "Weisse", "Grå", "grau", "Grey", "Gray", "Grå/hvid", "Lightgrau/hvid", "Sort fin struktur", "FAnthrazitgrå/h", "Hvidgrå", ""];
+    // "Weiß" left out: the old \b never matched after ß (fixed, below).
+    const colours = ["Hvid", "hvid ", "White", "Weisse", "Hvid-grå", "Hvid fin struktur", "Grå", "grau", "Grey", "Gray", "Grå/hvid", "Lightgrau/hvid", "Sort fin struktur", "FAnthrazitgrå/h", "Hvidgrå", ""];
     for (const c of colours) {
       const kind = colourClass(c).kind;
       const label = c.trim();
@@ -83,6 +88,29 @@ describe("the default rules", () => {
     for (const c of ["Link Betong AS", "Bygma Baslev", "Bygma Vejle A/S", "JS-Service ApS", "Jens"]) {
       expect(bigCustomer(c)).toBe(OLD.bigCustomers.find((b) => b.pattern.test(c))?.name ?? null);
     }
+  });
+
+  it("read a white word ending in å, æ, ø or ß as a word", () => {
+    expect(colourClass("Weiß").kind).toBe("hvid");
+    expect(colourClass("Weiß matt").kind).toBe("hvid");
+    expect(colourClass("Weißgrau").kind).toBe("folie2");
+    expect(colourClass("Lightgrau/Weiß")).toMatchObject({ kind: "folie1", base: "lightgrau" });
+    const config = clone(DEFAULT_BATCH_RULES_CONFIG);
+    config.colours.white.push("perlegrå", "crème");
+    const rules = toBatchRules(config);
+    expect(colourClass("Perlegrå", rules).kind).toBe("hvid");
+    expect(colourClass("Perlegrå fin struktur", rules).kind).toBe("hvid");
+    expect(colourClass("Perlegråsort", rules).kind).toBe("folie2");
+    expect(colourClass("Crème", rules).kind).toBe("hvid");
+    expect(colourClass("Grå").kind).toBe("grå");
+    expect(colourClass("Hvidgrå").kind).toBe("folie2");
+  });
+
+  it("say the week's days as the rules have them", () => {
+    const days = (n: number) => batchAssumptions(toBatchRules({ ...DEFAULT_BATCH_RULES_CONFIG, days: n })).join("\n");
+    expect(days(5)).toContain("jævnes ud over mandag til fredag.");
+    expect(days(6)).toContain("jævnes ud over mandag til lørdag.");
+    expect(days(1)).toContain("jævnes ud over mandag.");
   });
 
   it("has Danish metadata for every field", () => {
@@ -138,6 +166,50 @@ describe("validation", () => {
     expect(bad({ colours: { grey: ["grå/hvid"] } })["colours.grey.0"]).toBeDefined();
     expect(parseBatchRulesConfig({}).ok).toBe(false);
     expect(parseBatchRulesConfig(null).ok).toBe(false);
+  });
+
+  it("passes today's patterns and safe ones", () => {
+    const all = [
+      ...DEFAULT_BATCH_RULES_CONFIG.bigCustomers.map((b) => b.match),
+      ...Object.values(DEFAULT_BATCH_RULES_CONFIG.systems).flat(),
+    ];
+    for (const p of all) expect(patternRisk(p), p).toBeNull();
+    for (const p of ["(?:foo|bar)+", "(a|b)*c", "\\bnyt\\s*byg\\b", "[(+]+x", "a{2,5}", "(?<navn>abc)", "^\\d+ mm$", "x\\(y\\)+"]) {
+      expect(patternRisk(p), p).toBeNull();
+    }
+  });
+
+  it("rejects patterns that can take very long, each with a Danish reason", () => {
+    const nested = "Mønsteret må ikke gentage en gruppe, der selv gentager noget, fx (a+)+. Det kan gøre Ugeplanen meget langsom.";
+    for (const p of ["^(.+)+xyz", "(a*)*", "(a+){2,}", "((ab)+)+", "(?:x?y)+", "(a|b+)*", "((a)?)+"]) {
+      expect(patternRisk(p), p).toBe(nested);
+    }
+    for (const p of ["(a|ab)+", "(a|a)*", "(.|x)+", "(\\w|_)+", "(a|)+", "(Ab|ab)+"]) {
+      expect(patternRisk(p), p).toMatch(/^Mønsteret må ikke gentage en gruppe med alternativer/);
+    }
+    for (const p of ["(a)\\1", "(?<x>a)\\k<x>"]) expect(patternRisk(p), p).toMatch(/henvise tilbage/);
+    for (const p of ["a(?=b)", "a(?!b)", "(?<=a)b", "(?<!a)b"]) expect(patternRisk(p), p).toMatch(/se frem eller tilbage/);
+    expect(patternRisk(".*.*.*x")).toMatch(/højst have 2 gentagelser/);
+    expect(patternRisk("a?b?c?d?")).toBeNull();
+
+    const errors = bad({ bigCustomers: [{ name: "X", match: "^(.+)+xyz" }], systems: { sv: ["\\bSV\\b", "(a|ab)+"] } });
+    expect(errors["bigCustomers.0.match"]).toBe(nested);
+    expect(errors["systems.sv.1"]).toMatch(/alternativer/);
+  });
+
+  it("accepted patterns stay fast on the longest text they are tried on", () => {
+    const worst = toBatchRules({
+      ...DEFAULT_BATCH_RULES_CONFIG,
+      bigCustomers: [{ name: "X", match: ".*.*x" }],
+      systems: { ...DEFAULT_BATCH_RULES_CONFIG.systems, danline: ["\\s*\\s*x"] },
+    });
+    const long = "a".repeat(10_000);
+    const spaces = " ".repeat(10_000);
+    const start = performance.now();
+    expect(bigCustomer(long, worst)).toBeNull();
+    expect(systemGroup(spaces, worst)).toBe("andet");
+    expect(performance.now() - start).toBeLessThan(500);
+    expect(MATCH_TEXT_LIMIT).toBe(200);
   });
 
   it("reads colour words as words, not patterns", () => {
@@ -341,6 +413,48 @@ describe("config.batch_rule_versions", () => {
 
     await expect(testDb.withUser(admin, (db) => revertBatchRules(db, "999"))).rejects.toBeInstanceOf(BatchRuleVersionNotFoundError);
     expect(await denied(viewer, (db) => revertBatchRules(db, history[1].id))).toBe("42501");
+  });
+
+  it("reads a stored row with an unsafe pattern as the defaults", async () => {
+    const unsafe = clone(DEFAULT_BATCH_RULES_CONFIG);
+    unsafe.bigCustomers[0].match = "^(.+)+xyz";
+    await testDb.withService((db) =>
+      db.query("insert into config.batch_rule_versions (rules, created_by) values ($1::jsonb, 'u-admin')", [JSON.stringify(unsafe)])
+    );
+    const loaded = await testDb.withUser(viewer, loadBatchRules);
+    expect(loaded).toMatchObject({ source: "invalid", config: DEFAULT_BATCH_RULES_CONFIG });
+    expect(loaded.rules.bigCustomers[0].pattern.source).toBe(DEFAULT_BATCH_RULES_CONFIG.bigCustomers[0].match);
+  });
+
+  it("takes the advisory lock before it reads, and refuses a stale base after it", async () => {
+    const seeded = (await testDb.withUser(planner, loadBatchRules)).versionId;
+    const logged = (db: Db, log: string[]): Db =>
+      ({ ...db, query: (sql: string, params?: unknown[]) => (log.push(sql.trim()), db.query(sql, params)) }) as Db;
+
+    const log: string[] = [];
+    await testDb.withUser(planner, (db) => saveBatchRules(logged(db, log), { maxUnits: 11 }, null, { expectedVersionId: seeded }));
+    expect(log[0]).toMatch(/^select pg_advisory_xact_lock\(/);
+    expect(log.findIndex((q) => q.startsWith("insert"))).toBeGreaterThan(0);
+
+    const revertLog: string[] = [];
+    await testDb.withUser(planner, (db) => revertBatchRules(logged(db, revertLog), seeded!));
+    expect(revertLog[0]).toMatch(/^select pg_advisory_xact_lock\(/);
+
+    await expect(
+      testDb.withUser(planner, (db) => saveBatchRules(db, { maxUnits: 9 }, null, { expectedVersionId: seeded }))
+    ).rejects.toBeInstanceOf(BatchRulesStaleError);
+    expect((await testDb.withUser(planner, loadBatchRules)).config.maxUnits).toBe(12);
+  });
+
+  it("records what a revert went back to, and undo walks back past it", async () => {
+    const seeded = (await testDb.withUser(planner, loadBatchRules)).versionId!;
+    const a = (await testDb.withUser(planner, (db) => saveBatchRules(db, { doorsPerDay: 20 }))).versionId!;
+    await testDb.withUser(planner, (db) => saveBatchRules(db, { doorsPerDay: 21 }));
+    expect(await testDb.withUser(planner, undoTarget)).toBe(a);
+    const r = await testDb.withUser(planner, (db) => revertBatchRules(db, a));
+    const [newest] = await testDb.withUser(viewer, (db) => listBatchRuleVersions(db, 1));
+    expect(newest).toMatchObject({ id: r.versionId, revertedTo: a });
+    expect(await testDb.withUser(planner, undoTarget)).toBe(seeded);
   });
 
   it("reads a stored row that no longer validates as the defaults", async () => {

@@ -162,6 +162,47 @@ describe("batch rule tools", () => {
     expect((await undoBatchRules(ctx(planner), { versionId: "999" }, source)).data).toMatchObject({ error: "not_found" });
   });
 
+  it("repeated undo walks back one change at a time, never re-applying an undone one", async () => {
+    await updateBatchRules(ctx(planner), { patch: { doorsPerDay: 20 } }, source); // 2: A
+    await updateBatchRules(ctx(planner), { patch: { doorsPerDay: 21 } }, source); // 3: B
+    await updateBatchRules(ctx(planner), { patch: { doorsPerDay: 22 } }, source); // 4: C
+    const doors = async () => (await db.withUser(planner, loadBatchRules)).config.doorsPerDay;
+
+    expect((await undoBatchRules(ctx(planner), {}, source)).data).toMatchObject({ changed: true, revertedTo: "3" });
+    expect(await doors()).toBe(21);
+    expect((await undoBatchRules(ctx(planner), {}, source)).data).toMatchObject({ changed: true, revertedTo: "2" });
+    expect(await doors()).toBe(20);
+    expect((await undoBatchRules(ctx(planner), {}, source)).data).toMatchObject({ changed: true, revertedTo: "1" });
+    expect(await doors()).toBe(17);
+    expect((await undoBatchRules(ctx(planner), {}, source)).data).toMatchObject({ error: "nothing_to_undo" });
+
+    // A new change after the undos is undone back to where the undos left the rules.
+    await updateBatchRules(ctx(planner), { patch: { doorsPerDay: 30 } }, source);
+    expect((await undoBatchRules(ctx(planner), {}, source)).data).toMatchObject({ changed: true });
+    expect(await doors()).toBe(17);
+
+    // An explicit version still goes exactly there.
+    expect((await undoBatchRules(ctx(planner), { versionId: "4" }, source)).data).toMatchObject({ changed: true, revertedTo: "4" });
+    expect(await doors()).toBe(22);
+  });
+
+  it("batch_rule_history names no raw user ids and says when a version cannot be read", async () => {
+    const nameless = (claims: Claims): ToolContext => ({ claims, now: NOW, userName: async () => null });
+    await updateBatchRules(nameless(planner), { patch: { doorsPerDay: 20 } }, source);
+    await db.withService((d) =>
+      d.query("insert into config.batch_rule_versions (rules, created_by) values ('{\"maxUnits\": 0}'::jsonb, 'u-other')")
+    );
+    await updateBatchRules(ctx(planner), { patch: { doorsPerDay: 21 } }, source);
+
+    type Row = { id: string; savedBy: string; readable: boolean; changes: string[] };
+    const rows = async (claims: Claims) => ((await batchRuleHistory(ctx(claims), {})).data as { versions: Row[] }).versions;
+    const mine = await rows(planner);
+    expect(mine.map((r) => r.savedBy)).toEqual(["Bente Sørensen", "Ukendt bruger", "Dig", "Standardreglerne"]);
+    expect(mine[1]).toMatchObject({ readable: false, changes: ["Kan ikke læses. Standardreglerne gjaldt i stedet."] });
+    expect(mine.map((r) => r.savedBy).join(" ")).not.toMatch(/u-other|test-/);
+    expect((await rows(viewer))[2].savedBy).toBe("Ukendt bruger");
+  });
+
   it("with only the seeded version there is nothing to undo", async () => {
     expect((await undoBatchRules(ctx(admin), {}, source)).data).toMatchObject({ error: "nothing_to_undo" });
   });

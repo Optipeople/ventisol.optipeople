@@ -11,6 +11,7 @@ import {
   bigCustomer,
   colourClass,
   dayLabel,
+  lineGroup,
   orderLines,
   proposeBatches,
   sequence,
@@ -19,6 +20,7 @@ import {
   type ProposedBatch,
 } from "./batches";
 import { readWeekPlanTables } from "./mdb";
+import { DEFAULT_BATCH_RULES_CONFIG, toBatchRules } from "./rules-config";
 import { orderFromDocument } from "./portal";
 import { tables } from "./test-support";
 import type { PlanLine, WeekPlanOrder } from "./types";
@@ -275,12 +277,30 @@ describe("batch rules", () => {
     const { lines, fromTypes } = orderLines(o);
     expect(fromTypes).toBe(true);
     expect(lines).toEqual([
-      { system: "DANLINE", colour: null, door: false, units: 3, welds: 6 },
+      { system: "DANLINE", group: "danline", colour: null, door: false, units: 3, welds: 6 },
       { system: null, colour: null, door: true, units: 2, welds: 4 },
     ]);
     const proposal = proposeBatches([o]);
     expect(proposal.batches).toHaveLength(2);
     expect(proposal.notes.join(" ")).toContain("Uden system og farve pr. position");
+  });
+
+  it("keeps the guessed system group when the planner edits the system lists", () => {
+    const o = {
+      ...order(1, "A", []),
+      lines: undefined,
+      types: [
+        { type: "TS" as const, base: "TS" as const, count: 3 },
+        { type: "FK S" as const, base: "FK" as const, count: 2 },
+      ],
+    };
+    const edited = toBatchRules({
+      ...DEFAULT_BATCH_RULES_CONFIG,
+      systems: { danline: ["^DL$"], sv: ["^Stald$"], softlineIndustri: ["SOFTLINE"] },
+    });
+    expect(orderLines(o).lines.map((l) => lineGroup(l, edited))).toEqual(["danline", "sv"]);
+    const groups = proposeBatches([o], edited).batches.map((b) => b.systemGroup).sort();
+    expect(groups).toEqual(["danline", "sv"]);
   });
 });
 

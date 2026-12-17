@@ -6,13 +6,14 @@
 import { withUser, type Claims } from "@/lib/db";
 import {
   BatchRulesInvalidError,
+  BatchRulesStaleError,
   BatchRuleVersionNotFoundError,
-  diffBatchRules,
   listBatchRuleVersions,
   loadBatchRules,
   parseBatchRulesConfig,
   revertBatchRules,
   saveBatchRules,
+  versionChanges,
   type BatchRulesConfig,
   type SavedBatchRules,
 } from "@/lib/weekplan/rules-store";
@@ -31,7 +32,7 @@ export type BatchRulesHistoryEntry = {
   createdBy: string | null;
   createdByName: string | null;
   note: string | null;
-  /** Danish, one line per change from the version before it. Empty for the first. */
+  /** Danish, one line per change from the version before it. Empty for the first; UNREADABLE_VERSION_TEXT when not valid. */
   changes: string[];
   /** The oldest version there is: the seeded defaults, or the first save. */
   first: boolean;
@@ -61,7 +62,7 @@ export function getBatchRulesView(claims: Claims): Promise<BatchRulesView> {
         createdBy: v.createdBy,
         createdByName: v.createdByName,
         note: v.note,
-        changes: previous ? diffBatchRules(previous.config, v.config).map((c) => c.text) : [],
+        changes: versionChanges(v, previous),
         first: !previous,
         valid: v.valid,
       };
@@ -98,13 +99,12 @@ export async function saveBatchRulesFromPage(
   const base = typeof input.baseVersionId === "string" ? input.baseVersionId : null;
 
   return runWrite(claims, async (db) => {
-    const current = await loadBatchRules(db);
-    if (input.baseVersionId !== undefined && current.versionId !== base) {
-      throw new Refused(fail(BATCH_RULES_STALE_MESSAGE));
-    }
     try {
-      return saved(await saveBatchRules(db, parsed.config, note, { userName }), "Batchreglerne er gemt.");
+      // The store checks the base after taking its lock, so a chat save in between is seen.
+      const options = input.baseVersionId !== undefined ? { userName, expectedVersionId: base } : { userName };
+      return saved(await saveBatchRules(db, parsed.config, note, options), "Batchreglerne er gemt.");
     } catch (error) {
+      if (error instanceof BatchRulesStaleError) throw new Refused(fail(BATCH_RULES_STALE_MESSAGE));
       if (error instanceof BatchRulesInvalidError) throw new Refused(invalidRules(error));
       throw error;
     }
