@@ -1,0 +1,270 @@
+<!-- "Maskineffektivitet": one machine's day. Title, a state chip (Kører green, Stoppet red, Ukendt grey) with
+     since when, then two big numbers: availability (coloured by MachineEfficiency.OkFrom / WarnFrom) and what
+     it made today. Under them, as the block grows: the state band over the shift with a now marker, the
+     hourly output (this hour bright), and on a large block the top three stops and the last five days.
+     Code-behind picks the sections by size; the two numbers scale down, never get cut. Nothing scrolls.
+     DataContext is a MachineEfficiencyWidget. -->
+<UserControl x:Class="Ventisol.Station.MachineEfficiencyWidgetView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Ventisol.Station.ViewModels"
+             xmlns:core="clr-namespace:Ventisol.Station.Core.Cloud;assembly=Ventisol.Station.Core">
+    <UserControl.Resources>
+        <Style x:Key="Left" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="Small" TargetType="TextBlock" BasedOn="{StaticResource Figures}">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Foreground" Value="{StaticResource Ink3}" />
+        </Style>
+        <!-- A share coloured by how it reads against the thresholds; not known stays plain -->
+        <Style x:Key="LevelText" TargetType="TextBlock" BasedOn="{StaticResource Figures}">
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{StaticResource Ink}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Level}" Value="{x:Static core:EfficiencyLevel.Ok}">
+                    <Setter Property="Foreground" Value="{StaticResource OkText}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Level}" Value="{x:Static core:EfficiencyLevel.Warn}">
+                    <Setter Property="Foreground" Value="{StaticResource Warn}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Level}" Value="{x:Static core:EfficiencyLevel.Alarm}">
+                    <Setter Property="Foreground" Value="{StaticResource AlarmText}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Level}" Value="{x:Static core:EfficiencyLevel.None}">
+                    <Setter Property="Foreground" Value="{StaticResource Ink3}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="22,18,22,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Title, and how old the data is once a poll has failed for a while -->
+        <DockPanel Margin="0,0,0,10">
+            <StackPanel x:Name="Stale" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                <TextBlock Style="{StaticResource TextBase}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
+                           Foreground="{StaticResource Ink3}" VerticalAlignment="Center" Margin="0,1,6,0" Text="&#xE823;" />
+                <TextBlock Style="{StaticResource Small}" VerticalAlignment="Center" Text="{Binding StaleText}" />
+            </StackPanel>
+            <TextBlock x:Name="TitleText" Style="{StaticResource Left}" FontSize="22" FontWeight="Bold" Text="{Binding Title}" />
+        </DockPanel>
+
+        <!-- State chip and since when -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
+            <Border Height="32" CornerRadius="16" Padding="14,0" VerticalAlignment="Center">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{StaticResource Rule}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding State}" Value="{x:Static core:MachineState.Running}">
+                                <Setter Property="Background" Value="{StaticResource Ok}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding State}" Value="{x:Static core:MachineState.Stopped}">
+                                <Setter Property="Background" Value="{StaticResource Alarm}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <TextBlock FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Text="{Binding StateText}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+                            <Setter Property="Foreground" Value="{StaticResource Ink2}" />
+                            <Style.Triggers>
+                                <!-- Dark text on the green tile, as the dashboard's status tiles -->
+                                <DataTrigger Binding="{Binding State}" Value="{x:Static core:MachineState.Running}">
+                                    <Setter Property="Foreground" Value="{StaticResource Dark}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Border>
+            <TextBlock Style="{StaticResource Figures}" VerticalAlignment="Center" FontSize="18" Margin="12,0,0,0"
+                       Foreground="{StaticResource Ink3}" Text="{Binding SinceText}" />
+        </StackPanel>
+
+        <!-- The two numbers, laid out at one size and only scaled down -->
+        <!-- Side by side; on a small block stacked (code-behind), so they stay large in a narrow tile -->
+        <Viewbox x:Name="Kpis" Grid.Row="2" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Top">
+            <Grid x:Name="KpiGrid" Width="560">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel x:Name="FirstKpi">
+                    <TextBlock Style="{StaticResource Left}" FontSize="17" FontWeight="Bold" Foreground="{StaticResource Ink2}" Text="Tilgængelighed" />
+                    <TextBlock Style="{StaticResource LevelText}" HorizontalAlignment="Left" FontSize="76" Margin="-3,-6,0,0"
+                               Text="{Binding AvailabilityText}" />
+                </StackPanel>
+                <StackPanel x:Name="SecondKpi" Grid.Column="1" Margin="16,0,0,0">
+                    <TextBlock Style="{StaticResource Left}" FontSize="17" FontWeight="Bold" Foreground="{StaticResource Ink2}" Text="{Binding CounterLabel}" />
+                    <TextBlock Style="{StaticResource Figures}" HorizontalAlignment="Left" FontSize="76" FontWeight="Bold" Margin="-3,-6,0,0"
+                               Text="{Binding ProducedText}" />
+                    <TextBlock x:Name="Rejected" Style="{StaticResource Small}" HorizontalAlignment="Left" FontSize="17" Margin="0,-8,0,0"
+                               Text="{Binding RejectedText}" />
+                </StackPanel>
+            </Grid>
+        </Viewbox>
+
+        <!-- Loading, a failed first read, or a quiet day: calm, not red -->
+        <TextBlock x:Name="MessageText" Grid.Row="3" Style="{StaticResource Left}" FontSize="18" Margin="0,14,0,0"
+                   Foreground="{StaticResource Ink3}" Text="{Binding Message}" />
+
+        <!-- The state band over the shift, with a now marker and the shift's start and end under it -->
+        <StackPanel x:Name="BandArea" Grid.Row="4" Margin="0,18,0,0">
+            <Grid Height="24">
+                <Border Background="{StaticResource Rule}" CornerRadius="3" />
+                <ItemsControl ItemsSource="{Binding Band}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <Grid />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:BandPieceView}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="{Binding Before}" />
+                                    <ColumnDefinition Width="{Binding Width}" />
+                                    <ColumnDefinition Width="{Binding After}" />
+                                </Grid.ColumnDefinitions>
+                                <Rectangle x:Name="Piece" Grid.Column="1" Fill="{StaticResource Quiet}" />
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding State}" Value="{x:Static core:MachineState.Running}">
+                                    <Setter TargetName="Piece" Property="Fill" Value="{StaticResource Ok}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding State}" Value="{x:Static core:MachineState.Stopped}">
+                                    <Setter TargetName="Piece" Property="Fill" Value="{StaticResource Alarm}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Grid x:Name="NowMarker" Margin="0,-5">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="{Binding NowBefore}" />
+                        <ColumnDefinition Width="{Binding NowAfter}" />
+                    </Grid.ColumnDefinitions>
+                    <Rectangle Width="3" HorizontalAlignment="Right" Fill="{StaticResource Ink}" />
+                </Grid>
+            </Grid>
+            <DockPanel Margin="0,4,0,0">
+                <TextBlock DockPanel.Dock="Right" Style="{StaticResource Small}" Text="{Binding BandEnd}" />
+                <TextBlock Style="{StaticResource Small}" HorizontalAlignment="Left" Text="{Binding BandStart}" />
+            </DockPanel>
+        </StackPanel>
+
+        <!-- Output per hour: a track for each hour of the shift, filled to the day's best hour; this hour bright -->
+        <ItemsControl x:Name="HoursArea" Grid.Row="5" Margin="0,12,0,0" ItemsSource="{Binding Hours}" Focusable="False">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <UniformGrid Rows="1" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:HourBarView}">
+                    <DockPanel Margin="3,0">
+                        <TextBlock x:Name="HourLabel" DockPanel.Dock="Bottom" Style="{StaticResource Small}" FontSize="13" Margin="0,4,0,0"
+                                   Text="{Binding Label}" />
+                        <TextBlock x:Name="Count" DockPanel.Dock="Top" Style="{StaticResource Small}" FontSize="13" Margin="0,0,0,3"
+                                   Text="{Binding Produced}" />
+                        <Grid MinHeight="16">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="{Binding Empty}" />
+                                <RowDefinition Height="{Binding Filled}" />
+                            </Grid.RowDefinitions>
+                            <Border Grid.RowSpan="2" Background="{StaticResource Rule}" CornerRadius="2" />
+                            <Border x:Name="Fill" Grid.Row="1" Background="{StaticResource Ink3}" CornerRadius="2" />
+                        </Grid>
+                    </DockPanel>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Current}" Value="True">
+                            <Setter TargetName="Fill" Property="Background" Value="{StaticResource Ink}" />
+                            <Setter TargetName="HourLabel" Property="Foreground" Value="{StaticResource Ink}" />
+                            <Setter TargetName="HourLabel" Property="FontWeight" Value="Bold" />
+                            <Setter TargetName="Count" Property="Foreground" Value="{StaticResource Ink}" />
+                        </DataTrigger>
+                        <!-- Narrow block (view's Tag): no counts over the bars -->
+                        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="narrow">
+                            <Setter TargetName="Count" Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Large block: the top stops today and the last five days -->
+        <Grid x:Name="Extras" Grid.Row="6" Margin="0,20,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="32" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Style="{StaticResource Kicker}" HorizontalAlignment="Left" FontSize="14" Foreground="{StaticResource Ink3}"
+                           Margin="0,0,0,6" Text="STØRSTE STOP I DAG" />
+                <TextBlock x:Name="NoStops" Style="{StaticResource Left}" FontSize="17" Foreground="{StaticResource Quiet}" Text="Ingen stop i dag" />
+                <ItemsControl ItemsSource="{Binding Stops}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:StopRow}">
+                            <Border BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Padding="0,6">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Figures}" FontSize="18" FontWeight="Bold"
+                                               Text="{Binding Duration}" />
+                                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Small}" VerticalAlignment="Center" Margin="10,0,12,0"
+                                               Text="{Binding Times}" />
+                                    <TextBlock Style="{StaticResource Left}" FontSize="18" Foreground="{StaticResource Ink2}" Text="{Binding Reason}" />
+                                </DockPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+            <StackPanel x:Name="DaysArea" Grid.Column="2">
+                <TextBlock Style="{StaticResource Kicker}" HorizontalAlignment="Left" FontSize="14" Foreground="{StaticResource Ink3}"
+                           Margin="0,0,0,6" Text="SENESTE DAGE" />
+                <ItemsControl ItemsSource="{Binding Days}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Rows="1" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:DayCell}">
+                            <Border x:Name="Cell" Margin="2,0" Padding="0,6" CornerRadius="4" BorderThickness="1" BorderBrush="Transparent">
+                                <StackPanel>
+                                    <TextBlock x:Name="DayLabel" Style="{StaticResource Small}" Text="{Binding Label}" />
+                                    <TextBlock Style="{StaticResource LevelText}" FontSize="22" Text="{Binding Percent}" />
+                                    <TextBlock Style="{StaticResource Small}" Text="{Binding Produced}" />
+                                </StackPanel>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Today}" Value="True">
+                                    <Setter TargetName="Cell" Property="BorderBrush" Value="{StaticResource Rule}" />
+                                    <Setter TargetName="DayLabel" Property="Foreground" Value="{StaticResource Ink}" />
+                                    <Setter TargetName="DayLabel" Property="FontWeight" Value="Bold" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>
