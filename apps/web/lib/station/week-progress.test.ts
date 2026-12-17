@@ -6,7 +6,9 @@ import { GET as weekProgressRoute } from "@/app/api/station/week-progress/route"
 import { createTestDb, TEST_ACCOUNT_ID, type TestDb } from "@/lib/db/testing";
 import { IN_PROGRESS_ORDERS, NOW, seedConfig, seedOctober } from "@/lib/reports/test-support";
 import { clearStationAuthCache } from "./auth";
-import { getWeekProgress } from "./week-progress";
+import { CARRY_MAX_WEEKS, CARRY_SCAN_DAYS, getWeekProgress } from "./week-progress";
+
+const DAY = 86_400_000;
 
 const TOKEN = "station-token";
 const request = (query = "", authorization: string | null = `Bearer ${TOKEN}`) =>
@@ -94,7 +96,30 @@ describe("getWeekProgress", () => {
         lastScanAt: null,
       },
     ]);
-    expect(p.totals).toEqual({ orders: 2, elements: 5, finished: 1, packedOrders: 0 });
+    // The carried-over 50006 is a row but not part of the week's own totals.
+    expect(p.totals).toEqual({ orders: 1, elements: 3, finished: 0, packedOrders: 0, carriedOver: 1 });
+  });
+
+  it(`carries an earlier order in only if it was scanned in the last ${CARRY_SCAN_DAYS} days`, async () => {
+    // 50006 was last scanned 2026-11-16 11:00 Copenhagen (10:00Z).
+    const lastScan = Date.parse("2026-11-16T10:00:00Z");
+    const kept = await getWeekProgress({ year: 2026, week: 47 }, lastScan + CARRY_SCAN_DAYS * DAY);
+    expect(kept.orders.map((o) => o.orderNo)).toEqual(["50006", "60001"]);
+    expect(kept.totals.carriedOver).toBe(1);
+
+    const stale = await getWeekProgress({ year: 2026, week: 47 }, lastScan + CARRY_SCAN_DAYS * DAY + 60_000);
+    expect(stale.orders.map((o) => o.orderNo)).toEqual(["60001"]);
+    expect(stale.totals).toEqual({ orders: 1, elements: 3, finished: 0, packedOrders: 0, carriedOver: 0 });
+  });
+
+  it(`leaves out an order due more than ${CARRY_MAX_WEEKS} weeks before the week, however recent its scan`, async () => {
+    // 50006 is due week 45: week 49 is 4 weeks on, week 50 is 5.
+    const w49 = await getWeekProgress({ year: 2026, week: 49 }, NOW);
+    expect(w49.orders.map((o) => o.orderNo)).toContain("50006");
+    expect(w49.totals.carriedOver).toBe(1);
+    const w50 = await getWeekProgress({ year: 2026, week: 50 }, NOW);
+    expect(w50.orders.map((o) => o.orderNo)).not.toContain("50006");
+    expect(w50.totals.carriedOver).toBe(0);
   });
 
   it("adds the orders packed in the week at 100%, whatever their delivery week", async () => {
@@ -114,9 +139,11 @@ describe("the week-progress route", () => {
   });
 
   it("answers the week asked for, and asks OptiCloud once per token in 5 minutes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
     const first = await weekProgressRoute(request("?uge=2026-47"));
     expect(first.status).toBe(200);
-    expect(await first.json()).toMatchObject({ year: 2026, week: 47, totals: { orders: 2 } });
+    expect(await first.json()).toMatchObject({ year: 2026, week: 47, totals: { orders: 1, carriedOver: 1 } });
     expect((await weekProgressRoute(request("?uge=2026-47"))).status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect((await weekProgressRoute(request("?uge=2026-99"))).status).toBe(400);

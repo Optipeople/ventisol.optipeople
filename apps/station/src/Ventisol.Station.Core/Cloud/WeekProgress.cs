@@ -21,7 +21,9 @@ public sealed record WeekOrder(
     IReadOnlyList<int> CurrentStations,
     DateTimeOffset? LastScanAt);
 
-public sealed record WeekTotals(int Orders, int Elements, int Finished, int PackedOrders);
+// The week's own orders only (due in the week, or packed in it). CarriedOver: how many of the rows are
+// carried over from earlier weeks and left out of these figures.
+public sealed record WeekTotals(int Orders, int Elements, int Finished, int PackedOrders, int CarriedOver = 0);
 
 // The portal's GET api/station/week-progress, read without trusting its shape: missing fields are
 // worked out from the others where they can be, unknown fields are ignored, and an order without a
@@ -65,15 +67,23 @@ public sealed record WeekProgress(
         if (start is null) return null;
         var end = Date(root.Str("weekEnd")) is { } e && e >= start ? e : start.Value.AddDays(4);
 
+        // Missing totals are counted from the week's own orders: carried-over ones are rows, not part of the week.
+        var hasTotals = root.Prop("totals") is { ValueKind: JsonValueKind.Object };
         var t = root.Prop("totals") ?? default;
+        var own = orders.Where(IsOwn).ToList();
         var totals = new WeekTotals(
-            NonNegative(t.Int("orders")) ?? orders.Count,
-            NonNegative(t.Int("elements")) ?? orders.Sum(o => o.Elements),
-            NonNegative(t.Int("finished")) ?? orders.Sum(o => o.Finished),
-            NonNegative(t.Int("packedOrders")) ?? orders.Count(o => o.Status == WeekOrderStatus.Packed));
+            NonNegative(t.Int("orders")) ?? own.Count,
+            NonNegative(t.Int("elements")) ?? own.Sum(o => o.Elements),
+            NonNegative(t.Int("finished")) ?? own.Sum(o => o.Finished),
+            NonNegative(t.Int("packedOrders")) ?? own.Count(o => o.Status == WeekOrderStatus.Packed),
+            // A portal from before carriedOver counted them in its totals: then none are apart.
+            NonNegative(t.Int("carriedOver")) ?? (hasTotals ? 0 : orders.Count - own.Count));
 
         return new WeekProgress(y, w, start.Value, end, Moment(root.Str("generatedAt")), totals, Sorted(orders));
     }
+
+    // One of the week's own orders: not carried over, or packed in the week.
+    public static bool IsOwn(WeekOrder o) => !o.CarriedOver || o.Status == WeekOrderStatus.Packed;
 
     static DateOnly? TryMonday(int year, int week)
     {

@@ -157,6 +157,8 @@ public sealed partial class WeekProgressWidget(WidgetSpec spec) : WidgetViewMode
     [ObservableProperty] public partial string Percent { get; private set; } = "";
     [ObservableProperty] public partial string ElementsText { get; private set; } = "";
     [ObservableProperty] public partial string OrdersText { get; private set; } = "";
+    // "+ 3 overført fra tidligere uger"; null when none are.
+    [ObservableProperty] public partial string? CarriedText { get; private set; }
     // "Opdateret 10:42", or why the data is old.
     [ObservableProperty] public partial string Note { get; private set; } = "";
     [ObservableProperty] public partial bool NoteWarn { get; private set; }
@@ -220,6 +222,7 @@ public sealed partial class WeekProgressWidget(WidgetSpec spec) : WidgetViewMode
             Percent = $"{WeekBoard.Percent(t)} %";
             ElementsText = WeekBoard.Elements(t);
             OrdersText = WeekBoard.Orders(t);
+            CarriedText = WeekBoard.Carried(t);
             var share = WeekBoard.Share(t);
             ShareDone = new(share, GridUnitType.Star);
             ShareLeft = new(1 - share, GridUnitType.Star);

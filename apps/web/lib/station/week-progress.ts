@@ -4,6 +4,15 @@
 // one week (started, unfinished orders due earlier carried in), plus the
 // orders packed in the week whatever their delivery week, so they show at 100%.
 //
+// Carry-over here is stricter than on /kapacitet: an earlier-week order is
+// only carried in if it was scanned in the last CARRY_SCAN_DAYS (counted back
+// from the request time) and its delivery week is at most CARRY_MAX_WEEKS
+// before the week asked for. Many old orders were built and delivered with
+// only some elements scanned (assembly scanning went live 2026-10-27) and
+// would otherwise sit there unfinished forever. Carried-over orders show as
+// rows but do not count in totals: those are the week's own orders only (due
+// in the week, or packed in it). totals.carriedOver counts the rest.
+//
 // The station has no portal login, so this runs as service. rpt.capacity_weeks
 // checks app.has_role, which is false without claims; the transaction sets a
 // viewer claim for this deployment's own account (app.instance) first. That
@@ -14,6 +23,11 @@ import { withService } from "@/lib/db";
 import { rows } from "@/lib/reports/shared";
 import { addDays, dayKey } from "@/lib/time";
 import { mondayOf, weekOfDay, type PlanWeek } from "@/lib/weekplan/week";
+
+/** An earlier-week order is carried in only if scanned within this many days. */
+export const CARRY_SCAN_DAYS = 7;
+/** ...and only if its delivery week is at most this many weeks before the week asked for. */
+export const CARRY_MAX_WEEKS = 4;
 
 export type WeekOrderStatus = "not_started" | "in_progress" | "packed";
 
@@ -40,7 +54,8 @@ export interface WeekProgress {
   weekStart: string;
   weekEnd: string;
   generatedAt: string;
-  totals: { orders: number; elements: number; finished: number; packedOrders: number };
+  /** The week's own orders only (due in it or packed in it); carriedOver counts the other rows. */
+  totals: { orders: number; elements: number; finished: number; packedOrders: number; carriedOver: number };
   orders: WeekOrder[];
 }
 
@@ -103,11 +118,19 @@ export async function getWeekProgress(week: PlanWeek | null, now: number = Date.
     return { listed, core };
   });
 
+  const scanCutoff = new Date(now - CARRY_SCAN_DAYS * 86_400_000).toISOString();
+  const oldestDue = addDays(weekStart, -7 * CARRY_MAX_WEEKS);
   const coreByNo = new Map(core.map((c) => [c.orderNo, c]));
-  const orders: WeekOrder[] = listed.map((o) => {
+  const orders: WeekOrder[] = [];
+  for (const o of listed) {
     const c = coreByNo.get(o.orderNo);
     coreByNo.delete(o.orderNo);
-    return toOrder(
+    const earlier = o.deliveryDate != null && o.deliveryDate < weekStart;
+    if (earlier && !c?.packedInWeek) {
+      const lastScan = c?.lastScanAt == null ? null : new Date(c.lastScanAt).toISOString();
+      if (o.deliveryDate! < oldestDue || lastScan == null || lastScan < scanCutoff) continue;
+    }
+    orders.push(toOrder(
       o.orderNo,
       o.name,
       o.deliveryDate,
@@ -116,8 +139,8 @@ export async function getWeekProgress(week: PlanWeek | null, now: number = Date.
       c?.status ?? null,
       c,
       weekStart
-    );
-  });
+    ));
+  }
   // Packed in the week but due in another one: not in the capacity rows.
   for (const c of coreByNo.values()) {
     if (!c.packedInWeek) continue;
@@ -131,6 +154,9 @@ export async function getWeekProgress(week: PlanWeek | null, now: number = Date.
       compareOrderNo(a.orderNo, b.orderNo)
   );
 
+  // The week's own orders: not carried over, or packed in the week.
+  const own = orders.filter((o) => !o.carriedOver || o.status === "packed");
+
   return {
     year: w.year,
     week: w.week,
@@ -138,10 +164,11 @@ export async function getWeekProgress(week: PlanWeek | null, now: number = Date.
     weekEnd,
     generatedAt: new Date(now).toISOString(),
     totals: {
-      orders: orders.length,
-      elements: orders.reduce((s, o) => s + o.elements, 0),
-      finished: orders.reduce((s, o) => s + o.finished, 0),
-      packedOrders: orders.filter((o) => o.status === "packed").length,
+      orders: own.length,
+      elements: own.reduce((s, o) => s + o.elements, 0),
+      finished: own.reduce((s, o) => s + o.finished, 0),
+      packedOrders: own.filter((o) => o.status === "packed").length,
+      carriedOver: orders.length - own.length,
     },
     orders,
   };

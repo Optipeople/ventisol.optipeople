@@ -11,7 +11,7 @@ public class WeekProgressTests
         {
           "year": 2026, "week": 51, "weekStart": "2026-12-14", "weekEnd": "2026-12-18",
           "generatedAt": "2026-12-17T09:42:00Z",
-          "totals": { "orders": 4, "elements": 70, "finished": 31, "packedOrders": 1 },
+          "totals": { "orders": 3, "elements": 46, "finished": 12, "packedOrders": 1, "carriedOver": 1 },
           "orders": [
             { "orderNo": "58714", "customer": "Jensen", "deliveryDate": "2026-12-07", "elements": 24, "finished": 19, "remaining": 5,
               "percent": 79, "status": "in_progress", "carriedOver": true, "currentStations": [4], "lastScanAt": "2026-12-17T09:30:00Z" },
@@ -36,7 +36,7 @@ public class WeekProgressTests
         Assert.Equal((2026, 51), (w.Year, w.Week));
         Assert.Equal(new DateOnly(2026, 12, 14), w.WeekStart);
         Assert.Equal(new DateOnly(2026, 12, 18), w.WeekEnd);
-        Assert.Equal(new WeekTotals(4, 70, 31, 1), w.Totals);
+        Assert.Equal(new WeekTotals(3, 46, 12, 1, 1), w.Totals);
         Assert.Equal(new DateTimeOffset(2026, 12, 17, 9, 42, 0, TimeSpan.Zero), w.GeneratedAt);
         var first = w.Orders[0];
         Assert.Equal("58714", first.OrderNo);
@@ -153,6 +153,32 @@ public class WeekProgressTests
         Assert.Equal("0 af 1 ordre færdig", WeekBoard.Orders(new WeekTotals(1, 3, 0, 0)));
         Assert.Equal(99, WeekBoard.Percent(new WeekTotals(1, 1000, 999, 0)));
         Assert.Equal("St. 1, 2, 3 +2", WeekBoard.Stations([1, 2, 3, 4, 5]));
+        Assert.Equal("+ 3 overført fra tidligere uger", WeekBoard.Carried(new WeekTotals(23, 540, 312, 8, 3)));
+        Assert.Null(WeekBoard.Carried(t));
+    }
+
+    [Fact]
+    public void Without_totals_the_carried_over_are_counted_apart()
+    {
+        var w = WeekProgress.Parse("""
+            { "year": 2026, "week": 51, "orders": [
+                { "orderNo": "1", "elements": 10, "finished": 5, "status": "in_progress", "carriedOver": true },
+                { "orderNo": "2", "elements": 8, "finished": 8, "status": "packed", "carriedOver": true },
+                { "orderNo": "3", "elements": 4, "finished": 1, "status": "in_progress", "carriedOver": false } ] }
+            """)!;
+
+        // Packed in the week counts as the week's own, even if it was due earlier.
+        Assert.Equal(new WeekTotals(2, 12, 9, 1, 1), w.Totals);
+        Assert.Equal(3, w.Orders.Count);
+    }
+
+    [Fact]
+    public void Totals_without_carried_over_from_an_older_portal_read_as_none()
+    {
+        var w = WeekProgress.Parse(Answer.Replace(", \"carriedOver\": 1 }", " }"))!;
+
+        Assert.Equal(new WeekTotals(3, 46, 12, 1, 0), w.Totals);
+        Assert.Null(WeekBoard.Carried(w.Totals));
     }
 
     [Fact]

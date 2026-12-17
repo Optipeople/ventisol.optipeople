@@ -186,6 +186,9 @@
                             <TextBlock Style="{StaticResource Figures}" FontSize="20" HorizontalAlignment="Left" Text="{Binding ElementsText}" />
                             <TextBlock Style="{StaticResource Figures}" FontSize="20" HorizontalAlignment="Left" Foreground="{StaticResource Ink3}"
                                        Margin="0,2,0,0" Text="{Binding OrdersText}" />
+                            <!-- Carried over from earlier weeks: rows, but not in the figures above -->
+                            <TextBlock x:Name="Carried" Style="{StaticResource TextBase}" FontSize="16" HorizontalAlignment="Left"
+                                       Foreground="{StaticResource Warn}" Margin="0,2,0,0" Text="{Binding CarriedText}" Visibility="Collapsed" />
                         </StackPanel>
                     </StackPanel>
                     <Grid Grid.Row="1" Grid.ColumnSpan="2" Margin="0,0,0,16">

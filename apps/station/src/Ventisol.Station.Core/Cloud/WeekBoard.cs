@@ -82,6 +82,9 @@ public static class WeekBoard
     // "8 af 23 ordrer færdige"
     public static string Orders(WeekTotals t) => t.Orders == 1 ? $"{t.PackedOrders} af 1 ordre færdig" : $"{t.PackedOrders} af {t.Orders} ordrer færdige";
 
+    // "+ 3 overført fra tidligere uger", under the orders line; null when none are carried over.
+    public static string? Carried(WeekTotals t) => t.CarriedOver > 0 ? $"+ {t.CarriedOver} overført fra tidligere uger" : null;
+
     // How far through the working week (Monday 00:00 to Friday 24:00, this PC's time) now is, 0 to 1:
     // where the week's bar would be if the work went evenly. Before the week 0, after it 1.
     public static double Elapsed(DateTime now, DateOnly weekStart)

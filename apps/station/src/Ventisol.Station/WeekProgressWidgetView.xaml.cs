@@ -44,7 +44,8 @@ public partial class WeekProgressWidgetView : UserControl
     {
         if (e.PropertyName is nameof(WeekProgressWidget.RowScale)) ScaleRows();
         else if (e.PropertyName is nameof(WeekProgressWidget.NoteWarn) or nameof(WeekProgressWidget.IsBehind)
-            or nameof(WeekProgressWidget.HasTotals) or nameof(WeekProgressWidget.Message)) Show();
+            or nameof(WeekProgressWidget.HasTotals) or nameof(WeekProgressWidget.Message)
+            or nameof(WeekProgressWidget.CarriedText)) Show();
     }
 
     // States the bindings don't carry: colours that mean something, and what is there at all.
@@ -57,6 +58,7 @@ public partial class WeekProgressWidgetView : UserControl
         BigPercent.Foreground = SmallPercent.Foreground = percent;
         var totals = vm?.HasTotals == true ? Visibility.Visible : Visibility.Hidden;
         Totals.Visibility = WeekBar.Visibility = Pace.Visibility = SmallPercent.Visibility = totals;
+        Carried.Visibility = vm?.CarriedText is null ? Visibility.Collapsed : Visibility.Visible;
         var message = vm?.Message is not null;
         Message.Visibility = message ? Visibility.Visible : Visibility.Collapsed;
         List.Visibility = message ? Visibility.Collapsed : Visibility.Visible;

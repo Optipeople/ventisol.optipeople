@@ -51,7 +51,9 @@ static class WeekSamples
             Order("58720", "Vejle Byggefirma", monday, 10, 10, WeekOrderStatus.Packed),
             Order("58723", "Frederikshavn Tømrer", monday, 22, 22, WeekOrderStatus.Packed),
         };
-        var totals = new WeekTotals(orders.Count, orders.Sum(o => o.Elements), orders.Sum(o => o.Finished), orders.Count(o => o.Status == WeekOrderStatus.Packed));
+        var own = orders.Where(WeekProgress.IsOwn).ToList();
+        var totals = new WeekTotals(own.Count, own.Sum(o => o.Elements), own.Sum(o => o.Finished), own.Count(o => o.Status == WeekOrderStatus.Packed),
+            orders.Count - own.Count);
         return new WeekProgress(year, week, monday, monday.AddDays(4), new DateTimeOffset(now), totals, WeekProgress.Sorted(orders));
     }
 }
