@@ -13,6 +13,9 @@
 // rows but do not count in totals: those are the week's own orders only (due
 // in the week, or packed in it). totals.carriedOver counts the rest.
 //
+// Cancelled orders (a manual "Annullér", core.orders.status cancelled) are
+// left out entirely. Manually packed ones are packed (100%).
+//
 // The station has no portal login, so this runs as service. rpt.capacity_weeks
 // checks app.has_role, which is false without claims; the transaction sets a
 // viewer claim for this deployment's own account (app.instance) first. That
@@ -71,7 +74,7 @@ interface CoreOrder {
   orderNo: string;
   customer: string | null;
   deliveryDate: string | null;
-  status: "in_progress" | "packed";
+  status: "in_progress" | "packed" | "cancelled";
   elements: number;
   currentStationNos: number[] | null;
   lastScanAt: string | null;
@@ -125,6 +128,7 @@ export async function getWeekProgress(week: PlanWeek | null, now: number = Date.
   for (const o of listed) {
     const c = coreByNo.get(o.orderNo);
     coreByNo.delete(o.orderNo);
+    if (c?.status === "cancelled") continue;
     const earlier = o.deliveryDate != null && o.deliveryDate < weekStart;
     if (earlier && !c?.packedInWeek) {
       const lastScan = c?.lastScanAt == null ? null : new Date(c.lastScanAt).toISOString();
@@ -136,7 +140,7 @@ export async function getWeekProgress(week: PlanWeek | null, now: number = Date.
       o.deliveryDate,
       o.elements,
       o.finishedElements,
-      c?.status ?? null,
+      c?.status === "in_progress" || c?.status === "packed" ? c.status : null,
       c,
       weekStart
     ));
@@ -180,7 +184,7 @@ function toOrder(
   deliveryDate: string | null,
   elements: number,
   finished: number,
-  coreStatus: CoreOrder["status"] | null,
+  coreStatus: "in_progress" | "packed" | null,
   core: CoreOrder | undefined,
   weekStart: string
 ): WeekOrder {

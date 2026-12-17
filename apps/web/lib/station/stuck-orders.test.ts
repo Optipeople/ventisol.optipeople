@@ -45,6 +45,7 @@ describe("stuck orders", () => {
         arrivedAt: "2026-11-10T06:00:00.000Z",
         hoursStuck: 149,
         elements: 1,
+        manual: false,
       },
     ]);
   });

@@ -129,6 +129,13 @@ describe("getWeekProgress", () => {
     for (const o of packed) expect(o).toMatchObject({ percent: 100, remaining: 0, currentStations: [] });
     expect(p.totals.packedOrders).toBe(packed.length);
   });
+
+  it("leaves a cancelled order out (a manual Annullér)", async () => {
+    await db.withService((tx) => tx.query("update core.orders set status = 'cancelled', current_station_nos = '{}' where order_no = 50006"));
+    const p = await getWeekProgress({ year: 2026, week: 47 }, NOW);
+    expect(p.orders.map((o) => o.orderNo)).toEqual(["60001"]);
+    expect(p.totals.carriedOver).toBe(0);
+  });
 });
 
 describe("the week-progress route", () => {

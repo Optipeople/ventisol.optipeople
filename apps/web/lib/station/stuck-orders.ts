@@ -27,6 +27,11 @@
 // a wait_kmw/kmw step that started before KMW_DATA_START (no welds were
 // recorded before then, so those orders never leave wait_kmw).
 //
+// Manual moves ("Flyt position", core.orders.manual_move_at): an order a
+// portal user moved, with no scan since, is at that step or station since the
+// move, as if scanned in there; its scan and machine rows are not used.
+// Manually packed or cancelled orders are not in_progress, so never listed.
+//
 // Nothing (station, hold, machine or wait_kmw) whose `since` is before
 // RELIABLE_DATA_FROM: data before go-live is not trusted, so those orders are
 // unknown, not stuck.
@@ -36,7 +41,7 @@
 
 import { z } from "zod";
 import { withService, withUser, type Claims, type Db } from "@/lib/db";
-import { KMW_DATA_START, RELIABLE_DATA_FROM } from "@/lib/derive/types";
+import { KMW_DATA_START, RELIABLE_DATA_FROM, STEP_LABELS, type StepKey } from "@/lib/derive/types";
 import { nowSchema, rows } from "@/lib/reports/shared";
 
 export type StuckStationKind = "assembly" | "packing" | "machine" | "buffer";
@@ -59,8 +64,10 @@ export interface StuckOrderRow {
   arrivedAt: string;
   /** Since `since`, one decimal. */
   hoursStuck: number;
-  /** Elements of the order at this station; null at a machine. */
+  /** Elements of the order at this station; null at a machine and after a manual move. */
   elements: number | null;
+  /** Placed here by a manual move ("Flyt position"), not by a scan. */
+  manual: boolean;
 }
 
 export const stuckOrdersParams = z.object({
@@ -123,7 +130,7 @@ const STATION_SQL = `
     select distinct on (i.barcode)
            i.barcode, i.order_no, i.station_no, i.station_kind, i.status, i.missing_reason, i.end_event, i.start_at
       from core.station_intervals i
-      join core.orders o on o.order_no = i.order_no and o.status = 'in_progress'
+      join core.orders o on o.order_no = i.order_no and o.status = 'in_progress' and o.manual_move_at is null
       join core.elements e on e.barcode = i.barcode and e.packed_at is null
      where i.start_at <= $1::timestamptz
      order by i.barcode, i.start_at desc, (i.status = 'paused') desc
@@ -174,10 +181,33 @@ const MACHINE_SQL = `
     from core.orders o
     join core.order_steps s on s.order_no = o.order_no and s.step = o.current_step and s.is_open
    where o.status = 'in_progress'
+     and o.manual_move_at is null
      and o.current_step in ('schirmer', 'wait_kmw', 'kmw', 'buffer')
      and greatest(s.start_at, o.last_scan_at) <= $1::timestamptz
      and not (s.step = 'buffer' and s.end_at is not null)
      and not exists (select 1 from core.station_intervals i where i.order_no = o.order_no and i.station_no <> 0)`;
+
+// Moved by hand, no scan since: at the move's step (and station) since then.
+const MANUAL_SQL = `
+  select o.order_no, nullif(btrim(o.customer), '') as customer, nullif(btrim(o.case_name), '') as case_name,
+         o.current_step as step, o.manual_move_station_no as station_no, c.name as station_name,
+         c.kind as config_kind, o.manual_move_at as since
+    from core.orders o
+    left join config.stations c on c.station_no = o.manual_move_station_no
+   where o.status = 'in_progress'
+     and o.manual_move_at is not null
+     and o.manual_move_at <= $1::timestamptz`;
+
+interface ManualRaw {
+  orderNo: number;
+  customer: string | null;
+  caseName: string | null;
+  step: StepKey | null;
+  stationNo: number | null;
+  stationName: string | null;
+  configKind: StuckStationKind | null;
+  since: string;
+}
 
 const STATE_RANK: StuckState[] = ["in_progress", "hold", "paused", "no_scan_out", "waiting"];
 
@@ -196,6 +226,7 @@ export async function stuckOrdersOn(
 
   const stationRaw = await rows<StationRaw>(db, STATION_SQL, [new Date(now), cutoff, p.includeWaiting]);
   const machineRaw = await rows<MachineRaw>(db, MACHINE_SQL, [cutoff]);
+  const manualRaw = await rows<ManualRaw>(db, MANUAL_SQL, [cutoff]);
   const machineNames = new Map(
     (await rows<{ stationNo: number; name: string }>(db, "select station_no, name from config.stations where station_no in (901, 902, 904)")).map(
       (s) => [s.stationNo, s.name]
@@ -214,6 +245,7 @@ export async function stuckOrdersOn(
     arrivedAt: r.arrivedAt,
     hoursStuck: hoursBetween(now, r.since),
     elements: r.elements,
+    manual: false,
   }));
   for (const r of machineRaw) {
     const m = MACHINE_STEPS[r.step];
@@ -231,6 +263,36 @@ export async function stuckOrdersOn(
       arrivedAt: r.stepStartAt ?? r.since,
       hoursStuck: hoursBetween(now, r.since),
       elements: null,
+      manual: false,
+    });
+  }
+  for (const r of manualRaw) {
+    const m = r.step ? MACHINE_STEPS[r.step] : undefined;
+    const atMachine = r.stationNo == null && m != null;
+    const stationNo = r.stationNo ?? m?.stationNo ?? null;
+    out.push({
+      orderNo: r.orderNo,
+      customer: r.customer,
+      caseName: r.caseName,
+      stationNo,
+      stationName:
+        r.stationName ??
+        (r.stationNo != null
+          ? `Station nr. ${r.stationNo}`
+          : m
+            ? m.ownName
+              ? m.name
+              : (machineNames.get(m.stationNo) ?? m.name)
+            : r.step
+              ? STEP_LABELS[r.step]
+              : "Ukendt"),
+      kind: r.configKind ?? m?.kind ?? (r.step === "packing" || r.step === "wait_packing" ? "packing" : "assembly"),
+      state: atMachine ? "machine" : r.step === "wait_packing" ? "waiting" : "in_progress",
+      since: r.since,
+      arrivedAt: r.since,
+      hoursStuck: hoursBetween(now, r.since),
+      elements: null,
+      manual: true,
     });
   }
 
