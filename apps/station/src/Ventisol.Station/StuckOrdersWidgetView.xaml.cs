@@ -1,16 +1,19 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using Ventisol.Station.Core;
 using Ventisol.Station.ViewModels;
 
 namespace Ventisol.Station;
 
 // The "Fastlåste ordrer" widget (see StuckOrdersWidgetView.xaml). Picks the columns by the block's width,
-// as DocumentWidgetView does, and cuts the rows to what fits the block's height, with "+ N mere" for the rest.
+// as DocumentWidgetView does, and fits the rows to its height without paging (StuckFit): they shrink, at
+// least to a size still readable on the glass, and then the least stuck fold into one summary row.
 public partial class StuckOrdersWidgetView : UserControl
 {
     // A row's height plus its gap, as in the XAML: 64 + 8, and 54 + 8 on a small block.
-    const double RowStep = 72, SmallRowStep = 62, MoreHeight = 32;
+    const double RowHeight = 64, SmallRowHeight = 54, Gap = 8;
 
     StuckOrdersWidget? _vm;
 
@@ -48,16 +51,36 @@ public partial class StuckOrdersWidgetView : UserControl
         Calm.Visibility = status is null && rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         List.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        // As many rows as fit; when they don't all fit, one line less for "+ N mere".
-        var step = small ? SmallRowStep : RowStep;
-        var room = ListArea.ActualHeight + 8;
-        var fit = Math.Max(0, (int)(room / step));
-        if (fit < rows.Count) fit = Math.Max(0, (int)((room - MoreHeight) / step));
-        var shown = fit >= rows.Count ? rows : rows.Take(fit).ToList();
-        if (!ReferenceEquals(RowsList.ItemsSource, shown) && !(RowsList.ItemsSource is IEnumerable<StuckOrderRow> old && old.SequenceEqual(shown)))
+        var row = small ? SmallRowHeight : RowHeight;
+        // The last row's gap may hang off the bottom.
+        var plan = StuckFit.Make(rows.Count, ListArea.ActualHeight + Gap, row + Gap, StuckFit.MinScale(DeviceScale()));
+        Scale.ScaleX = Scale.ScaleY = plan.Scale;
+
+        var shown = plan.Visible >= rows.Count ? rows : rows.Take(plan.Visible).ToList();
+        if (!(RowsList.ItemsSource is IEnumerable<StuckOrderRow> old && old.SequenceEqual(shown)))
             RowsList.ItemsSource = shown;
-        var more = rows.Count - shown.Count;
-        More.Text = $"+ {more} mere";
-        More.Visibility = more > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        Folded.Height = row;
+        Folded.Padding = small ? new Thickness(12, 0, 12, 0) : new Thickness(16, 0, 16, 0);
+        Folded.Visibility = plan.Folded > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (plan.Folded > 0)
+        {
+            var folded = rows.Skip(plan.Visible).Select(r => r.Hours).ToList();
+            FoldedText.Text = StuckOrders.FoldedText(plan.Folded, TimeSpan.FromHours(folded.Min()), TimeSpan.FromHours(folded.Max()));
+        }
+    }
+
+    // Device pixels per layout unit here: the screen's DPI times any scaling of the window above the tile.
+    double DeviceScale()
+    {
+        try
+        {
+            if (PresentationSource.FromVisual(this) is not { CompositionTarget: { } target, RootVisual: { } root }) return 1;
+            var dpi = target.TransformToDevice.M22;
+            var t = TransformToAncestor(root);
+            var above = (t.Transform(new Point(0, 1)) - t.Transform(new Point(0, 0))).Length;
+            return above > 0 ? dpi * above : dpi;
+        }
+        catch (InvalidOperationException) { return VisualTreeHelper.GetDpi(this).DpiScaleY; }
     }
 }

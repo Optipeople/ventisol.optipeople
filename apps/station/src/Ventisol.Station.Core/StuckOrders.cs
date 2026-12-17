@@ -84,6 +84,20 @@ public static class StuckOrders
         return t == 0 ? $"{d} d" : $"{d} d {t} t";
     }
 
+    // The span of the folded rows' ages, in Duration's words: "26–40 t", "26 t – 3 d 4 t", or one when
+    // they read the same.
+    public static string Range(TimeSpan least, TimeSpan most)
+    {
+        if (least > most) (least, most) = (most, least);
+        string a = Duration(least), b = Duration(most);
+        if (a == b) return a;
+        return a.EndsWith(" t") && b.EndsWith(" t") && !a.Contains(" d") && !b.Contains(" d")
+            ? $"{a[..^2]}–{b}" : $"{a} – {b}";
+    }
+
+    // The summary row in place of the folded rows: "+ 6 mere (26–40 t)".
+    public static string FoldedText(int count, TimeSpan least, TimeSpan most) => $"+ {count} mere ({Range(least, most)})";
+
     // The small marker beside the place's name: a machine or a buffer; none for a station.
     public static string KindText(StuckPlace kind) => kind switch
     {

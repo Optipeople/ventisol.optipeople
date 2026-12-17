@@ -1,7 +1,8 @@
 <!-- "Fastlåste ordrer": orders that have sat at one station or machine over a day. Every row is critical,
      so red: a red bar and tint, the order number and the time in bright red. No rows is calm (grey, a green
-     dot). The rows are cut to what fits, with "+ N mere" under them; a narrow block drops the since column,
-     a small one the station column too (code-behind picks by size). Nothing scrolls.
+     dot). Nothing pages or scrolls: the rows shrink to fit, down to a least readable size, and then the
+     least stuck fold into one quieter summary row, "+ N mere (26-40 t)" (StuckFit). A narrow block drops
+     the since column, a small one the station column too (code-behind picks by size).
      DataContext is a StuckOrdersWidget. -->
 <UserControl x:Class="Ventisol.Station.StuckOrdersWidgetView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -10,6 +11,7 @@
     <UserControl.Resources>
         <SolidColorBrush x:Key="StuckRed" Color="{StaticResource AlarmGlow}" />
         <SolidColorBrush x:Key="StuckTint" Color="#2EC25037" />
+        <SolidColorBrush x:Key="FoldedTint" Color="#14C25037" />
         <Style x:Key="Left" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
             <Setter Property="HorizontalAlignment" Value="Left" />
             <Setter Property="VerticalAlignment" Value="Center" />
@@ -45,10 +47,11 @@
             <TextBlock x:Name="StatusText" Style="{StaticResource Left}" VerticalAlignment="Top" Margin="0,6,0,0" FontSize="18"
                        Foreground="{StaticResource Quiet}" Text="{Binding Status}" Visibility="Collapsed" />
 
-            <DockPanel x:Name="List">
-                <TextBlock x:Name="More" DockPanel.Dock="Bottom" Style="{StaticResource Left}" FontSize="19" FontWeight="Bold"
-                           Foreground="{StaticResource AlarmText}" Margin="2,2,0,0" Height="30" Visibility="Collapsed" />
-                <ItemsControl x:Name="RowsList" VerticalAlignment="Top">
+            <StackPanel x:Name="List" VerticalAlignment="Top">
+                <StackPanel.LayoutTransform>
+                    <ScaleTransform x:Name="Scale" />
+                </StackPanel.LayoutTransform>
+                <ItemsControl x:Name="RowsList">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:StuckOrderRow}">
                             <Border x:Name="Row" Background="{StaticResource StuckTint}" BorderBrush="{StaticResource Alarm}"
@@ -103,12 +106,20 @@
                                     <Setter TargetName="SinceText" Property="Visibility" Value="Collapsed" />
                                     <Setter TargetName="Place" Property="Visibility" Value="Collapsed" />
                                     <Setter TargetName="Row" Property="Height" Value="54" />
-                                    <Setter TargetName="Row" Property="Padding" Value="12,0,12,0" />                                </DataTrigger>
+                                    <Setter TargetName="Row" Property="Padding" Value="12,0,12,0" />
+                                </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-            </DockPanel>
+                <!-- The least stuck, folded: red-tinted like a row, but quieter (thin bar, no bright red) -->
+                <Border x:Name="Folded" Background="{StaticResource FoldedTint}" BorderBrush="{StaticResource AlarmText}"
+                        BorderThickness="3,0,0,0" CornerRadius="4" Margin="0,0,0,8" Padding="16,0,16,0" Height="64"
+                        Visibility="Collapsed">
+                    <TextBlock x:Name="FoldedText" Style="{StaticResource Figures}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                               FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource AlarmText}" />
+                </Border>
+            </StackPanel>
         </Grid>
     </Grid>
 </UserControl>
