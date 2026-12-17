@@ -51,6 +51,9 @@ public sealed record MachineEfficiency(
 
     public const int MaxStops = 3, MaxDays = 5;
 
+    // The machines the portal reports on, by station number, as the widget picker offers them.
+    public static readonly IReadOnlyList<int> Machines = [901, 902];
+
     public static string Query(int station) => $"api/station/machine-efficiency?station={station}";
 
     // The day of one machine from the portal. Never throws for a failure it can name (PortalClient).
