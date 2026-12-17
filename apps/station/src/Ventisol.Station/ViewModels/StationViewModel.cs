@@ -118,6 +118,11 @@ public sealed partial class StationViewModel : ObservableObject
     // Elements scanned ready before START, no clock yet (plan §2.2): "Klar", "Scan Start for at
     // starte tiden", the element (or a waiting row each) greyed.
     [ObservableProperty] public partial bool IsWaiting { get; private set; }
+    // Elements on hold here (plan §13) and nothing in progress: the rows stay, the state says how many.
+    [ObservableProperty] public partial bool IsOnlyHeld { get; private set; }
+
+    // Session with rows on a scan station: each row has its hold button (Hold, or Fortsæt on hold).
+    public bool HoldOn => IsSession && IsMulti;
     public string ScanStartText => OutcomeTexts.ScanStart;
 
     // The elements in progress, oldest first, at a station with several (empty at one with 1).
@@ -187,7 +192,7 @@ public sealed partial class StationViewModel : ObservableObject
             }
             ShowFlash(flash.Warn ? FlashKind.Rejected : outcome.Kind switch
             {
-                OutcomeKind.Out or OutcomeKind.Paused or OutcomeKind.Held or OutcomeKind.Unready or OutcomeKind.ReadyCleared => FlashKind.Out,
+                OutcomeKind.Out or OutcomeKind.Paused or OutcomeKind.Held or OutcomeKind.OnHold or OutcomeKind.Unready or OutcomeKind.ReadyCleared => FlashKind.Out,
                 OutcomeKind.Switched => FlashKind.Switched,
                 _ => FlashKind.In,
             }, flash.Title, flash.Detail, now);
@@ -226,6 +231,25 @@ public sealed partial class StationViewModel : ObservableObject
         ShowFlash(reason == StopReason.ShiftEnd ? FlashKind.ShiftEnd : FlashKind.Out, title,
             $"{Element(barcode)} · {Format.Duration(result.Duration ?? TimeSpan.Zero)}", now);
         return result;
+    }
+
+    // The hold button on the row of an element in progress (Session, plan §13): it goes on hold, its
+    // Pause Out to record. Null when it is not in progress here.
+    public StationOutcome? HoldOne(string raw, DateTimeOffset now) => Answer(_state.HoldOne(raw, now), now);
+
+    // Fortsæt on the row of an element on hold: it goes on (an In with Resume), or the refusal (the
+    // station on PAUSE, or "Max i gang" reached) flashes. Null when it is not on hold here.
+    public StationOutcome? ResumeHeld(string raw, DateTimeOffset now) => Answer(_state.ResumeHeld(raw, now), now);
+
+    // The tile after a hold or a resume by its row button: shown and flashed as a scan's answer.
+    StationOutcome? Answer(StationOutcome? outcome, DateTimeOffset now)
+    {
+        if (outcome is null) return null;
+        StoppedLineGone(now);
+        if (outcome.Kind != OutcomeKind.Rejected) Show(now);
+        var flash = OutcomeTexts.Flash(outcome, Config, IsMulti);
+        ShowFlash(flash.Warn ? FlashKind.Rejected : outcome.Kind == OutcomeKind.OnHold ? FlashKind.Out : FlashKind.In, flash.Title, flash.Detail, now);
+        return outcome;
     }
 
     // The element on pause here was scanned at another station: it leaves the paused set, no row, no
@@ -400,27 +424,29 @@ public sealed partial class StationViewModel : ObservableObject
         PauseText = _state.PausedSince is { } since ? OutcomeTexts.PauseTime(now - since) : "";
         IsSessionReady = IsSession && _state.Session == SessionState.Running && !_state.IsBusy;
         IsWaiting = _state.Session == SessionState.Ready;
-        CountText = IsWaiting ? OutcomeTexts.ReadyCount(_state.Ready.Count) : $"{_state.Active.Count} i gang";
+        var held = _state.Paused.Count(p => p.Held);
+        IsOnlyHeld = held > 0 && !_state.IsBusy;
+        CountText = IsWaiting ? OutcomeTexts.ReadyCount(_state.Ready.Count) : OutcomeTexts.ActiveCount(_state.Active.Count, held);
         if (!IsMulti) return;
 
-        var keep = Rows.ToDictionary(r => (r.Element, r.IsPaused, r.IsWaiting));
+        var keep = Rows.ToDictionary(r => (r.Element, r.IsPaused, r.IsHeld, r.IsWaiting));
         Rows.Clear();
         foreach (var a in _state.Active)
         {
-            var row = keep.GetValueOrDefault((a, false, false)) ?? new ActiveRowViewModel(this, a);
+            var row = keep.GetValueOrDefault((a, false, false, false)) ?? new ActiveRowViewModel(this, a);
             row.Tick(now, MarkAfter);
             Rows.Add(row);
         }
         foreach (var p in _state.Paused)
         {
-            var row = keep.GetValueOrDefault((p.Element, true, false)) ?? new ActiveRowViewModel(this, p.Element, p);
+            var row = keep.GetValueOrDefault((p.Element, true, p.Held, false)) ?? new ActiveRowViewModel(this, p.Element, p);
             row.Tick(now, MarkAfter);
             Rows.Add(row);
         }
         foreach (var r in _state.Ready)
         {
             var element = new ActiveElement(r.Barcode, r.At);
-            var row = keep.GetValueOrDefault((element, false, true)) ?? new ActiveRowViewModel(this, element, waiting: true);
+            var row = keep.GetValueOrDefault((element, false, false, true)) ?? new ActiveRowViewModel(this, element, waiting: true);
             row.Tick(now, MarkAfter);
             Rows.Add(row);
         }
@@ -431,12 +457,18 @@ public sealed partial class StationViewModel : ObservableObject
 // One element in progress on the tile of a station with several: its order, position and piece,
 // its own timer and its own stop button. Marked once it has been worked longer than "Marker efter"
 // (its active time: a pause left out). On pause (Session, paused given): grey, its timer frozen at
-// the time it worked; its stop ends it with a Mark. Waiting (Session, scanned ready before START):
-// grey, no timer ("klar"), no stop; Element.Since is when it was scanned ready.
+// the time it worked; its stop ends it with a Mark. On hold (paused, Held; plan §13): the same, with
+// "på hold siden 10:42" and Fortsæt for its hold button. Waiting (Session, scanned ready before
+// START): grey, no timer ("klar"), no stop; Element.Since is when it was scanned ready.
+// Session rows in progress have a hold button (Hold); on hold it says Fortsæt.
 public sealed partial class ActiveRowViewModel(StationViewModel station, ActiveElement element, PausedElement? paused = null, bool waiting = false) : ObservableObject
 {
     public bool IsPaused => paused is not null;
+    public bool IsHeld => paused is { Held: true };
     public bool IsWaiting => waiting;
+    public bool HasHoldButton => station.HoldOn && !waiting && (paused is null || paused.Held);
+    public string HoldButtonText => IsHeld ? "Fortsæt" : "Hold";
+    public string HeldText => paused is { Held: true } p ? OutcomeTexts.HeldSince(p.At) : "";
     public StationViewModel Station => station;
     public ActiveElement Element => element;
     public Barcode Barcode => element.Barcode;

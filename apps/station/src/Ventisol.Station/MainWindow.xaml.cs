@@ -55,6 +55,10 @@ public partial class MainWindow : Window
     ShiftSchedule? _demoShift = null;
 
     static readonly string DataFolder = AppPaths.Data;
+    // The holds this PC wrote (held.json, docs/plan-scan-commands.md §13): a hold's row is the same
+    // Pause Out as a PAUSE's, so the replay after a restart tells them apart by these.
+    static readonly string HeldFile = System.IO.Path.Combine(AppPaths.Data, HeldMarks.FileName);
+    readonly HeldMarks _held = HeldMarks.FromJson(AtomicFile.TryRead(HeldFile, Log.Write), Log.Write);
     readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMilliseconds(250) };
     readonly bool _kiosk;
     // Started with sample scans (--showcase), for a demo: a picture of a screen in use. Nothing it
@@ -243,7 +247,7 @@ public partial class MainWindow : Window
         if (_showcase) return;
         var now = DateTimeOffset.Now;
         var events = loaded.Events.Concat(_recorded.Where(e => e.At >= loaded.Since)).ToList();
-        var today = ScanReplay.Replay(events, _vm.Stations.Select(s => s.Config), CloudSync.Midnight(now));
+        var today = ScanReplay.Replay(events, _vm.Stations.Select(s => s.Config), CloudSync.Midnight(now), held: _held.Ids);
         _shiftEnd.Loaded(loaded);
         // A refresh can bring a station's last element done; a document widget on an idle station shows it.
         _loadedEvents = loaded.Events;
@@ -305,7 +309,7 @@ public partial class MainWindow : Window
                 case ShiftEndVerdict.EndedElsewhere:
                     // Another PC ended (or started again) an element here: nothing is written, the station follows the rows.
                     Log.Write($"{s.Label}: stop ved vagtskifte ikke skrevet, OptiCloud har allerede en scanning efter elementets start");
-                    var rows = ScanReplay.Replay(_shiftEnd.Rows.Concat(_recorded), _vm.Stations.Select(x => x.Config));
+                    var rows = ScanReplay.Replay(_shiftEnd.Rows.Concat(_recorded), _vm.Stations.Select(x => x.Config), held: _held.Ids);
                     s.Restore(rows.InProgress.GetValueOrDefault(s.Number) ?? [], rows.Paused.GetValueOrDefault(s.Number) ?? [], now);
                     s.ShiftEndComing(null, now);
                     stopped = true;
@@ -428,12 +432,46 @@ public partial class MainWindow : Window
         var others = s.State.Active.Count + s.State.Paused.Count - 1;
         StopStation.Text = s.Label.ToUpperInvariant();
         StopTitle.Text = s.HasName ? $"Stop ordre {barcode.Order} på {s.Name}?" : $"Stop ordre {barcode.Order}?";
-        StopDetail.Text = $"{barcode.PositionLabel} · stk. {barcode.Piece} · {(paused ? "på pause" : "i gang")} {elapsed}\n"
+        var held = s.State.FindPaused(barcode.Raw) is { Held: true };
+        StopDetail.Text = $"{barcode.PositionLabel} · stk. {barcode.Piece} · {(held ? "på hold" : paused ? "på pause" : "i gang")} {elapsed}\n"
             + (others > 0 ? $"Kun dette element stoppes. {others} andre er stadig i gang eller på pause."
                 : paused ? "Elementet afsluttes, og stationen bliver ledig." : "Stationen bliver ledig, og ordren stoppes i OptiPeople.");
         StopLayer.Visibility = Visibility.Visible;
         Motion.FadeIn(StopLayer, Motion.Normal);
         Motion.Enter(StopCard, fromY: 16);
+    }
+
+    // The hold button on a row of a Session tile (docs/plan-scan-commands.md §13): Hold on an element
+    // in progress, Fortsæt on one on hold. No confirm: the same button undoes it. A hold's Pause Out
+    // is marked in held.json, so a restart keeps it on hold.
+    void OnRowHold(object sender, RoutedEventArgs e)
+    {
+        if (_editing || Setup.IsOpen || _settings.Mode != StationMode.Scan) return;
+        if (sender is not FrameworkElement { DataContext: ActiveRowViewModel r }) return;
+        var now = DateTimeOffset.Now;
+        if (_vm.HoldButton(r.Station.Number, r.Code, now) is not { } outcome) return;
+        CloseMenu();
+        var element = $"ordre {r.Barcode.Order} ({r.Code})";
+        switch (outcome.Kind)
+        {
+            case OutcomeKind.OnHold:
+                Log.Write($"{r.Station.Label}: {element} sat på hold");
+                if (!_showcase && outcome.Records is [{ ScanId: { } id, At: var at }])
+                {
+                    _held.Add(id, at);
+                    _held.Prune(now);
+                    AtomicFile.TryWrite(HeldFile, _held.ToJson(), Log.Write);
+                }
+                break;
+            case OutcomeKind.Resumed:
+                Log.Write($"{r.Station.Label}: {element} fortsætter efter hold");
+                break;
+            default:
+                Log.Write($"{r.Station.Label}: {element} ikke fortsat: {outcome.Reason}");
+                return;
+        }
+        SendMachineOrders();
+        FollowDocument();
     }
 
     // What the open confirm does when it is a Pakkeliste one (OnPackingHand); null for a stop.

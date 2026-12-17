@@ -162,6 +162,20 @@ public sealed partial class MainViewModel : ObservableObject
         return true;
     }
 
+    // The hold button on an element's row (Session, docs/plan-scan-commands.md §13): Hold on one in
+    // progress, Fortsæt on one on hold. Its row is recorded like a scan's, and it counts as activity
+    // at the station (a scan's would). The answer, null when the element is neither here.
+    public StationOutcome? HoldButton(int station, string barcode, DateTimeOffset now)
+    {
+        if (Stations.FirstOrDefault(x => x.Number == station) is not { } s) return null;
+        var outcome = s.Has(barcode) ? s.HoldOne(barcode, now) : s.ResumeHeld(barcode, now);
+        if (outcome is null) return null;
+        LastScanAt = now;
+        Activity?.Invoke(this, (s.Number, now));
+        foreach (var r in outcome.Records) Record(s, r);
+        return outcome;
+    }
+
     // Every element on pause at station ends, as a changed Arbejdsform does on Gem
     // (docs/plan-scan-commands.md §4): a Mark with Hold each, recorded like a scan. The rows.
     public IReadOnlyList<ScanResult> EndPaused(int station, DateTimeOffset now)
