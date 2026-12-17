@@ -9,7 +9,9 @@ namespace Ventisol.Station.Core;
 // command that set the state the station was already in. Rejected: refused, nothing stored; Reason
 // says why.
 // CheckedOut: a piece checked out at a Pakning station (docs/plan-packing-checklist.md §2); Packing says more.
-public enum OutcomeKind { In, Out, Switched, Started, Paused, Resumed, Held, NoChange, Rejected, CheckedOut, Ready, Unready, ReadyCleared }
+// OnHold: one element put on hold by its row button (§13); Resumed with Element: one such element
+// going on again (its row button, or a scan of it).
+public enum OutcomeKind { In, Out, Switched, Started, Paused, Resumed, Held, NoChange, Rejected, CheckedOut, Ready, Unready, ReadyCleared, OnHold }
 
 // Why an outcome is NoChange or Rejected; the tile turns it into Danish (OutcomeTexts).
 // Full: "Max i gang" reached. NotUsedHere: a card or pallet label this Arbejdsform does not use.

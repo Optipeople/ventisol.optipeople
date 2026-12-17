@@ -51,11 +51,23 @@ public sealed record ActiveElement(Barcode Barcode, DateTimeOffset Since, Guid? 
 // One element on pause at a Session station: the element as it was in progress (its latest In, its
 // earlier passes) and when it was paused (its Pause Out). Before: the time it has worked in this
 // session, the pause left out. Its passes end at the pause.
+// Held: put on hold by its own row button (docs/plan-scan-commands.md §13), not by the station's
+// PAUSE: START leaves it, the shift end keeps it, only its row button or a scan of it resumes it.
+// The row is the same Pause Out either way. PauseScanId: that row's ScanId when known, the key of
+// this PC's mark that the pause is a hold (HeldMarks). Not part of what the pause is, as InScanId.
 public sealed record PausedElement(ActiveElement Element, DateTimeOffset At)
 {
     public Barcode Barcode => Element.Barcode;
     public TimeSpan Before => Element.Elapsed(At);
     public IReadOnlyList<Pass> Passes => Element.PassesTo(At);
+
+    public bool Held { get; init; }
+    public Guid? PauseScanId { get; init; }
+
+    public bool Equals(PausedElement? other) =>
+        other is not null && Element.Equals(other.Element) && At == other.At && Held == other.Held;
+
+    public override int GetHashCode() => HashCode.Combine(Element, At, Held);
 }
 
 // One element scanned ready (klar) at a Session station before START, and when: no clock runs and
@@ -65,7 +77,8 @@ public sealed record ReadyElement(Barcode Barcode, DateTimeOffset At);
 // A Session station's state (docs/plan-scan-commands.md §5.1). Idle: nothing in progress, nothing
 // paused, nothing ready. Ready: no session, 1 or more elements scanned ready, waiting for START.
 // Running: the session is open, 0 or more elements in progress. Paused: the clocks are stopped, the
-// elements that were in progress are kept as the paused set.
+// elements that were in progress are kept as the paused set. Elements on hold (§13) never make the
+// station Paused: they sit beside any of these states.
 public enum SessionState { Idle, Ready, Running, Paused }
 
 // What a station is working on: the elements in progress there, oldest first. The first scan of an
@@ -98,12 +111,16 @@ public sealed class StationState(StationConfig station)
     // Oldest first. The last is the one scanned in last.
     public IReadOnlyList<ActiveElement> Active => _active;
 
-    // The elements on pause here (Session), in the order they were in progress. Empty at an Enkel
-    // station, unless the rows say otherwise (a viewer, or the Arbejdsform was changed).
+    // The elements on pause here (Session), in the order they were in progress: those the station's
+    // PAUSE stopped and those on hold (Held). Empty at an Enkel station, unless the rows say otherwise
+    // (a viewer, or the Arbejdsform was changed).
     public IReadOnlyList<PausedElement> Paused => _paused;
 
-    // When the station was paused: the latest pause of its paused set; null with none.
-    public DateTimeOffset? PausedSince => _paused.Count > 0 ? _paused.Max(p => p.At) : null;
+    // A station-wide PAUSE is on: an element on pause that is not on hold.
+    public bool IsStationPaused => _paused.Any(p => !p.Held);
+
+    // When the station was paused: the latest PAUSE of its paused set (holds left out); null with none.
+    public DateTimeOffset? PausedSince => IsStationPaused ? _paused.Where(p => !p.Held).Max(p => p.At) : null;
 
     // The elements scanned ready here (Session), waiting for START, in the order scanned. No clock
     // runs for them, nothing is stored. Empty at every other station.
@@ -113,7 +130,7 @@ public sealed class StationState(StationConfig station)
 
     public SessionState Session =>
         _active.Count > 0 || _open ? SessionState.Running
-        : _paused.Count > 0 ? SessionState.Paused
+        : IsStationPaused ? SessionState.Paused
         : _ready.Count > 0 ? SessionState.Ready
         : SessionState.Idle;
 
@@ -124,8 +141,11 @@ public sealed class StationState(StationConfig station)
     public bool IsBusy => _active.Count > 0;
     public bool IsFull => _active.Count >= MaxActive;
 
-    // Something is in progress or on pause here: a stop at shift end has something to end.
+    // Something is in progress or on pause (or on hold) here.
     public bool HasWork => _active.Count > 0 || _paused.Count > 0;
+
+    // Something a stop at shift end ends: in progress, or on pause by PAUSE. On hold stays (§13).
+    public bool HasShiftWork => _active.Count > 0 || IsStationPaused;
 
     public ActiveElement? Find(string raw) => _active.FirstOrDefault(a => a.Barcode.Raw == raw);
 
@@ -164,8 +184,8 @@ public sealed class StationState(StationConfig station)
     // ----- Session (docs/plan-scan-commands.md §5.2)
 
     // An element at a Session station. In progress: it ends (Out), the session goes on. Ready: it
-    // leaves the ready list, nothing stored. On pause, or the station paused: refused (scan Start
-    // first). Beyond "Max i gang" (in progress and ready together): refused; Session never switches,
+    // leaves the ready list, nothing stored. On hold: it goes on (ResumeHeld, §13). On pause, or the
+    // station paused: refused (scan Start first). Beyond "Max i gang" (in progress and ready together): refused; Session never switches,
     // also with 1. Running: it starts beside the others. Idle or Ready: it is scanned ready, no clock,
     // nothing stored, until START (plan §2.2).
     public StationOutcome SessionScan(Barcode barcode, DateTimeOffset now)
@@ -186,6 +206,7 @@ public sealed class StationState(StationConfig station)
             _ready.Remove(ready);
             return new StationOutcome(OutcomeKind.Unready, []) { Element = barcode, Count = _ready.Count };
         }
+        if (FindPaused(barcode.Raw) is { Held: true }) return ResumeHeld(barcode.Raw, now)!;
         if (FindPaused(barcode.Raw) is not null || Session == SessionState.Paused)
             return StationOutcome.Refused(OutcomeReason.PauseFirst, barcode);
         if (_active.Count + _ready.Count >= MaxActive)
@@ -209,12 +230,13 @@ public sealed class StationState(StationConfig station)
     // (plan §5.2). Running: nothing (commands set a state). Elements ready: each is scanned in (an
     // ordinary In) at the START, stamped 1 ms apart in the order they were scanned ready, for the same
     // reason; their clock starts here (plan §2.2). Idle: the session opens, nothing stored.
+    // Elements on hold are not paused by PAUSE: they stay on hold (§13).
     public StationOutcome Start(DateTimeOffset now)
     {
-        if (_paused.Count > 0)
+        if (IsStationPaused)
         {
-            var resumed = _paused.OrderBy(p => p.Element.Since).ToList();
-            _paused.Clear();
+            var resumed = _paused.Where(p => !p.Held).OrderBy(p => p.Element.Since).ToList();
+            _paused.RemoveAll(resumed.Contains);
             var records = new List<ScanResult>();
             foreach (var (p, i) in resumed.Select((p, i) => (p, i)))
             {
@@ -253,17 +275,17 @@ public sealed class StationState(StationConfig station)
     {
         if (_active.Count == 0)
             return Session == SessionState.Paused
-                ? StationOutcome.Unchanged(OutcomeReason.AlreadyPaused) with { Count = _paused.Count }
+                ? StationOutcome.Unchanged(OutcomeReason.AlreadyPaused) with { Count = _paused.Count(p => !p.Held) }
                 : StationOutcome.Refused(OutcomeReason.NothingInProgress);
         var records = _active.Select(a => new ScanResult(ScanKind.Out, Station, a.Barcode, now, now - a.Since) { Event = ScanEventKind.Pause }).ToList();
         _paused.AddRange(_active.Select(a => new PausedElement(a, now)));
         _active.Clear();
         _open = false;
-        return new StationOutcome(OutcomeKind.Paused, records) { Count = _paused.Count };
+        return new StationOutcome(OutcomeKind.Paused, records) { Count = records.Count };
     }
 
     // HOLD: the session ends. Every element in progress is scanned out (an Out with Hold), every
-    // paused one is closed (a Mark with Hold, no time). The ready list is cleared, nothing stored for
+    // paused one is closed (a Mark with Hold, no time), those on hold too (§13). The ready list is cleared, nothing stored for
     // it (ReadyCleared when that was all). Nothing in progress, paused or ready: refused (and a
     // session open with nothing in it ends too: nothing was stored for it).
     public StationOutcome Hold(DateTimeOffset now)
@@ -278,13 +300,54 @@ public sealed class StationState(StationConfig station)
         return new StationOutcome(OutcomeKind.Held, records) { Count = records.Count, Done = done };
     }
 
-    // One paused element ends without a scan (the stop on its tile row): a Mark with Hold, its record
-    // done at its pause. Null when it is not on pause here.
+    // One paused element ends without a scan (the stop on its tile row, on pause or on hold): a Mark
+    // with Hold, its record done at its pause. Null when it is not on pause here.
     public StationOutcome? EndPaused(string raw, DateTimeOffset now)
     {
         if (FindPaused(raw) is not { } p) return null;
         var (records, done) = EndAll(now, ScanEventKind.Hold, _ => false, x => x == p);
         return new StationOutcome(OutcomeKind.Held, records) { Element = p.Barcode, Count = 1, Duration = p.Before, Done = done };
+    }
+
+    // ----- Hold one element (docs/plan-scan-commands.md §13)
+
+    // The hold button on an element's row: it alone is scanned out (an Out with Pause, as PAUSE writes
+    // it, its ScanId fixed here for this PC's mark, HeldMarks) and kept on hold with its time so far.
+    // The session goes on for the others. Null when it is not in progress here.
+    public StationOutcome? HoldOne(string raw, DateTimeOffset now)
+    {
+        if (Find(raw) is not { } a) return null;
+        var id = Guid.NewGuid();
+        _active.Remove(a);
+        _paused.Add(new PausedElement(a, now) { Held = true, PauseScanId = id });
+        _open = true;
+        return new StationOutcome(OutcomeKind.OnHold,
+            [new ScanResult(ScanKind.Out, Station, a.Barcode, now, now - a.Since) { Event = ScanEventKind.Pause, ScanId = id }])
+        {
+            Element = a.Barcode,
+            Duration = a.Elapsed(now),
+            Count = _active.Count,
+        };
+    }
+
+    // An element on hold goes on (its row's Fortsæt, or a scan of it): an In with Resume, so its chain
+    // goes on. Refused while the station is on PAUSE (scan Start first: no clock starts in a break),
+    // and beyond "Max i gang" (in progress and ready together). The session is open after it. Null
+    // when it is not on hold here.
+    public StationOutcome? ResumeHeld(string raw, DateTimeOffset now)
+    {
+        if (FindPaused(raw) is not { Held: true } p) return null;
+        if (Session == SessionState.Paused) return StationOutcome.Refused(OutcomeReason.PauseFirst, p.Barcode);
+        if (_active.Count + _ready.Count >= MaxActive) return StationOutcome.Refused(OutcomeReason.Full, p.Barcode) with { Count = MaxActive };
+        _paused.Remove(p);
+        Add(new ActiveElement(p.Barcode, now) { Earlier = p.Passes });
+        _open = true;
+        return new StationOutcome(OutcomeKind.Resumed,
+            [new ScanResult(ScanKind.In, Station, p.Barcode, now) { Event = ScanEventKind.Resume, ActiveCount = _active.Count }])
+        {
+            Element = p.Barcode,
+            Count = _active.Count,
+        };
     }
 
     // A row of the element at another station (an ordinary In there, plan §5.2) takes it off the
@@ -371,10 +434,15 @@ public sealed class StationState(StationConfig station)
 
     // The stop at shift end of everything here (docs/plan-shift-end.md §2.4): as StopAll for the
     // elements in progress, then a Mark with ev for each one on pause since at or before at (it closes
-    // the pause, no time). The rows in that order, and the records they finish. At an Enkel station
-    // nothing is on pause, so it is StopAll.
-    public (IReadOnlyList<ScanResult> Records, IReadOnlyList<WorkRecord> Done) EndAll(DateTimeOffset at, ScanEventKind ev) =>
-        EndAll(at, ev, a => a.Since <= at, p => p.At <= at);
+    // the pause, no time). One on hold stays on the station (§13), but the session ends with the shift
+    // when nothing is left in progress. The rows in that order, and the records they finish. At an
+    // Enkel station nothing is on pause, so it is StopAll.
+    public (IReadOnlyList<ScanResult> Records, IReadOnlyList<WorkRecord> Done) EndAll(DateTimeOffset at, ScanEventKind ev)
+    {
+        var ended = EndAll(at, ev, a => a.Since <= at, p => !p.Held && p.At <= at);
+        if (ended.Records.Count > 0 && _active.Count == 0) _open = false;
+        return ended;
+    }
 
     (IReadOnlyList<ScanResult> Records, IReadOnlyList<WorkRecord> Done) EndAll(DateTimeOffset at, ScanEventKind ev,
         Func<ActiveElement, bool> endActive, Func<PausedElement, bool> endPaused)

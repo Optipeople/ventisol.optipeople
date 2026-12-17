@@ -20,6 +20,14 @@ public static class OutcomeTexts
     // "Ordre 58556 · Pos. 5 · stk. 3"
     public static string Element(Barcode b) => $"Ordre {b.Order} · {b.PositionLabel} · stk. {b.Piece}";
 
+    // The state over the rows: "3 i gang", "3 i gang · 1 på hold", "2 på hold" (§13).
+    public static string ActiveCount(int active, int held) =>
+        held == 0 ? $"{active} i gang" : active == 0 ? $"{held} på hold" : $"{active} i gang · {held} på hold";
+
+    // A row on hold (§13): "på hold siden 10:42", its pause's local time.
+    public static string HeldSince(DateTimeOffset at, TimeZoneInfo? zone = null) =>
+        $"på hold siden {TimeZoneInfo.ConvertTime(at, zone ?? TimeZoneInfo.Local):HH':'mm}";
+
     // "Pause 0:12:40": how long the station has been paused, hours always shown.
     public static string PauseTime(TimeSpan t)
     {
@@ -57,7 +65,9 @@ public static class OutcomeTexts
             OutcomeKind.Unready => new(false, "Fjernet fra klar", o.Count > 0 ? $"{element} · {o.Count} klar" : element),
             OutcomeKind.ReadyCleared => new(false, $"Hold – {Elements(o.Count)} fjernet", "Tiden blev ikke startet"),
             OutcomeKind.Paused => new(false, "Pause", $"{Elements(o.Count)} på pause · tiden er stoppet"),
+            OutcomeKind.Resumed when o.Element is not null => new(false, "Fortsætter", $"{element} · {o.Count} i gang"),
             OutcomeKind.Resumed => new(false, "Fortsætter", $"{o.Count} i gang igen"),
+            OutcomeKind.OnHold => new(false, "På hold", $"{element} · tiden er stoppet"),
             OutcomeKind.Held => new(false, $"Hold – {o.Count} afsluttet", Held(o.Done)),
             OutcomeKind.NoChange => o.Reason switch
             {

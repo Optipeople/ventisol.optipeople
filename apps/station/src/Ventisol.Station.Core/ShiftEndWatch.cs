@@ -161,15 +161,17 @@ public sealed class ShiftEndWatch(bool cloudSetUp, DateTimeOffset started, Shift
     public ShiftEndCheck Check(StationState state, ShiftSchedule? schedule, IEnumerable<ScanEvent> recorded, TimeSpan grace,
         DateTimeOffset now, TimeZoneInfo zone)
     {
-        if (schedule is null || !state.HasWork) return ShiftEndCheck.None;
+        if (schedule is null || !state.HasShiftWork) return ShiftEndCheck.None;
         var station = state.Station.Number;
-        // A paused element (Session) counts from its pause: it is closed with a Mark at the stop.
-        var since = state.Active.Select(a => a.Since).Concat(state.Paused.Select(p => p.At)).Min();
+        // A paused element (Session) counts from its pause: it is closed with a Mark at the stop. One
+        // on hold is not stopped (docs/plan-scan-commands.md §13), so it counts for nothing here.
+        var paused = state.Paused.Where(p => !p.Held).ToList();
+        var since = state.Active.Select(a => a.Since).Concat(paused.Select(p => p.At)).Min();
         if (ShiftEndRule.Evaluate(station, schedule, Activity(station, recorded), since, grace, now, zone) is not { } due)
             return ShiftEndCheck.None;
         if (due.DueAt > now) return new(ShiftEndVerdict.Counting, due);
         if (!Ready(now)) return new(ShiftEndVerdict.Waiting, due);
-        if (state.Active.Any(a => EndedElsewhere(_rows, station, a)) || state.Paused.Any(p => EndedElsewhere(_rows, station, p)))
+        if (state.Active.Any(a => EndedElsewhere(_rows, station, a)) || paused.Any(p => EndedElsewhere(_rows, station, p)))
             return new(ShiftEndVerdict.EndedElsewhere, due);
         return new(ShiftEndVerdict.Write, due);
     }
