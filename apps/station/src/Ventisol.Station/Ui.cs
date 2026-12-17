@@ -50,6 +50,43 @@ static class Ui
         return IntPtr.Zero;
     }
 
+    // A window that is mostly off every monitor there is now (it was on one that was unplugged) goes
+    // to the middle of the primary screen's work area, made to fit (ScreenFit). In pixels, as Windows
+    // has the monitors; WPF's own Left and Top follow from the move. For a normal window with a handle.
+    public static void KeepOnScreen(Window w)
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(w).Handle;
+            if (hwnd == IntPtr.Zero || w.WindowState != WindowState.Normal) return;
+            if (Misplaced(hwnd) is not { } to) return;
+            const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
+            // Twice: on a monitor with another DPI, Windows scales the window as it lands there.
+            SetWindowPos(hwnd, IntPtr.Zero, to.Left, to.Top, to.Width, to.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+            if (Misplaced(hwnd, always: true) is { } again)
+                SetWindowPos(hwnd, IntPtr.Zero, again.Left, again.Top, again.Width, again.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        catch { }
+    }
+
+    static ScreenFit.Box? Misplaced(IntPtr hwnd, bool always = false)
+    {
+        const int MONITOR_DEFAULTTOPRIMARY = 1;
+        if (!GetWindowRect(hwnd, out var r)) return null;
+        var areas = new List<ScreenFit.Box>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (m, _, _, _) =>
+        {
+            var info = new MONITORINFO { Size = Marshal.SizeOf<MONITORINFO>() };
+            if (GetMonitorInfo(m, ref info)) areas.Add(Box(info.Work));
+            return true;
+        }, IntPtr.Zero);
+        var primary = new MONITORINFO { Size = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(MonitorFromPoint(new POINT(), MONITOR_DEFAULTTOPRIMARY), ref primary)) return null;
+        return ScreenFit.Fit(Box(r), always ? [] : areas, Box(primary.Work));
+    }
+
+    static ScreenFit.Box Box(RECT r) => new(r.Left, r.Top, r.Right, r.Bottom);
+
     // While a dropdown is open, focus is on its box or on one of its items (in the popup).
     // Esc then belongs to the dropdown, not to whatever the window would close with it.
     public static bool IsDropDownOpen() =>
@@ -153,6 +190,20 @@ static class Ui
 
     [DllImport("user32.dll")]
     static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr MonitorFromPoint(POINT pt, int flags);
+
+    delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, IntPtr rect, IntPtr data);
+
+    [DllImport("user32.dll")]
+    static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc proc, IntPtr data);
+
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+
+    [DllImport("user32.dll")]
+    static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
     [StructLayout(LayoutKind.Sequential)]
     struct POINT { public int X, Y; }

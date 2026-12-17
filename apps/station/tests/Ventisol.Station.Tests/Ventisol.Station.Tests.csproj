@@ -29,6 +29,7 @@
     <Compile Include="..\..\src\Ventisol.Station\AtomicFile.cs" Link="App\AtomicFile.cs" />
     <Compile Include="..\..\src\Ventisol.Station\RestartLog.cs" Link="App\RestartLog.cs" />
     <Compile Include="..\..\src\Ventisol.Station\SetupPin.cs" Link="App\SetupPin.cs" />
+    <Compile Include="..\..\src\Ventisol.Station\ScreenFit.cs" Link="App\ScreenFit.cs" />
   </ItemGroup>
 
   <ItemGroup>

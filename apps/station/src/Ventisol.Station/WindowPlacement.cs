@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace Ventisol.Station;
 
@@ -23,6 +24,12 @@ static class WindowPlacement
         w.LocationChanged += Later;
         w.SizeChanged += (s, e) => Later(s, e);
         w.StateChanged += Later;
+
+        // And when a monitor goes while the app runs. Raised on another thread; the handler is
+        // removed with the window, as SystemEvents would keep it alive.
+        void Displays(object? s, EventArgs e) => w.Dispatcher.BeginInvoke(() => Ui.KeepOnScreen(w));
+        SystemEvents.DisplaySettingsChanged += Displays;
+        w.Closed += (_, _) => SystemEvents.DisplaySettingsChanged -= Displays;
     }
 
     static void Restore(Window w)
@@ -32,14 +39,16 @@ static class WindowPlacement
             // Null on a first start: use the defaults.
             if (AtomicFile.TryRead(File, Log.Write) is not { } text || JsonSerializer.Deserialize<Saved>(text) is not { } p) return;
 
-            // Only if it still lands on a screen: monitors get unplugged.
-            var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
-                SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
-            if (!screen.IntersectsWith(new Rect(p.Left, p.Top, p.Width, p.Height))) return;
-
             w.WindowStartupLocation = WindowStartupLocation.Manual;
             (w.Left, w.Top, w.Width, w.Height) = (p.Left, p.Top, p.Width, p.Height);
-            if (p.Maximized) w.WindowState = WindowState.Maximized;
+            // Monitors get unplugged: once the window has its handle, and before it shows, it is
+            // brought back onto one that is there (Ui.KeepOnScreen). Maximized after that, so it
+            // maximizes on the monitor it ends up on.
+            w.SourceInitialized += (_, _) =>
+            {
+                Ui.KeepOnScreen(w);
+                if (p.Maximized) w.WindowState = WindowState.Maximized;
+            };
         }
         catch (Exception e) { Log.Write($"window.json could not be used, the window opens where Windows puts it: {e.Message}"); }
     }
