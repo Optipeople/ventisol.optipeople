@@ -113,7 +113,7 @@ sv" and in Kim's "SV - SJV".
 | KS ("Kip / skydedør") | KS dør |
 | SH in Danline | SH |
 | SH or "Sideh." elsewhere | DK |
-| 3E Typnummer "Scan type 26/10/16/20/41" | T26 ... T41 |
+| 3E Typnummer "Scan type 26/10/16/20/41", or T26/T10/T16/T20/T41 in the opening text | T26 ... T41 |
 
 Loose panels (3E Typnummer "Fyldning") and article lines (`P_Art` 3) are no
 elements. A position the rules do not know is counted in Elementer i alt and
