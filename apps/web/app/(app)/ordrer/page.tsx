@@ -4,13 +4,20 @@ import { EmptyState, PageHeader, PageShell, PillTabs, SectionTitle } from "@opti
 import { ExportMenu, type ExportEntry } from "@/components/export/export-menu";
 import { OrdersFilters, type OrdersFilterSelect } from "@/components/orders/orders-filters";
 import { OrdersSearch } from "@/components/orders/orders-search";
-import { AllOrdersTable, FinishedOrdersTable, InProgressOrdersTable } from "@/components/orders/orders-tables";
+import {
+  AllOrdersTable,
+  FinishedOrdersTable,
+  InProgressOrdersTable,
+  type ManualProps,
+} from "@/components/orders/orders-tables";
 import { AuditPager } from "@/components/settings/audit-pager";
 import { LiveRefresh } from "@/components/live/live-refresh";
 import { ClockToggle, PageControls } from "@/components/page-controls";
 import { requireCapability } from "@/lib/auth";
 import { periodPresets } from "@/lib/overview/filters";
 import type { Claims } from "@/lib/db";
+import { getManualStates, listMoveTargets } from "@/lib/manual-events";
+import { can } from "@/lib/portal/roles";
 import {
   ACTIVE_DAYS,
   ALL_STATUSES,
@@ -49,6 +56,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const view = parseOrdersView(await searchParams);
   const ctx = await requireCapability(viewHref(view), "reports.view");
   const now = requestTime();
+  const canEdit = can(ctx.role, "orders.correct");
   // The clock the lists are read on: the URL's, else the setting's.
   const clock: Clock = view.clock ?? (await report(ctx.claims, undefined, async (_db, c) => c.clock));
   const weeks =
@@ -135,14 +143,23 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       </PageControls>
 
       {view.tab === "all" ? (
-        <AllList view={view} claims={ctx.claims} />
+        <AllList view={view} claims={ctx.claims} canEdit={canEdit} />
       ) : view.tab === "finished" ? (
-        <FinishedList view={view} claims={ctx.claims} />
+        <FinishedList view={view} claims={ctx.claims} canEdit={canEdit} />
       ) : (
-        <InProgressList view={view} claims={ctx.claims} now={now} />
+        <InProgressList view={view} claims={ctx.claims} now={now} canEdit={canEdit} />
       )}
     </PageShell>
   );
+}
+
+/** The manual events of the orders on the page, and the move targets when the user may set them. */
+async function manualFor(claims: Claims, orderNos: number[], canEdit: boolean): Promise<ManualProps> {
+  const [states, targets] = await Promise.all([
+    getManualStates(claims, orderNos),
+    canEdit ? listMoveTargets(claims) : Promise.resolve([]),
+  ]);
+  return { states: Object.fromEntries(states), targets, canEdit };
 }
 
 function finishedParams(view: FinishedView) {
@@ -236,9 +253,10 @@ function PastLastPage({ view }: { view: OrdersView }) {
   );
 }
 
-async function FinishedList({ view, claims }: { view: FinishedView; claims: Claims }) {
+async function FinishedList({ view, claims, canEdit }: { view: FinishedView; claims: Claims; canEdit: boolean }) {
   const params = finishedParams(view);
   const list = await listFinishedOrders(claims, { ...params, page: view.page, pageSize: PAGE_SIZE });
+  const manual = await manualFor(claims, list.rows.map((r) => r.orderNo), canEdit);
   const filtered = Boolean(view.search || view.week || view.status || view.from || view.to);
 
   return (
@@ -250,7 +268,7 @@ async function FinishedList({ view, claims }: { view: FinishedView; claims: Clai
 
       {list.rows.length > 0 ? (
         <>
-          <FinishedOrdersTable rows={list.rows} view={view} />
+          <FinishedOrdersTable rows={list.rows} view={view} manual={manual} />
           <Pager view={view} total={list.total} />
           <Footnote partial={list.rows.some((r) => r.expectedSource === "scans")} />
         </>
@@ -267,7 +285,7 @@ async function FinishedList({ view, claims }: { view: FinishedView; claims: Clai
   );
 }
 
-async function AllList({ view, claims }: { view: AllView; claims: Claims }) {
+async function AllList({ view, claims, canEdit }: { view: AllView; claims: Claims; canEdit: boolean }) {
   const list = await listAllOrders(claims, {
     search: view.search || undefined,
     status: view.status,
@@ -279,6 +297,7 @@ async function AllList({ view, claims }: { view: AllView; claims: Claims }) {
     pageSize: PAGE_SIZE,
   });
   const filtered = Boolean(view.search || view.week || view.status);
+  const manual = await manualFor(claims, list.rows.map((r) => r.orderNo), canEdit);
 
   return (
     <>
@@ -289,7 +308,7 @@ async function AllList({ view, claims }: { view: AllView; claims: Claims }) {
 
       {list.rows.length > 0 ? (
         <>
-          <AllOrdersTable rows={list.rows} view={view} />
+          <AllOrdersTable rows={list.rows} view={view} manual={manual} />
           <Pager view={view} total={list.total} />
           {list.rows.some((r) => !r.hasDocument) && (
             <p className="mt-4 text-[12px] leading-[18px] text-[var(--ds-grey-medium-05)]">
@@ -310,9 +329,20 @@ async function AllList({ view, claims }: { view: AllView; claims: Claims }) {
   );
 }
 
-async function InProgressList({ view, claims, now }: { view: InProgressView; claims: Claims; now: number }) {
+async function InProgressList({
+  view,
+  claims,
+  now,
+  canEdit,
+}: {
+  view: InProgressView;
+  claims: Claims;
+  now: number;
+  canEdit: boolean;
+}) {
   const params = inProgressParams(view, now);
   const list = await listInProgressOrders(claims, { ...params, page: view.page, pageSize: PAGE_SIZE });
+  const manual = await manualFor(claims, list.rows.map((r) => r.orderNo), canEdit);
   const filtered = Boolean(view.search || view.week || view.status);
 
   return (
@@ -325,7 +355,7 @@ async function InProgressList({ view, claims, now }: { view: InProgressView; cla
 
       {list.rows.length > 0 ? (
         <>
-          <InProgressOrdersTable rows={list.rows} view={view} />
+          <InProgressOrdersTable rows={list.rows} view={view} manual={manual} />
           <Pager view={view} total={list.total} />
           <Footnote
             partial={list.rows.some((r) => r.expectedSource === "scans" || r.forecastBasis === "seen_elements")}

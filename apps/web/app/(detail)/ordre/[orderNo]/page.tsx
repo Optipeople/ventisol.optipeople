@@ -3,12 +3,15 @@ import { notFound } from "next/navigation";
 import { EmptyState, KpiRow, KpiTile, PageHeader, PageShell, SectionTitle } from "@optipeople/ui/blocks";
 import { DeliveryStatusTag } from "@/components/orders/delivery-status-tag";
 import { DeviationNotes } from "@/components/orders/deviation-notes";
+import { OrderManualPanel, type ManualOrderStatus } from "@/components/orders/manual-actions";
 import { OrderDocuments } from "@/components/orders/order-documents";
 import { type AddElementType, ElementsTable, PassesTable } from "@/components/orders/order-tables";
 import { PackingListPanel } from "@/components/orders/packing-list";
 import { PartPathsTable } from "@/components/orders/part-paths";
 import { RouteGantt, StepsTable } from "@/components/orders/route-gantt";
 import { requireCapability } from "@/lib/auth";
+import type { Claims } from "@/lib/db";
+import { getManualStates, listMoveTargets, NO_MANUAL_STATE } from "@/lib/manual-events";
 import { suggestionsForElements } from "@/lib/orderdoc/suggest-element-type";
 import { orderLists, pickDocument } from "@/lib/orders-view/documents";
 import { packingList } from "@/lib/orders-view/packing";
@@ -62,6 +65,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
     return qs.size ? `/ordre/${raw}?${qs}` : `/ordre/${raw}`;
   };
   const ctx = await requireCapability(self(wantedDoc), "reports.view");
+  const canEdit = can(ctx.role, "orders.correct");
 
   // No loading boundary above this page (app/(detail)/layout.tsx): whether the
   // order exists is only known from the full read, so nothing streams before
@@ -74,7 +78,16 @@ export default async function OrderPage({ params, searchParams }: { params: Para
     // No scans yet, but the 3E list may be in: the order is known, just not started.
     const documents = await getOrderDocuments(ctx.claims, { orderNo });
     if (documents.length === 0) notFound();
-    return <NotStartedOrder orderNo={orderNo} documents={documents} wantedDoc={wantedDoc} self={self} clock={clock} />;
+    return (
+      <NotStartedOrder
+        orderNo={orderNo}
+        documents={documents}
+        wantedDoc={wantedDoc}
+        self={self}
+        clock={clock}
+        manual={<ManualPanel claims={ctx.claims} orderNo={orderNo} status="not_started" canEdit={canEdit} />}
+      />
+    );
   }
 
   const { order } = detail;
@@ -90,7 +103,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
     <PageShell width="wide">
       <PageHeader
         breadcrumbs={[{ label: "Ordrer", href: back }, { label: `Ordre ${order.orderNo}` }]}
-        eyebrow={packed ? "Pakket ordre" : "Ordre i gang"}
+        eyebrow={packed ? "Pakket ordre" : order.status === "cancelled" ? "Annulleret ordre" : "Ordre i gang"}
         title={
           <span className="inline-flex flex-wrap items-center gap-3">
             Ordre {order.orderNo}
@@ -99,6 +112,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
         }
         intro={<OrderIntro order={order} />}
       />
+      <ManualPanel claims={ctx.claims} orderNo={order.orderNo} status={order.status} canEdit={canEdit} />
 
       {packed ? (
         <KpiRow>
@@ -196,6 +210,31 @@ async function addElementType(
   return { defaultSortOrder, suggestions };
 }
 
+/** Markér som pakket, Annullér, Flyt position, and the standing marks with undo. Nothing for a reader with none. */
+async function ManualPanel({
+  claims,
+  orderNo,
+  status,
+  canEdit,
+}: {
+  claims: Claims;
+  orderNo: number;
+  status: ManualOrderStatus;
+  canEdit: boolean;
+}) {
+  const [states, targets] = await Promise.all([
+    getManualStates(claims, [orderNo]),
+    canEdit ? listMoveTargets(claims) : Promise.resolve([]),
+  ]);
+  const state = states.get(orderNo) ?? NO_MANUAL_STATE;
+  if (!canEdit && !state.status && !state.move) return null;
+  return (
+    <div className="mb-6">
+      <OrderManualPanel orderNo={orderNo} status={status} state={state} targets={targets} canEdit={canEdit} />
+    </div>
+  );
+}
+
 /** An order with a 3E list and no scans yet: what the list says, and the list itself. */
 function NotStartedOrder({
   orderNo,
@@ -203,12 +242,14 @@ function NotStartedOrder({
   wantedDoc,
   self,
   clock,
+  manual,
 }: {
   orderNo: number;
   documents: OrderDocumentInfo[];
   wantedDoc: string | undefined;
   self: (doc?: string) => string;
   clock: Clock | undefined;
+  manual: React.ReactNode;
 }) {
   const document = pickDocument(documents, wantedDoc);
   // The order as a whole, whichever file is shown: its list, plus the positions only its BS list has.
@@ -226,6 +267,7 @@ function NotStartedOrder({
           .filter(Boolean)
           .join(" · ")}
       />
+      {manual}
       <KpiRow>
         <KpiTile label="Status" value="Ikke scannet endnu" hint="Produktionslisten er hentet fra OptiCloud" />
         <KpiTile label="Leveringsuge" value={header?.deliveryWeek != null ? `Uge ${header.deliveryWeek}` : "Ingen leveringsuge"} />

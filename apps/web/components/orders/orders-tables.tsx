@@ -28,7 +28,44 @@ import {
   type InProgressSort,
   type InProgressView,
 } from "@/lib/orders-view/params";
+import { NO_MANUAL_STATE, type MoveTarget, type OrderManualState } from "@/lib/manual-events/labels";
 import { DeliveryStatusTag } from "./delivery-status-tag";
+import { ManualBadges, OrderManualMenu, type ManualOrderStatus } from "./manual-actions";
+
+/** The manual events of the rows on the page (lib/manual-events), and whether the user may set them. */
+export interface ManualProps {
+  states: Readonly<Record<number, OrderManualState>>;
+  targets: ReadonlyArray<MoveTarget>;
+  canEdit: boolean;
+}
+
+/** The last column: the row's menu of manual events. */
+function ManualCell({ manual, orderNo, status }: { manual?: ManualProps; orderNo: number; status: ManualOrderStatus }) {
+  if (!manual?.canEdit) return null;
+  return (
+    <DataTableCell align="right" className="w-[44px]">
+      <OrderManualMenu
+        orderNo={orderNo}
+        status={status}
+        state={manual.states[orderNo] ?? NO_MANUAL_STATE}
+        targets={manual.targets}
+      />
+    </DataTableCell>
+  );
+}
+
+function ManualHeader({ manual }: { manual?: ManualProps }) {
+  return manual?.canEdit ? <DataTableHeader>{""}</DataTableHeader> : null;
+}
+
+function Badges({ manual, orderNo }: { manual?: ManualProps; orderNo: number }) {
+  const state = manual?.states[orderNo];
+  return state ? (
+    <span className="ml-2 align-middle">
+      <ManualBadges state={state} />
+    </span>
+  ) : null;
+}
 
 const muted = "text-[var(--ds-grey-medium-05)]";
 
@@ -68,7 +105,15 @@ function DeliveryWeek({ week, dueAt, year }: { week: number | null; dueAt: strin
   );
 }
 
-export function FinishedOrdersTable({ rows, view }: { rows: FinishedOrderRow[]; view: FinishedView }) {
+export function FinishedOrdersTable({
+  rows,
+  view,
+  manual,
+}: {
+  rows: FinishedOrderRow[];
+  view: FinishedView;
+  manual?: ManualProps;
+}) {
   const head = (key: FinishedSort, label: string, align?: "right") => (
     <SortHeader href={sortHref(view, key)} active={view.sort === key} direction={view.dir} align={align}>
       {label}
@@ -87,6 +132,7 @@ export function FinishedOrdersTable({ rows, view }: { rows: FinishedOrderRow[]; 
           {head("lead", "Gennemløbstid", "right")}
           {head("wait", "Heraf ventetid", "right")}
           {head("status", "Status")}
+          <ManualHeader manual={manual} />
         </DataTableHead>
         <DataTableBody>
           {rows.map((r) => (
@@ -109,9 +155,11 @@ export function FinishedOrdersTable({ rows, view }: { rows: FinishedOrderRow[]; 
               <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
                 {formatDuration(r.wait.seconds)}
               </DataTableCell>
-              <DataTableCell>
+              <DataTableCell className="whitespace-nowrap">
                 <DeliveryStatusTag status={r.status} label={r.statusLabel} />
+                <Badges manual={manual} orderNo={r.orderNo} />
               </DataTableCell>
+              <ManualCell manual={manual} orderNo={r.orderNo} status="packed" />
             </DataTableRow>
           ))}
         </DataTableBody>
@@ -120,7 +168,7 @@ export function FinishedOrdersTable({ rows, view }: { rows: FinishedOrderRow[]; 
   );
 }
 
-export function AllOrdersTable({ rows, view }: { rows: AllOrderRow[]; view: AllView }) {
+export function AllOrdersTable({ rows, view, manual }: { rows: AllOrderRow[]; view: AllView; manual?: ManualProps }) {
   const head = (key: AllSort, label: string, align?: "right") => (
     <SortHeader href={sortHref(view, key)} active={view.sort === key} direction={view.dir} align={align}>
       {label}
@@ -138,6 +186,7 @@ export function AllOrdersTable({ rows, view }: { rows: AllOrderRow[]; view: AllV
           {head("first_scan", "Start")}
           {head("last_scan", "Seneste scanning")}
           {head("status", "Status")}
+          <ManualHeader manual={manual} />
         </DataTableHead>
         <DataTableBody>
           {rows.map((r) => (
@@ -166,7 +215,9 @@ export function AllOrdersTable({ rows, view }: { rows: AllOrderRow[]; view: AllV
               >
                 {r.statusLabel}
                 {!r.hasDocument && <span className={muted}>*</span>}
+                <Badges manual={manual} orderNo={r.orderNo} />
               </DataTableCell>
+              <ManualCell manual={manual} orderNo={r.orderNo} status={r.status} />
             </DataTableRow>
           ))}
         </DataTableBody>
@@ -175,7 +226,15 @@ export function AllOrdersTable({ rows, view }: { rows: AllOrderRow[]; view: AllV
   );
 }
 
-export function InProgressOrdersTable({ rows, view }: { rows: InProgressOrderRow[]; view: InProgressView }) {
+export function InProgressOrdersTable({
+  rows,
+  view,
+  manual,
+}: {
+  rows: InProgressOrderRow[];
+  view: InProgressView;
+  manual?: ManualProps;
+}) {
   const head = (key: InProgressSort, label: string, align?: "right") => (
     <SortHeader href={sortHref(view, key)} active={view.sort === key} direction={view.dir} align={align}>
       {label}
@@ -194,6 +253,7 @@ export function InProgressOrdersTable({ rows, view }: { rows: InProgressOrderRow
           {head("forecast", "Forventet klar")}
           {head("due", "Leveringsuge")}
           <DataTableHeader>Status</DataTableHeader>
+          <ManualHeader manual={manual} />
         </DataTableHead>
         <DataTableBody>
           {rows.map((r) => (
@@ -226,9 +286,11 @@ export function InProgressOrdersTable({ rows, view }: { rows: InProgressOrderRow
               <DataTableCell className="whitespace-nowrap">
                 <DeliveryWeek week={r.deliveryWeek} dueAt={r.dueAt} />
               </DataTableCell>
-              <DataTableCell>
+              <DataTableCell className="whitespace-nowrap">
                 <DeliveryStatusTag status={r.status} label={r.statusLabel} />
+                <Badges manual={manual} orderNo={r.orderNo} />
               </DataTableCell>
+              <ManualCell manual={manual} orderNo={r.orderNo} status="in_progress" />
             </DataTableRow>
           ))}
         </DataTableBody>

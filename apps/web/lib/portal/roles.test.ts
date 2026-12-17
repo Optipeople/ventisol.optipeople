@@ -27,6 +27,7 @@ const MATRIX: Record<Capability, [boolean, boolean, boolean, boolean]> = {
   "users.manage": [true, false, false, false],
   "audit.view": [true, false, false, false],
   "sync.view": [true, false, false, false],
+  "orders.correct": [true, true, true, false],
 };
 
 const COLUMNS: PortalRole[] = ["admin", "ledelse", "planner", "viewer"];

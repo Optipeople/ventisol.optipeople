@@ -70,7 +70,9 @@ export type Capability =
   /** Portal users and their roles. */
   | "users.manage"
   | "audit.view"
-  | "sync.view";
+  | "sync.view"
+  /** Manual order events: Markér som pakket, Annullér, Flyt position, and undo. */
+  | "orders.correct";
 
 const ALL = PORTAL_ROLES;
 
@@ -87,6 +89,7 @@ const CAPABILITIES: Readonly<Record<Capability, ReadonlyArray<PortalRole>>> = {
   "users.manage": ["admin"],
   "audit.view": ["admin"],
   "sync.view": ["admin"],
+  "orders.correct": ["admin", "ledelse", "planner"],
 };
 
 export const CAPABILITY_LIST = Object.keys(CAPABILITIES) as Capability[];

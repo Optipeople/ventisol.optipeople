@@ -43,14 +43,14 @@ export const FINISHED_STATUSES = ["on_time", "late", "unknown"] as const;
 export const IN_PROGRESS_STATUSES = ["late", "at_risk", "on_time", "unknown"] as const;
 export type FinishedStatus = (typeof FINISHED_STATUSES)[number];
 export type InProgressStatus = (typeof IN_PROGRESS_STATUSES)[number];
-export const ALL_STATUSES = ["not_started", "in_progress", "packed"] as const;
+export const ALL_STATUSES = ["not_started", "in_progress", "packed", "cancelled"] as const;
 export type AllStatus = (typeof ALL_STATUSES)[number];
 
 /** The filter's labels. The same words as the wrappers' status labels. */
 export const STATUS_LABELS: Record<OrdersTab, Partial<Record<DeliveryStatusKey | AllStatus, string>>> = {
   finished: { on_time: "Til tiden", late: "Forsinket", unknown: "Ingen leveringsuge" },
   "in-progress": { late: "Forsinket", at_risk: "Risiko for forsinkelse", on_time: "Til tiden", unknown: "Ukendt" },
-  all: { not_started: "Ikke startet", in_progress: "I gang", packed: "Pakket" },
+  all: { not_started: "Ikke startet", in_progress: "I gang", packed: "Pakket", cancelled: "Annulleret" },
 };
 
 /** As Overblik and Stationer word them. */
