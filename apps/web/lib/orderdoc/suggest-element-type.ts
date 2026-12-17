@@ -121,6 +121,21 @@ export function suggestElementType(
   };
 }
 
+/**
+ * True when the suggestion names at least one rule condition: an opening text
+ * or a field count. Without one the saved type has no rule and catches
+ * nothing, so the position would stay without a type.
+ */
+export function hasRuleCondition(s: Pick<ElementTypeSuggestion, "anyOpeningContains" | "minFields" | "maxFields">): boolean {
+  return s.anyOpeningContains.length > 0 || s.minFields != null || s.maxFields != null;
+}
+
+/** The suggestion for a position, or null when there is nothing on it to build a rule from. */
+function offeredSuggestion(position: OrderPosition, existingIds: readonly string[]): ElementTypeSuggestion | null {
+  const suggestion = suggestElementType(position, existingIds);
+  return hasRuleCondition(suggestion) ? suggestion : null;
+}
+
 /** What a view knows of a scanned element. */
 export interface ElementTypeFacts {
   barcode: string;
@@ -133,8 +148,9 @@ export interface ElementTypeFacts {
 /**
  * A suggestion per barcode, for the elements that need a type and whose
  * position is on the order's list. Elements of the same position share one
- * suggestion. An element without a position on the list gets none: there is
- * nothing to read a rule from.
+ * suggestion. An element without a position on the list gets none, and so
+ * does one whose position has neither openings nor fields: there is nothing
+ * to read a rule from.
  */
 export function suggestionsForElements(
   elements: readonly ElementTypeFacts[],
@@ -143,18 +159,18 @@ export function suggestionsForElements(
 ): Map<string, ElementTypeSuggestion> {
   const ids = [...existingIds];
   const out = new Map<string, ElementTypeSuggestion>();
-  const byPosition = new Map<OrderPosition, ElementTypeSuggestion>();
+  const byPosition = new Map<OrderPosition, ElementTypeSuggestion | null>();
   const doc = { positions: [...positions] };
   for (const e of elements) {
     if (e.position == null || !needsElementType(e.elementTypeId, e.elementTypeName)) continue;
     const p = positionFor(doc, e.position, e.subPosition ?? 1);
     if (!p) continue;
     let suggestion = byPosition.get(p);
-    if (!suggestion) {
-      suggestion = suggestElementType(p, ids);
+    if (suggestion === undefined) {
+      suggestion = offeredSuggestion(p, ids);
       byPosition.set(p, suggestion);
     }
-    out.set(e.barcode, suggestion);
+    if (suggestion) out.set(e.barcode, suggestion);
   }
   return out;
 }
@@ -162,7 +178,8 @@ export function suggestionsForElements(
 /**
  * A suggestion per position of the list that the configured rules give no
  * real type: no rule matches, so it would end up as the fallback "andet".
- * Keyed by the position itself, as a list view has it. `rules` are the
+ * A position with neither openings nor fields gets none: there is nothing to
+ * read a rule from. Keyed by the position itself, as a list view has it. `rules` are the
  * customer's rules in their order, as the classifier takes them.
  */
 export function suggestionsForPositions(
@@ -176,7 +193,8 @@ export function suggestionsForPositions(
     if (!p || typeof p !== "object" || out.has(p)) continue;
     const typeId = classifyElementType({ fields: Array.isArray(p.fields) ? p.fields : [] }, rules);
     if (typeId !== FALLBACK_ELEMENT_TYPE) continue;
-    out.set(p, suggestElementType(p, ids));
+    const suggestion = offeredSuggestion(p, ids);
+    if (suggestion) out.set(p, suggestion);
   }
   return out;
 }

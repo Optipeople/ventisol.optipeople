@@ -33,7 +33,7 @@ import {
   type OrderHeader,
 } from "@/lib/reports";
 import type { OrderPosition } from "@/lib/orderdoc/types";
-import { listElementTypes } from "@/lib/settings/element-types";
+import { activeElementTypeRules, listElementTypes } from "@/lib/settings/element-types";
 import { requestTime } from "@/lib/time";
 
 type Params = Promise<{ orderNo: string }>;
@@ -90,7 +90,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
         wantedDoc={wantedDoc}
         self={self}
         clock={clock}
-        addType={addPositionType(types, documents)}
+        addType={addPositionType(types, orderLists(documents).positions)}
         manual={<ManualPanel claims={ctx.claims} orderNo={orderNo} status="not_started" canEdit={canEdit} />}
       />
     );
@@ -101,9 +101,11 @@ export default async function OrderPage({ params, searchParams }: { params: Para
   const document = pickDocument(detail.documents, wantedDoc);
   const back = ordersHref({ view: packed ? "finished" : "in-progress", clock });
   // The checklist (Arbejdsform Pakning): only on an order checked out at all.
-  const packing = packingList(orderLists(detail.documents).positions, detail.elements, detail.intervals);
+  // The positions that count for the order: its newest list, plus what only its BS list has.
+  const orderPositions = orderLists(detail.documents).positions;
+  const packing = packingList(orderPositions, detail.elements, detail.intervals);
   const everCheckedOut = packing ? new Set(detail.intervals.filter((i) => i.isCheckout).map((i) => i.barcode)) : undefined;
-  const addType = addElementType(types, detail.elements, orderLists(detail.documents).positions);
+  const addType = addElementType(types, detail.elements, orderPositions);
 
   return (
     <PageShell width="wide">
@@ -192,7 +194,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
         documents={detail.documents}
         selected={document}
         hrefFor={(f) => self(f)}
-        addType={addPositionType(types, detail.documents)}
+        addType={addPositionType(types, orderPositions)}
       />
 
       <p className="mt-6 text-[12px] leading-[18px] text-[var(--ds-grey-medium-05)]">
@@ -220,13 +222,15 @@ function addElementType(
 
 /**
  * The same on the production list: on the positions that the configured
- * rules give no type, scanned or not. Covers every document of the order, as
- * the list shown is the one chosen.
+ * rules give no type, scanned or not. Only on the positions that count for
+ * the order (`orderLists(documents).positions`): the suggestions are keyed by
+ * the position itself, so a row of an older list, or of a BS list whose
+ * position the order's list also has, is not in the map and gets no button.
  */
-function addPositionType(types: ElementTypes | null, documents: OrderDocumentInfo[]): AddPositionType | undefined {
+function addPositionType(types: ElementTypes | null, positions: OrderPosition[]): AddPositionType | undefined {
   const base = newTypeBase(types);
   if (!base) return undefined;
-  const suggestions = suggestionsForPositions(documents.flatMap((d) => d.positions), base.rules, base.ids);
+  const suggestions = suggestionsForPositions(positions, base.rules, base.ids);
   return suggestions.size > 0 ? { defaultSortOrder: base.defaultSortOrder, suggestions } : undefined;
 }
 
@@ -237,7 +241,7 @@ function newTypeBase(types: ElementTypes | null): { defaultSortOrder: number; id
   // Null: the role may not edit master data.
   if (!types) return null;
   // The rules as the classifier reads them: the active types' rules in sort order.
-  const rules = types.flatMap((t) => (t.active && t.rule ? [t.rule] : []));
+  const rules = activeElementTypeRules(types);
   if (rules.length === 0) return null;
   // The form takes 0 to 9999.
   const defaultSortOrder = Math.min(9999, types.reduce((max, t) => Math.max(max, t.sortOrder), 0) + 10);

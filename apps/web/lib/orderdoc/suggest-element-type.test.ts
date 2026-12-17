@@ -116,6 +116,16 @@ describe("suggestionsForElements", () => {
     expect(map.get("a")).toBe(map.get("b"));
     expect(map.get("a")?.name).toBe("Port 2 fag");
   });
+
+  it("suggests nothing for a position with neither openings nor fields", () => {
+    const bare = [
+      { ...pos([], "1"), number: 1, subNumber: null },
+      { ...pos([null, null], "2"), number: 2, subNumber: null },
+    ] as unknown as Parameters<typeof suggestionsForElements>[1];
+    const map = suggestionsForElements([el("a", 1, "andet", "Andet"), el("b", 1, null, null), el("c", 2, null, null)], bare, ["andet"]);
+    expect([...map.keys()]).toEqual(["c"]);
+    expect(map.get("c")).toMatchObject({ name: "Element 2 fag", anyOpeningContains: [], minFields: 2, maxFields: 2 });
+  });
 });
 
 describe("suggestionsForPositions", () => {
@@ -133,10 +143,21 @@ describe("suggestionsForPositions", () => {
       { ...pos([], "4"), number: 4, subNumber: null },
     ] as unknown as Positions;
     const map = suggestionsForPositions(positions, rules, ["doer", "vindue-1-fag"]);
-    expect([...map.keys()]).toEqual([positions[1], positions[3]]);
+    expect([...map.keys()]).toEqual([positions[1]]);
     expect(map.get(positions[1])).toMatchObject({ id: "port-2-fag", name: "Port 2 fag", minFields: 2, maxFields: 2 });
     expect(map.get(positions[1])?.basis).toContain("pos. 2 på produktionslisten");
-    expect(map.get(positions[3])).toMatchObject({ name: "Ny elementtype", minFields: null });
+  });
+
+  it("still suggests for a position with fields and no usable openings: the field count is a condition", () => {
+    const positions = [{ ...pos([null, null], "6"), number: 6, subNumber: null }] as unknown as Positions;
+    const map = suggestionsForPositions(positions, rules);
+    expect(map.get(positions[0])).toMatchObject({ name: "Element 2 fag", anyOpeningContains: [], minFields: 2, maxFields: 2 });
+  });
+
+  it("still suggests for a position with openings and more fields than a rule can name", () => {
+    const positions = [{ ...pos(Array.from({ length: 21 }, () => "Port"), "8"), number: 8, subNumber: null }] as unknown as Positions;
+    const map = suggestionsForPositions(positions, rules);
+    expect(map.get(positions[0])).toMatchObject({ anyOpeningContains: ["Port"], minFields: null, maxFields: null });
   });
 
   it("gives like positions the same suggestion, with an id not taken", () => {
@@ -149,9 +170,9 @@ describe("suggestionsForPositions", () => {
     expect(map.get(positions[1])?.id).toBe("port-2");
   });
 
-  it("reads a position without fields as one with none", () => {
-    const broken = [{ label: "7", number: 7, subNumber: null }] as unknown as Positions;
-    expect(suggestionsForPositions(broken, rules).get(broken[0])?.name).toBe("Ny elementtype");
+  it("suggests nothing for a position without fields: there is nothing to build a rule from", () => {
+    const broken = [{ label: "7", number: 7, subNumber: null }, { ...pos([], "8"), number: 8, subNumber: null }] as unknown as Positions;
+    expect(suggestionsForPositions(broken, rules).size).toBe(0);
     expect(suggestionsForPositions([], rules).size).toBe(0);
   });
 });
