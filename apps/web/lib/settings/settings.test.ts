@@ -595,6 +595,45 @@ describe("thresholds", () => {
     ]);
   });
 
+  it("refuses a planned weld rate above the max, whichever of the two is edited", async () => {
+    const rates = async () => {
+      const all = await getThresholds(admin);
+      return ["weld_planned_per_day", "weld_capacity_per_day"].map((key) => all.find((t) => t.key === key)?.value);
+    };
+    expect(await rates()).toEqual([90, 120]);
+
+    // Planned raised above the stored max.
+    const raised = await saveThresholds(admin, { weld_planned_per_day: "121", late_threshold: "3" });
+    expect(raised).toMatchObject({ ok: false });
+    expect(Object.keys((raised as { fieldErrors: Record<string, string> }).fieldErrors)).toEqual(["weld_planned_per_day"]);
+    expect((raised as { fieldErrors: Record<string, string> }).fieldErrors.weld_planned_per_day).toContain("højere end maks.");
+    // Max lowered below the stored planned.
+    const lowered = await saveThresholds(admin, { weld_capacity_per_day: "89" });
+    expect(lowered).toMatchObject({ ok: false });
+    expect(Object.keys((lowered as { fieldErrors: Record<string, string> }).fieldErrors)).toEqual(["weld_capacity_per_day"]);
+    expect((lowered as { fieldErrors: Record<string, string> }).fieldErrors.weld_capacity_per_day).toContain("lavere end planlagt");
+    // Both edited, the wrong way round.
+    expect(await saveThresholds(admin, { weld_planned_per_day: "200", weld_capacity_per_day: "150" })).toMatchObject({
+      ok: false,
+      fieldErrors: { weld_planned_per_day: expect.any(String) },
+    });
+    // Nothing of a refused save is written, also not the other field of it.
+    expect(await rates()).toEqual([90, 120]);
+    expect((await getThresholds(admin)).find((t) => t.key === "late_threshold")?.value).toBe(0);
+    expect(await auditRows()).toEqual([]);
+
+    // Equal is fine, and both may move together past the old values.
+    expect(await saveThresholds(admin, { weld_planned_per_day: "120" })).toEqual({ ok: true });
+    expect(await saveThresholds(admin, { weld_planned_per_day: "150", weld_capacity_per_day: "200" })).toEqual({ ok: true });
+    expect(await rates()).toEqual([150, 200]);
+
+    // Stored the wrong way round already: other settings still save, and the pair can be put right.
+    await testDb.withService((db) => db.query("update config.settings set value = '250' where key = 'weld_planned_per_day'"));
+    expect(await saveThresholds(admin, { late_threshold: "1" })).toEqual({ ok: true });
+    expect(await saveThresholds(admin, { weld_capacity_per_day: "240" })).toMatchObject({ ok: false });
+    expect(await saveThresholds(admin, { weld_capacity_per_day: "250" })).toEqual({ ok: true });
+  });
+
   it("refuses values outside the bounds, decimals, text and unknown keys, and saves nothing", async () => {
     const result = await saveThresholds(admin, {
       late_threshold: "-1",

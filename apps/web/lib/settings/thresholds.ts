@@ -5,7 +5,7 @@
 // and 20261217120000_weld_capacity.sql.
 
 import { withUser, type Claims } from "@/lib/db";
-import { fail, INVALID_MESSAGE, OK, runWrite, type ActionResult } from "./result";
+import { fail, INVALID_MESSAGE, OK, Refused, runWrite, type ActionResult } from "./result";
 import { readSettings, writeSetting } from "./store";
 
 export type ThresholdDef = {
@@ -94,6 +94,31 @@ export const THRESHOLDS: ReadonlyArray<ThresholdDef> = [
 
 export type ThresholdKey = string;
 
+const WELD_MAX_KEY = "weld_capacity_per_day";
+const WELD_PLANNED_KEY = "weld_planned_per_day";
+
+/**
+ * The planned welds per working day may not be above the max. Checked on the
+ * values as they will stand after the save, so it holds whichever of the two
+ * is edited. The message goes on the edited field (on planned when both are).
+ * Null: fine, or one of the two is not set.
+ */
+export function weldRateErrors(
+  planned: number | null,
+  max: number | null,
+  edited: ReadonlySet<string>
+): Record<string, string> | null {
+  if (planned == null || max == null || planned <= max) return null;
+  if (edited.has(WELD_PLANNED_KEY)) {
+    return {
+      [WELD_PLANNED_KEY]: `Planlagt kan ikke være højere end maks. pr. arbejdsdag (${max}). Skriv højst ${max}, eller hæv maks.`,
+    };
+  }
+  return {
+    [WELD_MAX_KEY]: `Maks. kan ikke være lavere end planlagt pr. arbejdsdag (${planned}). Skriv mindst ${planned}, eller sænk planlagt.`,
+  };
+}
+
 export type Threshold = ThresholdDef & {
   /** Null when the setting is missing or not a number. */
   value: number | null;
@@ -130,7 +155,8 @@ export function parseThreshold(def: ThresholdDef, raw: unknown): number | null {
 /**
  * Save threshold values, given as { key: value }. Keys that are left out are
  * not touched, an unknown key is refused. Only values that change are
- * written, each audited as "setting.update" with before and after.
+ * written, each audited as "setting.update" with before and after. A save
+ * that would leave the planned weld rate above the max is refused whole.
  */
 export async function saveThresholds(claims: Claims, input: unknown): Promise<ActionResult> {
   return (await saveThresholdsChanged(claims, input)).result;
@@ -170,7 +196,15 @@ async function saveChanged(claims: Claims, input: unknown, changed: string[]): P
   if (Object.keys(fieldErrors).length > 0) return fail(INVALID_MESSAGE, fieldErrors);
 
   return runWrite(claims, async (db) => {
-    const stored = await readSettings(db, [...wanted.keys()]);
+    const stored = await readSettings(db, [...wanted.keys(), WELD_MAX_KEY, WELD_PLANNED_KEY]);
+    if (wanted.has(WELD_MAX_KEY) || wanted.has(WELD_PLANNED_KEY)) {
+      const after = (key: string): number | null => {
+        const value = wanted.get(key) ?? stored.get(key)?.value;
+        return typeof value === "number" && Number.isFinite(value) ? value : null;
+      };
+      const errors = weldRateErrors(after(WELD_PLANNED_KEY), after(WELD_MAX_KEY), new Set(wanted.keys()));
+      if (errors) throw new Refused(fail(INVALID_MESSAGE, errors));
+    }
     for (const [key, value] of wanted) {
       const before = stored.get(key)?.value;
       if (before === value) continue;
