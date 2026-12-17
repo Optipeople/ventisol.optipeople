@@ -143,7 +143,9 @@ export function LiveRefresh({
     <div
       role="status"
       aria-live="polite"
-      className={`pointer-events-none fixed bottom-3 right-3 z-40 rounded-[var(--ds-radius-control)] border px-2.5 py-1 text-[12px] leading-[16px] shadow-sm print:hidden ${
+      // Bottom left: the chat button owns the bottom right. On a phone the
+      // two do not fit side by side, so the label sits above the button's row.
+      className={`pointer-events-none fixed bottom-3 left-3 z-40 max-sm:bottom-[76px]rounded-[var(--ds-radius-control)] border px-2.5 py-1 text-[12px] leading-[16px] shadow-sm print:hidden ${
         stale
           ? "border-[var(--ds-tag-orange-dark)] bg-[var(--ds-tag-orange-light)] text-[var(--ds-orange-text)]"
           : "border-[var(--ds-grey-light-02)] bg-[var(--ds-grey-light-01)] text-[var(--ds-grey-medium-05)]"
