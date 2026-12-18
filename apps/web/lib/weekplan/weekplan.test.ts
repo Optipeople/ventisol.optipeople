@@ -11,6 +11,7 @@ import {
   frameType,
   hasGluedBars,
   isFoilColour,
+  joinNoteLines,
   orderFoil,
   parseParts,
   positionFrameTypes,
@@ -123,6 +124,20 @@ describe("classify", () => {
     // Not across a sentence: a remark about sprosser and another about something påklæbet.
     expect(hasGluedBars(["Sprosser mellem glas. Påklæbet folie udvendig"])).toBe(false);
     expect(hasGluedBars([])).toBe(false);
+    expect(hasGluedBars(["Sprosseflugt 500 mm"])).toBe(false);
+  });
+
+  it("reads påklæbet sprosse across a wrapped note's lines", () => {
+    // Order 59068's note, had the wrap fallen one word later: no single line says it.
+    const wrapped = ["Hvid pvc 116 mm karm med 55 mm påklæbet", "sprosse udv. & indv."];
+    expect(hasGluedBars(wrapped)).toBe(false);
+    expect(joinNoteLines(wrapped)).toBe("Hvid pvc 116 mm karm med 55 mm påklæbet sprosse udv. & indv.");
+    expect(hasGluedBars([joinNoteLines(wrapped)])).toBe(true);
+    expect(hasGluedBars([joinNoteLines(["Sprosser", " påklæbet fra fabrik ", "", null, 7])])).toBe(true);
+    expect(joinNoteLines([])).toBe("");
+    // Joining makes no mark of its own, and a full stop still ends the sentence.
+    expect(hasGluedBars([joinNoteLines(["Sprosseflugt 500 mm", "Glasset kan ikke udtages ved montage"])])).toBe(false);
+    expect(hasGluedBars([joinNoteLines(["Sprosser mellem glas.", "Påklæbet folie udvendig"])])).toBe(false);
   });
 
   it("types each frame of a coupled element by its own fields", () => {
@@ -199,6 +214,15 @@ describe("readWeekPlanTables", () => {
     const t2 = tables();
     t2.P_Allgemein[1].Positionstext = "TS\r\nTopstyret\r\n55 mm påklæbet sprosse udv. & indv.";
     expect(readWeekPlanTables(t2, null).orders[0].gluedBars).toBe(true);
+    // The phrase wrapped between two lines of one position's text.
+    const t3 = tables();
+    t3.P_Allgemein[1].Positionstext = "TS\r\nTopstyret med 55 mm påklæbet\r\nsprosse udv. & indv.";
+    expect(readWeekPlanTables(t3, null).orders[0].gluedBars).toBe(true);
+    // Not across two positions: one ends on "påklæbet", the next starts with "Sprosseflugt".
+    const t4 = tables();
+    t4.P_Allgemein[0].Positionstext = `${t4.P_Allgemein[0].Positionstext}\r\nFolie påklæbet`;
+    t4.P_Allgemein[1].Positionstext = "Sprosseflugt 500 mm";
+    expect(readWeekPlanTables(t4, null).orders[0].gluedBars).toBe(false);
     // An older export without colours and articles still reads.
     const bare = readWeekPlanTables({ ...tables(), P_Werkstoffe: undefined, P_Artikel: undefined }, null);
     expect(bare.orders[0]).toMatchObject({ foil: null, htm: null });

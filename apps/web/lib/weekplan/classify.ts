@@ -335,7 +335,22 @@ export function foilText(o: { foilApproved: boolean; foil: "folie" | "delvis" | 
  */
 export const GLUED_BARS = /påklæbe[^.\n]{0,20}sprosse|sprosse[^.\n]{0,20}påklæbe/iu;
 
-/** True when any of `texts` says "påklæbet sprosse". */
+/**
+ * A position's note as one text. The lists store a note as wrapped lines, so
+ * a phrase can break anywhere ("... med 55 mm påklæbet" / "sprosse udv."):
+ * the lines are joined with one space before they are read. One position at a
+ * time: the lines of two positions are never one text.
+ */
+export function joinNoteLines(lines: Iterable<unknown>): string {
+  const kept: string[] = [];
+  for (const l of lines) if (typeof l === "string" && l.trim()) kept.push(l.trim());
+  return kept.join(" ");
+}
+
+/**
+ * True when any of `texts` says "påklæbet sprosse". Each text is a whole
+ * remark: a wrapped note goes through joinNoteLines first.
+ */
 export function hasGluedBars(texts: Iterable<string | null | undefined>): boolean {
   for (const t of texts) if (typeof t === "string" && GLUED_BARS.test(t)) return true;
   return false;

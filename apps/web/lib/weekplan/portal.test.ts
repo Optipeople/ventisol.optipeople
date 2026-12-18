@@ -203,6 +203,20 @@ describe("from the production lists", () => {
     expect(mixed.gluedBars).toBe(false);
     const glued = { order_no: 59068, header: list.header, positions: [{ ...door, notes: ["påklæbet sprosse udv. & indv."] }] };
     expect(orderFromDocument(glued, null, DEFAULT_ELEMENT_TYPE_RULES, 2702).gluedBars).toBe(true);
+    // The note wraps between "påklæbet" and "sprosse": the position's lines are read as one text.
+    const wrapped = {
+      order_no: 59068,
+      header: list.header,
+      positions: [{ ...door, notes: ["Hvid pvc 116 mm karm med 55 mm påklæbet", "sprosse udv. & indv."] }],
+    };
+    expect(orderFromDocument(wrapped, null, DEFAULT_ELEMENT_TYPE_RULES, 2702).gluedBars).toBe(true);
+    // Not across two positions, and "Sprosseflugt" alone is no mark.
+    const apart = {
+      order_no: 59068,
+      header: list.header,
+      positions: [{ ...door, notes: ["Folie påklæbet"] }, { ...windows, notes: ["Sprosseflugt 500 mm"] }],
+    };
+    expect(orderFromDocument(apart, null, DEFAULT_ELEMENT_TYPE_RULES, 2702).gluedBars).toBe(false);
   });
 
   it("moves the lists' bue/skrå frames in the 3E file's counts, which do not know them", () => {

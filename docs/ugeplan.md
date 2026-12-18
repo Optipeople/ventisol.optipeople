@@ -57,7 +57,7 @@ production status and writes the workbook (`lib/weekplan/workbook.ts`). One
 | Fragt | none | the text of the freight position (`P_Art` 3) |
 | Pakkeinfo (Kim) | "Pakke info." in the header | none (an order in both keeps the list's) |
 | Bue/Skrå/TAG (BKS), Spec. (Kim) | the frames of the positions on the order's BS list (`bs`), see "Bue/skrå" below | none: the lists' bue/skrå frames are moved in 3E's counts (`carryBsCounts`) |
-| Påklæ (Kim) | "x" when a position's note says "påklæbet sprosse" (`hasGluedBars`, case does not matter) | the same on free field 6 and the position texts; an order in both: either |
+| Påklæ (Kim) | "x" when a position's note says "påklæbet sprosse" (`hasGluedBars`, case does not matter; the note's wrapped lines are read as one text, `joinNoteLines`, position by position) | the same on free field 6 and the position texts; an order in both: either |
 
 **Folie** is read from the colours: a foiled profile has a two-sided colour,
 outside/inside ("Anthrazitgrå fin struktur/hvid", "Lightgrau/hvid", in the

@@ -9,7 +9,7 @@ import { classifyElementType, type ElementTypeRule } from "@/lib/orderdoc/elemen
 import type { OrderPosition } from "@/lib/orderdoc/types";
 import { rulesFromConfig } from "@/lib/readmodel/orderinfo";
 import { addPlanLine } from "./batches";
-import { documentFrameType, hasGluedBars, isFoilColour, orderFoil } from "./classify";
+import { documentFrameType, hasGluedBars, isFoilColour, joinNoteLines, orderFoil } from "./classify";
 import type { PlanLine, TypeCount, WeekPlan, WeekPlanOrder } from "./types";
 
 /** One production list as rpt.week_plan_documents returns it. */
@@ -72,6 +72,8 @@ export function orderFromDocument(
   const counts = new Map<string, TypeCount>();
   const unknown: string[] = [];
   const notes = new Set<string>();
+  // Each position's note as one text: "påklæbet sprosse" may wrap between two lines.
+  const positionNotes: string[] = [];
   let elements = 0;
   let welds = 0;
   let seconds = 0;
@@ -85,7 +87,9 @@ export function orderFromDocument(
     const fields = Array.isArray(p.fields) ? p.fields : [];
     const quantity = Math.max(0, Math.round(Number(p.quantity) || 0));
     const system = typeof p.system === "string" ? p.system.trim() || null : null;
-    for (const n of Array.isArray(p.notes) ? p.notes : []) if (typeof n === "string" && n.trim()) notes.add(n.trim());
+    const noteLines = Array.isArray(p.notes) ? p.notes : [];
+    for (const n of noteLines) if (typeof n === "string" && n.trim()) notes.add(n.trim());
+    positionNotes.push(joinNoteLines(noteLines));
     if (quantity === 0 || fields.length === 0) continue;
 
     elements += quantity;
@@ -143,7 +147,7 @@ export function orderFromDocument(
     batches: [],
     freight: null,
     packageInfo: packageInfo ? cut(packageInfo, 500) : null,
-    gluedBars: hasGluedBars(notes),
+    gluedBars: hasGluedBars(positionNotes),
     types: [...counts.values()],
     elements,
     welds,
