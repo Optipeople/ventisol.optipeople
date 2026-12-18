@@ -52,7 +52,11 @@ Arrival check 2026-11-25 14:39 (collector vs OptiCloud `ExternalGetUnitsProduced
 - Why the order follows labels and not bar requests: the machine asks for the next lot's bars while parts of
   the previous lot are still being labelled. Following bar requests gave about 50 order switches a day; following
   labels gives about 7.
-- Counts are summed per 30 s slot and per lot; two entries of one counter are always at least 1 s apart.
+- Counts are summed per 5 s slot (`BucketSeconds`) and per lot; two entries of one counter are always at least 1 s apart.
+- An event is prepared once it is 20 s old (`SettleSeconds`), so the collector (polls every 15 s) has stored it.
+  Preparation looks every 1 s when idle. Lag from a label to its IoT message is about 21 to 31 s:
+  20 s settle, up to 5 s to the end of its slot, up to 1 s tick, up to 5 s for the next send slot.
+  Until 2026-12-18 it was 45 s settle, 30 s slots and a 10 s tick (about 45 to 90 s).
 - Only bar requests and part labels later than what was already prepared are used. An event the collector adds
   later with an older time is not sent (rare; avoids double counting).
 

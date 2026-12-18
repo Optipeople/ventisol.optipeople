@@ -347,7 +347,8 @@ namespace OptipeopleCollector.Sender
                         {
                             if ((now - c.LastCatalogScan).TotalSeconds >= 60) ScanCatalog(c, stop, false);
                             bool more = Generate(c, now);
-                            nextGen = more ? now : now.AddSeconds(10);
+                            // Idle: look again in 1 s. Generate returns at once until the next slot is settled.
+                            nextGen = more ? now : now.AddSeconds(1);
                             genFails = 0;
                         }
                         catch (Exception ex)

@@ -29,8 +29,13 @@ namespace OptipeopleCollector.Sender
         public string CounterBars = "lot";
 
         public int IdleLimitMinutes = 10;
-        public int BucketSeconds = 30;
-        public int SettleSeconds = 45;
+        /// <summary>Counts are summed per slot of this many seconds. Each slot gives at most one entry per counter.</summary>
+        public int BucketSeconds = 5;
+        /// <summary>
+        /// Events are prepared only once they are this old. The collector reads the .dat logs every 15 s (PollSeconds),
+        /// and an event that reaches its daily file after this point is never sent, so this must stay above the poll.
+        /// </summary>
+        public int SettleSeconds = 20;
         /// <summary>Pause between two IoT Hub messages. OptiCloud's general guidance is 5000; faster was approved by Optipeople on 2026-11-25.</summary>
         public int MinSendIntervalMs = 5000;
         public int MaxEntriesPerMessage = 100;
