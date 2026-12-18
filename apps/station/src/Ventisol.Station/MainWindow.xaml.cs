@@ -1017,7 +1017,8 @@ public partial class MainWindow : Window
 
     // Each machine's day is read from the portal this often while a widget shows it, one read per machine
     // however many widgets show it; the same waits as the week after a refused token or with no connection.
-    static readonly TimeSpan MachineEvery = TimeSpan.FromSeconds(60);
+    // 20 s, so the station's own read takes at most a third of the minute the widget may lag the machine.
+    static readonly TimeSpan MachineEvery = TimeSpan.FromSeconds(20);
     readonly Dictionary<int, MachinePoll> _machines = [];
 
     sealed class MachinePoll
