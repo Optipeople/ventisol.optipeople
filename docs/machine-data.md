@@ -79,24 +79,34 @@ Per order, from its machine events (matched on `order_no`):
 
 | Step | start | end | work | source |
 |---|---|---|---|---|
-| `schirmer` | first `schirmer part` label_time | last label_time | end − start | `machine` |
+| `schirmer` | start of the first part's cut (its label_time minus its cut time, see below) | last label_time | the time the order's own parts were cut; the rest of end − start is waiting | `machine` |
 | `wait_kmw` | schirmer end | first `kmw_welding run` start | end − start | `machine` |
 | `kmw` | first welding start | last corner cleaning end (else last welding end) | time inside a welding or corner cleaning run (overlapping runs once) | `machine` |
 | `buffer` | first `buffer run` start | last left_buffer (null while any part is still in) | end − start | `machine` |
 
+**Schirmer work (decided 2026-12-18).** The label time (label printed = part finished) is the only time Schirmer gives, and it is good enough: no cut start is needed. The span from an order's first to its last label is not work. The machine cuts other orders' parts in between and stands still, so an order of one door could show over four hours in Schirmer. Instead:
+
+- Each part has its own cut span: `[label_time − min(gap, 5 minutes), label_time]`. `gap` is the time since the previous Schirmer label on the machine, of **any** order (also a test order or a part with no order). With no earlier label, or a gap above the cap, the cut is the cap: `SCHIRMER_CUT_CAP_SECONDS` = 300 in `lib/derive/machine.ts` (`schirmerCutSpan`).
+- Schirmer work of an order is the union of its parts' cut spans (`schirmerCuts`): overlapping and touching spans count once. Two parts of the order labelled back to back make one stretch.
+- The step runs from the start of the first cut to the last label. What is not a cut in it is waiting: `wait_seconds` of the step, and waiting in the order's totals.
+- Example, order 59070 (one door, 8 parts, 2026-12-14): labels 08:03:38, then 11:10:32, 11:12:07, 11:16:59, then 12:40:32, 12:40:39, 12:42:56, 12:43:53. Before: 4 h 40 min of Schirmer work. Now: about 10 to 15 minutes of work, the rest waiting (the test in `lib/derive/machine.test.ts` is modelled on it and gives 14.5 minutes in five stretches).
+- The previous label is read with the order's events (`loadOrderMachineEvents` in `lib/readmodel/machine-write.ts` hands each Schirmer part its `previousAt`). Derive does the rest. A caller that hands derive no `previousAt` must hand in the labels of the other orders too (`withPreviousLabels`).
+- The order page draws the Schirmer row as these stretches (dark) on a bar of waiting (light), and prints the work time. The hover names the first and last label, the work and the waiting between. `lib/reports/orders.ts` reads the labels and uses the same `schirmerCuts`, so nothing but the rule in derive decides.
+- A label that arrives late and lies before another order's label does not rebuild that other order by itself (labels come in time order, so this is the first read and repairs only). The full rebuild puts it right.
+
 - A step with no events keeps today's behaviour: `none`, or `assumed` for Schirmer when the setting is set. **A measured Schirmer step replaces the assumed one.**
-- Measured steps have `counts_in_lead = true`. `start_at` of the order moves back to the first machine event; `start_source = 'machine'`.
+- Measured steps have `counts_in_lead = true`. `start_at` of the order moves back to the first machine event (for a Schirmer part: the start of its cut, not its label); `start_source = 'machine'`.
 - Working-seconds twins are computed with the work calendar like every other step.
 - An order with machine events but no scans yet gets a `core.orders` row (status in progress) so it shows on Ordrer as "i gang, før montage".
 
 As built (`orderMachine` in `lib/derive/machine.ts`, the split in `lib/derive/order.ts`):
 
-- **The steps still add up to the lead time.** The table gives each step's `start_at` and `end_at`; its `duration_seconds` is the time the split counts to it (`docs/read-model.md` §5), so overlapping steps never count an instant twice. Every instant from the order's start to packed goes to one step: an element at assembly (Montage), else at packing (Pakning), else a frame in a KMW welding or corner cleaning run (KMW, work), else between the first and last Schirmer label (Schirmer), else a part in the buffer (Buffer). Otherwise, before the first scan, the machine step the order waits in: Venter før KMW until the first weld, KMW (waiting) until the KMW end, then Buffer (with neither KMW nor buffer data: Venter før KMW). From the first scan on, the scan rules as before. In the plain sequence (Schirmer, wait, KMW, buffer, assembly) each step's duration is exactly its end − start.
-- `kmw`: `work_seconds` is the time in a run, `wait_seconds` the rest of the step. `schirmer` is all work; `wait_kmw` and `buffer` all wait. `touch_seconds` of steps 1 to 4 is null.
+- **The steps still add up to the lead time.** The table gives each step's `start_at` and `end_at`; its `duration_seconds` is the time the split counts to it (`docs/read-model.md` §5), so overlapping steps never count an instant twice. Every instant from the order's start to packed goes to one step: an element at assembly (Montage), else at packing (Pakning), else a frame in a KMW welding or corner cleaning run (KMW, work), else a part of the order being cut at Schirmer (Schirmer, work), else between the first cut and the last Schirmer label (Schirmer, waiting), else a part in the buffer (Buffer). Otherwise, before the first scan, the machine step the order waits in: Venter før KMW until the first weld, KMW (waiting) until the KMW end, then Buffer (with neither KMW nor buffer data: Venter før KMW). From the first scan on, the scan rules as before. In the plain sequence (Schirmer, wait, KMW, buffer, assembly) each step's duration is exactly its end − start (for Schirmer: work plus the waiting inside it).
+- `kmw`: `work_seconds` is the time in a run, `wait_seconds` the rest of the step. `schirmer`: `work_seconds` is the time its parts were cut, `wait_seconds` the rest of the step. `wait_kmw` and `buffer` are all wait. `touch_seconds` of steps 1 to 4 is null.
 - `wait_kmw` needs both Schirmer and KMW data; when the first weld is before the last label its `end_at` is the last label (the step is 0 long). A step that gets time from the split without its own data (Venter før KMW with only Schirmer data so far) is `machine` too, from the split's first to its last instant.
-- Order `work_seconds` counts Montage, Pakning, KMW runs and the Schirmer span.
-- `start_source = 'machine'` when the first machine event is at or before the first scan; a machine event that comes after the first scan (a part cut again) leaves the start alone.
-- An order with no scan yet: `first_scan_at`/`last_scan_at` are its first and last machine event (so the lists and the clock refresh, which go by `last_scan_at`, see it), no elements or passes, `current_step` the machine step it is in now (`buffer` while a part waits there), and no forecast unless it has a 3E document.
+- Order `work_seconds` counts Montage, Pakning, KMW runs and the Schirmer cuts. The waiting inside the Schirmer step is in `wait_seconds`.
+- `start_source = 'machine'` when the first machine event (the first cut's start) is at or before the first scan; a machine event that comes after the first scan (a part cut again) leaves the start alone.
+- An order with no scan yet: `first_scan_at`/`last_scan_at` are its first and last machine event (the first being the start of its first cut) (so the lists and the clock refresh, which go by `last_scan_at`, see it), no elements or passes, `current_step` the machine step it is in now (`buffer` while a part waits there), and no forecast unless it has a 3E document.
 - Only route events count: Schirmer `part`, and `run` of `kmw_welding`, `kmw_corner_cleaning`, `buffer`. A buffer part still in counts in the Buffer step up to now.
 
 ## 5. Station days for machines
@@ -121,7 +131,7 @@ Status (Normal / Stod stille / Langsommere) then works through `stationStatus` a
 - Stationer and station detail: machine rows show their facts. Station detail of a machine shows a state timeline (running/stopped), stops with reasons, hourly counters and, for the buffer, fill level over the day and the longest-waiting orders/parts.
 - New page **Buffer** (`/buffer`): fill level now and over time vs `buffer_capacity`, parts over 4 h / 24 h, orders waiting longest, parts per order.
 - Oversigt: the today strip counts machine stations; steps 1 to 4 drop out of "Ingen data endnu" once measured.
-- Ordre detail and Gantt: steps 1 to 4 with real times; the part path per element (Schirmer label → weld → buffer → station).
+- Ordre detail and Gantt: steps 1 to 4 with real times, the Schirmer row as its stretches of work on a bar of waiting with the work time printed (§4); the part path per element (Schirmer label → weld → buffer → station).
 - Ledelse: bottleneck and step times include the machine steps; stop reasons per machine for the month.
 - Exports and chat tools: the same queries, plus `machine_day`, `machine_stops`, `buffer_now`.
 

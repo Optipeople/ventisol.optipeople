@@ -160,11 +160,12 @@ Every instant between start and packed goes to exactly one step:
 1. An element of the order is at an assembly station: **Montage**, as work.
 2. Else an element is at the packing station: **Pakning**, as work.
 3. Else a frame of the order is in a KMW welding or corner cleaning run: **KMW-anlægget**, as work.
-4. Else it lies between the order's first and last Schirmer label: **Schirmer**.
-5. Else a part of the order is in the buffer: **Buffer**.
-6. Else nothing on the order is being worked on. Before the order's first scan: the machine step it waits in (Venter før KMW until the first weld, KMW waiting until the last KMW run ended, then Buffer). From the first scan on: if assembly work still lies ahead, it is **Montage**, as waiting. Otherwise it is **Venter før pakning**.
+4. Else a part of the order is being cut at Schirmer (its cut span, `docs/machine-data.md` §4): **Schirmer**, as work.
+5. Else it lies between the order's first cut and its last Schirmer label: **Schirmer**, as waiting.
+6. Else a part of the order is in the buffer: **Buffer**.
+7. Else nothing on the order is being worked on. Before the order's first scan: the machine step it waits in (Venter før KMW until the first weld, KMW waiting until the last KMW run ended, then Buffer). From the first scan on: if assembly work still lies ahead, it is **Montage**, as waiting. Otherwise it is **Venter før pakning**.
 
-Without machine events rules 3 to 5 never apply and the order starts at its first scan, so the split is the scan-only one.
+Without machine events rules 3 to 6 never apply and the order starts at its first scan, so the split is the scan-only one.
 
 So:
 
@@ -239,7 +240,7 @@ Also:
 - **Nightly reconcile** (plan §3.4): a scan row that changed or vanished in OptiCloud is handled like a new one: pass the old and the new version to `affectedBy`.
 - **Machine data** (`applyMachineChanges` in `lib/readmodel/machines.ts`, called by the sync on every run with the orders and Copenhagen days whose raw machine rows changed): replace `core.machine_events` of those days (by `event_at`) and the route events of those orders from raw.*; rebuild every real order whose route events changed (and those named) by the order rebuild above, so steps 5 to 7 stay right; then the machine station days of those days, of the days the changed events lie on, and today. With nothing changed it only refreshes today's machine station days. Cut into transactions: at most 7 consecutive days of events, or 150 named orders, a transaction. With `{ deadline }` (epoch ms) no new piece of the input (a window of days, a chunk of orders) starts after the deadline, but at least one does; what follows from the pieces done (the orders they touched, their station days) and today's machine station days are always finished. The pieces not started come back in `remaining: { orderNos, localDays }`: the caller keeps them queued and hands them over again (always safe: every step is a replace). Machine stations have no passes: every station-day rebuild hands them to `deriveMachineStationDay`.
 - **Full rebuild**: derive `core.machine_events` again from raw.*, a 7-day window a transaction (one read of the raw rows each, from the day before the first raw machine row to the day after the last; resumable through `machineCursor` in the progress row, within the time budget), then remove the events outside those windows; then every order (scanned, or with machine events), then every station day found by `stationDaysTouched` over all rows, from the first pass or machine event, machine stations included. Needed after a change of calendar, of `staleOpenSeconds`, `packedQuietSeconds`, the on-time parameters or the gap floor, of a station's "Max i gang", of `parallel_split`, and of a calculated time while the split weighs by them.
-- **`DERIVE_VERSION`** (`lib/readmodel/index.ts`): bump it with any change to the derive rules. `continueRebuild` compares it with the last rebuild's and starts a full rebuild on the next sync run (it was bumped for Session counting and for the checklist on 2026-11-30, and for machine data on 2026-12-01; then `2026-12-01-machine-data`; now `2026-12-01-machine-review`).
+- **`DERIVE_VERSION`** (`lib/readmodel/index.ts`): bump it with any change to the derive rules. `continueRebuild` compares it with the last rebuild's and starts a full rebuild on the next sync run (it was bumped for Session counting and for the checklist on 2026-11-30, and for machine data on 2026-12-01; then `2026-12-01-machine-data`, `2026-12-01-machine-review`; now `2026-12-18-schirmer-cuts` for Schirmer work as the parts' cut time).
 - Step 8 counts by visit, so it also loads the other passes of the visits on the day, also from other days.
 - Step 8 also makes the split time (§2, Split time) of the passes it reads, and brings the touch times of their orders in line.
 - Typical times for the forecast: the median piece time per station over the last weeks, from `core.station_intervals`, a piece being a visit (its passes summed, as `count_through`), and the normal times per element type.
