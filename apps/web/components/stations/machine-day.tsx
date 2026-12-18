@@ -4,9 +4,9 @@
 // running and stopped as a band, the stops with their reasons, and the
 // counters hour by hour. The figures come from getMachineDay in lib/reports;
 // the drawing is @optipeople/ui. Every chart has a table with the same
-// numbers beside or under it. The axis follows the day's shifts, and running
-// outside them shows as overtime (amber). A client module, because the band
-// names its overtime pieces with a function (labelFor).
+// numbers beside or under it. The axis follows the day's shifts, the working
+// hours are shaded, and running outside them shows as overtime. A client
+// module, because the charts take functions (formatValue).
 
 import {
   DataTable,
@@ -16,10 +16,11 @@ import {
   DataTableHeader,
   DataTableRow,
   Tag,
+  UiLabelsProvider,
 } from "@optipeople/ui";
 import { BarList, CHART_BLUE, CHART_RED, EmptyState, StackedColumnChart, TableFrame } from "@optipeople/ui/blocks";
-import { CHART_PALETTE, StateTimeline, type WidgetInterval } from "@optipeople/ui/reports";
-import { bandPieces, counterHourSlots, dayAxis, type Span } from "@/lib/machines/shift-day";
+import { StateTimeline, TIMELINE_OVERTIME_COLOR, type WidgetInterval } from "@optipeople/ui/reports";
+import { counterHourSlots, dayAxis, type Span } from "@/lib/machines/shift-day";
 import type { MachineDay, MachineStop, MachineStopReason } from "@/lib/reports/types";
 import { formatDuration, formatNumber } from "@/lib/reports/format";
 import { dayKey, formatClock, formatDateTime } from "@/lib/time";
@@ -45,8 +46,14 @@ function reasonFor(startAt: string, endAt: string, stops: MachineStop[]): string
   return best?.reason ?? null;
 }
 
-/** Running outside the shifts: amber, as overtime is elsewhere on the page. */
-const OVERTIME_COLOR = CHART_PALETTE.amber;
+/** Overtime in the counter chart: the colour the band gives it. */
+const OVERTIME_COLOR = TIMELINE_OVERTIME_COLOR;
+
+/**
+ * The band's own legend words, which the app wide Danish labels lack.
+ * Gap: they belong in lib/ui-labels.ts.
+ */
+const BAND_LABELS = { reportOvertime: "Overarbejde", reportWorkingHours: "Arbejdstid" };
 
 const shiftSpans = (machine: MachineDay): Span[] =>
   machine.shifts.map((s) => [Date.parse(s.startAt), Date.parse(s.endAt)] as const);
@@ -66,24 +73,13 @@ function shiftText(shifts: Span[]): string {
 export function MachineStateBand({ machine }: { machine: MachineDay }) {
   const shifts = shiftSpans(machine);
   const activity = machine.states.map((s) => [Date.parse(s.startAt), Date.parse(s.endAt)] as const);
+  // Null on a day without a shift: the axis then follows the activity alone.
   const axis = dayAxis(shifts, activity);
-  const intervals: WidgetInterval[] = bandPieces(machine.states, shifts, axis).map((p, i) => {
-    const base = { id: `${p.kind}-${i}`, start: new Date(p.start).toISOString(), end: new Date(p.end).toISOString() };
-    switch (p.kind) {
-      case "running":
-        return { ...base, kind: "runtime", label: "Kører" };
-      case "overtime":
-        return { ...base, kind: "runtime", label: "Overarbejde", colorKey: OVERTIME_COLOR, meta: { overtime: true } };
-      case "stopped": {
-        const s = machine.states[p.stateIndex ?? 0];
-        const reason = s ? reasonFor(s.startAt, s.endAt, machine.stops) : null;
-        return { ...base, kind: "stop", label: reason ? `Stod stille: ${reason}` : "Stod stille" };
-      }
-      case "outOfShift":
-        return { ...base, kind: "outOfShift", label: "Uden for skift" };
-      default:
-        return { ...base, kind: "unknown", label: "Ingen data" };
-    }
+  const intervals: WidgetInterval[] = machine.states.map((s, i) => {
+    const base = { id: `${s.state}-${i}`, start: s.startAt, end: s.endAt };
+    if (s.state === "running") return { ...base, kind: "runtime", label: "Kører" };
+    const reason = reasonFor(s.startAt, s.endAt, machine.stops);
+    return { ...base, kind: "stop", label: reason ? `Stod stille: ${reason}` : "Stod stille" };
   });
   const overtime = machine.overtimeSeconds ?? 0;
   return (
@@ -96,13 +92,17 @@ export function MachineStateBand({ machine }: { machine: MachineDay }) {
         </span>
         {overtime > 0 && " kørsel uden for skiftet"}
       </p>
-      <StateTimeline
-        payload={{ intervals }}
-        timeZone="Europe/Copenhagen"
-        height={56}
-        labelFor={(iv) => (iv.meta?.overtime ? "Overarbejde" : null)}
-        title={`${machine.station.name}: kører og stod stille`}
-      />
+      <UiLabelsProvider labels={BAND_LABELS}>
+        <StateTimeline
+          payload={{ intervals }}
+          timeZone="Europe/Copenhagen"
+          height={56}
+          shifts={shifts}
+          overtimeOutsideShifts
+          domain={axis ?? undefined}
+          title={`${machine.station.name}: kører og stod stille`}
+        />
+      </UiLabelsProvider>
     </div>
   );
 }

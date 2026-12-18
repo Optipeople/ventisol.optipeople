@@ -1,4 +1,4 @@
-import { Timeline, type TimelineBlock, type TimelineLegendItem, type TimelineTone } from "@optipeople/ui/blocks";
+import { Timeline, type TimelineBlock, type TimelineLegendItem } from "@optipeople/ui/blocks";
 import type { WorkCalendar } from "@/lib/derive";
 import type { TimelineInterval } from "@/lib/reports/types";
 import { formatDuration } from "@/lib/reports/format";
@@ -8,18 +8,10 @@ import { dayEnd, dayStart, formatClock, formatLongDay } from "@/lib/time";
 
 // One station's day as a timeline: a lane per element type, a bar per pass
 // from In to Out. The axis follows the day's working hours; the part of a
-// pass outside them is its own piece, marked as overtime. The drawing is
-// Timeline from @optipeople/ui/blocks; the bar's title carries the details
-// on hover. The passes table below it is the timeline's table twin.
-
-// The Timeline block has three tones. Overtime borrows the striped "active"
-// look: "alert" is rework. A tone of its own needs optipeople.ui.
-const UI_TONE: Record<StationLaneBar["tone"], TimelineTone> = {
-  default: "default",
-  alert: "alert",
-  active: "active",
-  overtime: "active",
-};
+// pass outside them is its own piece, in the overtime tone, and time outside
+// the working hours is hatched. The drawing is Timeline from
+// @optipeople/ui/blocks; the bar's title carries the details on hover. The
+// passes table below it is the timeline's table twin.
 
 export function elementLabel(iv: Pick<TimelineInterval, "position" | "subPosition" | "piece">): string {
   if (iv.position == null) return "Uden position";
@@ -77,6 +69,10 @@ export function StationTimeline({
     summary,
     axisStart: data.axisStart,
     axisEnd: data.axisEnd,
+    // Without a calendar there are no working hours to shade.
+    shifts: calendar
+      ? data.shifts.map(([start, end]) => ({ start, end, title: `Arbejdstid ${formatClock(start)} til ${formatClock(end)}` }))
+      : undefined,
     lanes: data.lanes.map((lane) => ({
       id: lane.id,
       label: lane.label,
@@ -85,7 +81,7 @@ export function StationTimeline({
         id: `${bar.interval.intervalId}:${i}`,
         start: bar.start,
         end: bar.end,
-        tone: UI_TONE[bar.tone],
+        tone: bar.tone,
         title: barTitle(bar.interval, passEnd(lane.bars, bar.interval), bar),
       })),
     })),
@@ -95,11 +91,9 @@ export function StationTimeline({
   const legend: TimelineLegendItem[] = [
     { tone: "default", label: "Ind til ud" },
     ...(tones.has("alert") ? [{ tone: "alert" as const, label: "Omarbejde" }] : []),
+    ...(tones.has("active") ? [{ tone: "active" as const, label: "I gang" }] : []),
+    ...(tones.has("overtime") ? [{ tone: "overtime" as const, label: "Overarbejde" }] : []),
   ];
-  // Overtime and "I gang" share a look until the block has a tone for overtime.
-  if (tones.has("active") && tones.has("overtime")) legend.push({ tone: "active", label: "I gang eller overarbejde" });
-  else if (tones.has("active")) legend.push({ tone: "active", label: "I gang" });
-  else if (tones.has("overtime")) legend.push({ tone: "active", label: "Overarbejde" });
 
   return (
     <Timeline
