@@ -68,8 +68,8 @@ list's, have no foiled colour.
 Why: every live list position carries a system (1,395 of 1,395), a 3E
 position may lack `FSystem`, and then "Topstyret" in 70 mm Industri came out
 as TS instead of DK (59079, the planner's report). Only the lists know
-bue/skrå, and moving their frames into 3E's counts by type and number went
-wrong for a coupled position (one frame on the list, two in 3E).
+bue/skrå, and moving their frames into 3E's counts by type and number goes
+wrong wherever the two sources differ on a position.
 
 **When the list does not decide.** A list covering part of the order would
 give types, elements and welds for that part under 3E's hours and amount for
@@ -79,17 +79,24 @@ all of it. So the list does not decide when:
 - 3E has more element positions than it (`listLooksIncomplete`). Both sides
   count the positions that hold elements (`positions` on the order: a list
   position with an Antal and fields, a 3E position with a Stück and frames).
-  A coupled element is one position in both (the list prints it as one, 3E
-  keeps one position with a `P_Element` row per frame), so coupling gives
-  more frames, never more positions. More positions in 3E means the list
-  lacks some: typically only one of the order's two lists is parsed so far
-  (the BS list alone, covering position 2 of 3), or the order grew after the
-  list was printed. An order whose every position is bue/skrå (59046, 59052)
-  has a BS list alone with as many positions as 3E, and decides. The 3E count
-  comes with the plan the browser posts; a plan posted without it (an older
-  page still open) is not tested. The test is by construction, from how the
-  two sources store a coupled element; it is not yet checked against a real
-  week's file.
+  The list prints every 3E position at least once: a plain position as
+  itself, a coupled element as a sub-position per frame (see "Coupled
+  elements" below). So a complete list has as many positions as 3E or more,
+  and coupling never gives 3E the higher count. More positions in 3E means
+  the list lacks some: typically only one of the order's two lists is parsed
+  so far (the BS list alone, covering position 2 of 3), or the order grew
+  after the list was printed. An order whose every position is bue/skrå
+  (59046, 59052) has a BS list alone with as many positions as 3E, and
+  decides. The 3E count comes with the plan the browser posts; a plan posted
+  without it (an older page still open) is not tested.
+
+  What the test misses: a list whose sub-positions make up for the positions
+  it lacks (six sub-positions of two coupled elements, a third position not
+  read, against three in 3E). Comparing the list's distinct position numbers
+  with 3E's positions would catch it; not done. The list side is checked
+  against live lists; how 3E stores a coupled element (one position with a
+  `P_Element` row per frame) is read from the reader and the lists' numbering,
+  not yet checked against a real week's file.
 
 Then the position figures are 3E's, as for an order without a list: no
 bue/skrå frames. The merged order carries `countedBy3e` (set on the server,
@@ -103,12 +110,28 @@ TV as themselves, SH as DK): "Om udtrækket" names those orders with their
 frames without a system (`unitsWithoutSystem`, read from the batch lines the
 browser posts), so their type columns can be checked.
 
-The list counts a coupled element as one frame, 3E every frame. So 3E's
-element count is kept on the merged order whose list decides (`elements3e`),
-and "Om udtrækket" lists the orders where it differs from the list's: order,
-the list's count, 3E's count. A higher 3E count is typically coupling;
-otherwise the order may have changed after the list was printed, or the list
-is not read completely, and the sheet says so.
+**Coupled elements.** Both sources count every frame of a coupled element
+(koblet element). The list prints each frame as its own sub-numbered position
+with Antal 1, so its Σ Antal is the frame count, the same thing 3E counts
+(Σ Stück × frames). Two forms in the live lists (`raw.order_documents`):
+
+- one position split into frames: "Position: 1.1", "1.2", "1.3", each with
+  the note "Koblet element, delt i 3." (59087: 1.1 to 1.3 and 2.1 to 2.3, six
+  elements; 59064: 15 positions);
+- positions coupled to each other: "1.1" with the note "Kobles med pos. 2"
+  and "2.2" with "Kobles med pos. 1" (58986, 59013).
+
+36 of 543 orders with a list have sub-numbered positions. The planner
+reviewed the list-only workbooks of weeks 1 and 2 of 2027 on 18-12-2026, with
+seven coupled orders (58986, 59013, 59057, 59064, 59087, 59090, 59110), and
+left their frame counts untouched. An earlier version of this page said the
+list prints a coupled element as one position and one frame; that was wrong.
+
+3E's element count is still kept on the merged order whose list decides
+(`elements3e`), and "Om udtrækket" lists the orders where it differs from the
+list's: order, the list's count, 3E's count. Coupling is no reason for a
+difference: the order was changed after the list was printed, or the list is
+not read completely, and the sheet says so.
 
 ## Where each column comes from
 
@@ -127,7 +150,7 @@ The table says where each source reads a column. For an order in both, see
 | Frie felter (sheet) | none | every free field 1 to 36 (`A_KopfFreie.Feld1`..`Feld36`) that holds something, one column per field |
 | Timer | Σ Antal × the calculated time of the position's element type over all stations (`config.calculated_times`; empty for a viewer, who may not see it) | Σ `P_Technik.Stueck` × `PosZeit` / 60 |
 | Batch nr. | none | the distinct `P_Technik.SerieNr` |
-| Elementer i alt | Σ Antal (one frame per position) | Σ Stück × frames (`P_Element` rows) |
+| Elementer i alt | Σ Antal (one frame per position; a coupled element has a sub-position per frame) | Σ Stück × frames (`P_Element` rows) |
 | Svejs i alt | Σ Antal × (1 + fields with a sash size) | Σ Stück × (frames + `AnzFlg`) |
 | Fragt | none | the text of the freight position (`P_Art` 3) |
 | Pakkeinfo (Kim) | "Pakke info." in the header | none (an order in both keeps the list's) |
@@ -199,8 +222,9 @@ The parts of a production list position are its fields' opening functions
 "Industridør stående" ID (so is "Indv. dør ...", a guess until Ventisol says
 otherwise), "Facadedør ..." FD, "Terrassedør ..." TD (inwards
 with "d/k" or H.I./V.I.), "Drej Kip ..." DK, "Topstyret ..." TS, "Topvende" TV, "Kip / skydedør ..." KS,
-"Sidehængt ..." SH (so is "Hesteboks ...": a window, Ventisol 27-11-2026). The list prints a coupled element as one position, so it
-counts as one frame.
+"Sidehængt ..." SH (so is "Hesteboks ...": a window, Ventisol 27-11-2026). The list prints each frame of a coupled element as its own
+sub-position ("1.1", "1.2") with its own fields and Antal 1, so each is typed
+and counted as one frame.
 
 The parts of a 3E position come from the first line of its text ("TS",
 "SH V / FR / SH H", "16 * FK / DK HI / DK VI"); each frame (`P_Element`) names

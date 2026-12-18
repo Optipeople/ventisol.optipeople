@@ -223,13 +223,16 @@ export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan
 
 /**
  * True when the 3E file has more element positions than the order's list.
- * Both count a coupled element as one position (the list prints it as one,
- * 3E keeps it as one position with a frame each), so a higher 3E count is not
- * coupling: the list lacks positions. Typically only one of the order's two
- * lists is parsed so far (the BS list alone, covering position 2 of 3), or
- * the order grew after the list was printed. An order whose every position is
- * bue/skrå has the same count in both and is not caught. False when either
- * side came without a position count.
+ * The list prints every 3E position at least once: a plain position as
+ * itself, a coupled element as a sub-position per frame ("1.1", "1.2", "1.3"
+ * for one 3E position split in three; "1.1" and "2.2" for two 3E positions
+ * coupled to each other). So a complete list has as many positions as 3E or
+ * more, and a higher 3E count means the list lacks positions. Typically only
+ * one of the order's two lists is parsed so far (the BS list alone, covering
+ * position 2 of 3), or the order grew after the list was printed. An order
+ * whose every position is bue/skrå has the same count in both and is not
+ * caught, nor is a list whose sub-positions make up for the ones it lacks.
+ * False when either side came without a position count.
  */
 export function listLooksIncomplete(
   list: Pick<WeekPlanOrder, "positions">,
@@ -254,8 +257,10 @@ export function listLooksIncomplete(
  * (free field 6). Where 3E's is empty the list's is used: no remark, a blank
  * handler, hours 0 (an export without PosZeit).
  *
- * The list counts a coupled element as one frame and 3E every frame, so 3E's
- * element count is kept in `elements3e` for "Om udtrækket" to compare.
+ * Both count every frame of a coupled element (the list prints a sub-position
+ * with Antal 1 per frame), so the two element counts agree on an unchanged,
+ * completely read order. 3E's is kept in `elements3e` for "Om udtrækket" to
+ * name the orders where they differ.
  *
  * The list does not decide when it has no countable position (not parsed
  * yet) or when 3E has more positions than it (`listLooksIncomplete`): its

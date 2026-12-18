@@ -280,12 +280,13 @@ describe("from the production lists", () => {
       { type: "DK", base: "DK", count: 40 },
     ]);
 
-    // A coupled bue/skrå position: one frame on the list, two in 3E. The list's one is counted, the difference kept.
-    const coupled = mergeOrder(
+    // A bue/skrå position whose Stück was raised in 3E after the list was printed: one frame on the list, two in 3E.
+    // The list's one is counted, the difference kept.
+    const changed = mergeOrder(
       { ...fromList, types: [{ type: "DB DK", base: "DK", count: 1, bs: true }], elements: 1, welds: 3 },
       { ...fromMdb, types: [{ type: "DK", base: "DK", count: 2 }], elements: 2, welds: 4 }
     );
-    expect(coupled).toMatchObject({ types: [{ type: "DB DK", base: "DK", count: 1, bs: true }], elements: 1, welds: 3, elements3e: 2 });
+    expect(changed).toMatchObject({ types: [{ type: "DB DK", base: "DK", count: 1, bs: true }], elements: 1, welds: 3, elements3e: 2 });
 
     // A list with no countable position (not parsed yet) decides nothing: 3E's figures, as for an order without a list.
     const empty = orderFromDocument({ order_no: 58781, header: list.header, positions: [] }, null, DEFAULT_ELEMENT_TYPE_RULES, 2648);
@@ -304,7 +305,7 @@ describe("from the production lists", () => {
     const list = productionList(58781);
     const [door, windows] = list.positions;
     const fromMdb = readWeekPlanTables(tables(), "Uge 48.MDB").orders[0];
-    // Both count the positions that hold elements; a coupled element is one position in both.
+    // Both count the positions that hold elements; a complete list has as many as 3E or more.
     expect(fromMdb.positions).toBe(2);
     const whole = orderFromDocument({ order_no: 58781, header: list.header, positions: [door, windows] }, null, DEFAULT_ELEMENT_TYPE_RULES, 2648);
     expect(whole.positions).toBe(2);
@@ -337,9 +338,27 @@ describe("from the production lists", () => {
     const allBs = mergeOrder(bsOnly, { ...fromMdb, positions: 1 });
     expect(allBs.types).toEqual([{ type: "TS", base: "TS", count: 2, bs: true }]);
     expect(allBs.countedBy3e).toBeUndefined();
-    // A coupled element: one position with two frames in 3E, one position on the list. More frames, not more positions.
-    const coupled = mergeOrder(bsOnly, { ...fromMdb, positions: 1, elements: 4 });
-    expect(coupled).toMatchObject({ elements: 2, elements3e: 4 });
+    // The Stück of the position was raised in 3E after the list was printed: more frames, not more positions.
+    const changed = mergeOrder(bsOnly, { ...fromMdb, positions: 1, elements: 4 });
+    expect(changed).toMatchObject({ elements: 2, elements3e: 4 });
+    // A coupled element (59087: "Koblet element, delt i 3."): one 3E position with three frames, on the list a
+    // sub-position per frame, each with Antal 1. Three list positions against one, the same three frames: the list decides.
+    const coupled = orderFromDocument(
+      {
+        order_no: 58781,
+        header: list.header,
+        positions: [1, 2, 3].map((subNumber) => ({ ...windows, number: 1, subNumber, label: `1.${subNumber}`, quantity: 1 })),
+      },
+      null,
+      DEFAULT_ELEMENT_TYPE_RULES,
+      2648
+    );
+    expect(coupled).toMatchObject({ positions: 3, elements: 3 });
+    const coupled3e = { ...fromMdb, positions: 1, elements: 3 };
+    expect(listLooksIncomplete(coupled, coupled3e)).toBe(false);
+    const coupledMerged = mergeOrder(coupled, coupled3e);
+    expect(coupledMerged).toMatchObject({ types: coupled.types, positions: 3, elements: 3, elements3e: 3 });
+    expect(coupledMerged.countedBy3e).toBeUndefined();
     // More positions on the list than in 3E is no sign of a missing one.
     expect(mergeOrder(whole, { ...fromMdb, positions: 1 }).countedBy3e).toBeUndefined();
     // A 3E plan posted without position counts (an older page): the rule as before.

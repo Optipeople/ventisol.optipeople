@@ -447,9 +447,8 @@ export function infoLines(plan: WeekPlan, status: Map<number, ProductionStatus>,
   if (counted.length > 0) {
     lines.push(
       "",
-      "Elementer i alt er ikke det samme i produktionslisten og 3E-filen (listens tal er brugt). Er 3E-filens tal højest, er det typisk",
-      "koblede elementer: listen tæller et koblet element som én karm, 3E-filen hver karm. Ellers kan ordren være ændret, efter",
-      "listen blev udskrevet, eller listen er ikke læst helt:"
+      "Elementer i alt er ikke det samme i produktionslisten og 3E-filen (listens tal er brugt). Begge tæller hver karm i et koblet",
+      "element, så en forskel betyder, at ordren er ændret, efter listen blev udskrevet, eller at listen ikke er læst helt:"
     );
     for (const o of counted) lines.push(`  ${o.orderNo} ${o.customer}: listen ${o.elements}, 3E-filen ${o.elements3e}`);
   }

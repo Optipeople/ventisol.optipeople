@@ -103,17 +103,19 @@ export interface WeekPlanOrder {
   gluedBars?: boolean;
   /**
    * The 3E file's own element count (Σ Stück × frames), on an order in both
-   * sources whose list decides the counts (`mergeOrder`). The list counts a
-   * coupled element as one frame, 3E every frame, so the two can differ; "Om
+   * sources whose list decides the counts (`mergeOrder`). Both count every
+   * frame of a coupled element, so they differ only when the order changed
+   * after the list was printed or the list is not read completely; "Om
    * udtrækket" lists where they do. Set on the server, never posted.
    */
   elements3e?: number;
   /**
    * The positions that hold elements: on a list those with an Antal and
-   * fields, in the 3E file those with a Stück and frames. A coupled element is
-   * one position in both, so a 3E count above the list's means the list lacks
-   * positions (`listLooksIncomplete`). Missing on a plan made before it was
-   * counted.
+   * fields, in the 3E file those with a Stück and frames. The list prints a
+   * sub-position per frame of a coupled element ("1.1", "1.2"), each counted
+   * here, so a complete list has as many as 3E or more, and a 3E count above
+   * the list's means the list lacks positions (`listLooksIncomplete`). Missing
+   * on a plan made before it was counted.
    */
   positions?: number;
   /**
@@ -126,7 +128,7 @@ export interface WeekPlanOrder {
   countedBy3e?: { listPositions: number; positions3e: number | null };
   /** Frames counted by type. The list's when it decides (`mergeOrder`), else 3E's. */
   types: TypeCount[];
-  /** The list: Σ Antal (one frame per position). 3E alone: Σ Stück × frames. */
+  /** The list: Σ Antal (one frame per position; a coupled element has a sub-position per frame). 3E alone: Σ Stück × frames. */
   elements: number;
   /** One weld per frame and per sash. The list: Σ Antal × (1 + fields with a sash size). 3E alone: Σ Stück × (frames + sashes). */
   welds: number;

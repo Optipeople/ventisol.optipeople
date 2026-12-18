@@ -401,17 +401,18 @@ describe("workbook", () => {
     // Every position of the fixture has a system and no order is in both sources: no warnings.
     expect(lines.join("\n")).not.toContain("uden system");
     expect(lines.join("\n")).not.toContain("Elementer i alt er ikke det samme");
-    // An order in both whose 3E count differs from the list's (a coupled element: one frame on the list, two in 3E).
+    // An order in both whose 3E count differs from the list's (two elements added in 3E after the list was printed).
     const both = { ...plan.orders[0], source: "begge" as const, elements: 3, elements3e: 5 };
     const same = { ...plan.orders[0], orderNo: 58782, source: "begge" as const, elements: 4, elements3e: 4 };
     const differs = infoLines({ ...plan, orders: [both, same] }, new Map(), "Dannet");
     expect(differs.some((l) => l.startsWith("Elementer i alt er ikke det samme i produktionslisten og 3E-filen"))).toBe(true);
     expect(differs).toContain("  58781 Kongerslev Trælast Aps: listen 3, 3E-filen 5");
     expect(differs.some((l) => l.startsWith("  58782"))).toBe(false);
-    // The text does not call every difference coupling: the order may have changed, or the list is not read completely.
+    // Coupling is no reason for a difference (both count every frame): the order has changed, or the list is not read completely.
     const differsText = differs.join(" ");
-    expect(differsText).toContain("Er 3E-filens tal højest, er det typisk koblede elementer");
-    expect(differsText).toContain("Ellers kan ordren være ændret, efter listen blev udskrevet, eller listen er ikke læst helt:");
+    expect(differsText).toContain("Begge tæller hver karm i et koblet element");
+    expect(differsText).toContain("så en forskel betyder, at ordren er ændret, efter listen blev udskrevet, eller at listen ikke er læst helt:");
+    expect(differsText).not.toContain("typisk");
     // An order only in the 3E file with positions without a system: its types may be wrong.
     const bare = tables();
     bare.P_Technik = bare.P_Technik.map((t) => (t.Position === 1 ? { ...t, FSystem: null } : t));
