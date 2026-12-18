@@ -4,9 +4,11 @@
 //   runSync       scans, then documents, then machine data (machines.ts),
 //                 then (with the time left) a chunk of an unfinished
 //                 reconcile pass. Documents stop MACHINE_RESERVE_MS before
-//                 the deadline, so the machines' today read (every minute,
-//                 for the station widget) is not crowded out by a long
-//                 document backlog; what documents leave goes on next run.
+//                 the deadline, so a long document backlog still leaves the
+//                 machines at least that much; what documents leave goes on
+//                 next run. The reserve does not cover every machine: with
+//                 little time the machines read most overdue first
+//                 (machineReadOrder), so the read moves round them.
 //   runReconcile  starts or continues a reconcile pass, reads the document
 //                 list, and reads the last 7 days of machine data again.
 //   runRebuild    builds core.* again from raw.* (rebuildAll, always from the
@@ -68,7 +70,10 @@ export const RECONCILE_BUDGET_MS = 240_000;
 const LEASE_SLACK_MS = 60_000;
 /** The lease of a rebuild, which has no budget of its own. */
 const REBUILD_LEASE_MS = 15 * 60_000;
-/** Time of a sync run the documents leave to the machine data. */
+/**
+ * Time of a sync run the documents leave to the lists and the machine API.
+ * A minimum, not enough for every machine: machineReadOrder shares it out.
+ */
 export const MACHINE_RESERVE_MS = 10_000;
 /** A reconcile chunk is only started in a sync run with this much time left. */
 const MIN_RECONCILE_TIME_MS = 10_000;

@@ -18,7 +18,9 @@
 //                about a minute behind. A read only starts with enough of the
 //                run's time left (MACHINE_FULL_MIN_MS, MACHINE_TODAY_MIN_MS);
 //                a full read that does not fit becomes a today read, and a
-//                machine that gets neither is read next run. Each call stands
+//                machine that gets neither is read next run. The machines are
+//                read most overdue first (machineReadOrder), so a short budget
+//                does not always leave the same machines last. Each call stands
 //                alone (a failed one is filed per endpoint), and what a call
 //                no longer returns in a window it answered in full is deleted.
 //
@@ -1380,9 +1382,41 @@ export function machineReadDue(
 }
 
 /**
+ * The order the machines are read in this run, most overdue first, so a
+ * short budget does not always leave the same machines last: first the
+ * machines whose full read is due (MACHINE_INTERVAL_MS, or never made), the
+ * oldest full read first; then the rest, the oldest read of today first.
+ * A machine whose full read the budget turned into a today read keeps its
+ * old fetchedAt, so it is first in the next run and gets its full read
+ * there. Ties keep the given order.
+ */
+export function machineReadOrder<T extends { machineId: string }>(
+  stations: readonly T[],
+  memory: Readonly<Record<string, Pick<MachineMemory, "fetchedAt" | "todayAt"> | undefined>>,
+  now: number
+): T[] {
+  const keyed = stations.map((station, index) => {
+    const mem = memory[station.machineId] ?? {};
+    const fetchedAt = Date.parse(mem.fetchedAt ?? "");
+    const lastToday = Date.parse(mem.todayAt ?? "");
+    const full = Number.isNaN(fetchedAt) ? Number.NEGATIVE_INFINITY : fetchedAt;
+    const today = Math.max(full, Number.isNaN(lastToday) ? Number.NEGATIVE_INFINITY : lastToday);
+    const fullDue = full === Number.NEGATIVE_INFINITY || now - full >= MACHINE_INTERVAL_MS;
+    return { station, index, fullDue, key: fullDue ? full : today };
+  });
+  keyed.sort((a, b) => {
+    if (a.fullDue !== b.fullDue) return a.fullDue ? -1 : 1;
+    if (a.key !== b.key) return a.key < b.key ? -1 : 1;
+    return a.index - b.index;
+  });
+  return keyed.map((k) => k.station);
+}
+
+/**
  * One machine sync run: the lists every time, the machine API of each
  * machine (machineReadDue: a full read every MACHINE_INTERVAL_MS, a today
- * read every minute in between), then the backfill with the time left, then
+ * read every minute in between; machineReadOrder: most overdue first), then
+ * the backfill with the time left, then
  * applyMachineChanges. Never throws: how it went is in the result and in
  * app.sync_state ("machines").
  */
@@ -1452,7 +1486,7 @@ export async function runMachineSync(options: MachineSyncOptions): Promise<Machi
   const yesterday = addDays(today, -1);
   /** Machines whose read this run failed in a way that may pass. */
   const transientNow = new Set<string>();
-  for (const station of stations) {
+  for (const station of machineReadOrder(stations, machineMemory, now)) {
     const id = station.machineId;
     const mem: MachineMemory = { ...(machineMemory[id] ?? {}) };
     machineMemory[id] = mem;

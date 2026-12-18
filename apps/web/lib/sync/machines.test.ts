@@ -41,6 +41,7 @@ import {
   MACHINE_FULL_MIN_MS,
   MACHINE_TODAY_MIN_MS,
   machineReadDue,
+  machineReadOrder,
   parseUsUtcTime,
   runMachineReconcile,
   runMachineSync,
@@ -422,6 +423,65 @@ describe("runMachineSync", () => {
     expect(machineReadDue({ fetchedAt: at(5 * 60_000), todayAt: at(60_000) }, now, MACHINE_FULL_MIN_MS - 1)).toBe("today");
     // Too little for either: skipped, read next run.
     expect(machineReadDue({ fetchedAt: at(5 * 60_000) }, now, MACHINE_TODAY_MIN_MS - 1)).toBeNull();
+  });
+
+  it("reads the most overdue machine first, so a short budget moves round the machines", () => {
+    const now = FIX_NOW;
+    const at = (ms: number) => new Date(now - ms).toISOString();
+    const st = (machineId: string) => ({ machineId });
+    const stations = ["a", "b", "c", "d", "e"].map(st);
+    const order = (memory: Parameters<typeof machineReadOrder>[1]) => machineReadOrder(stations, memory, now).map((s) => s.machineId);
+    // Full read due first (never read, then the oldest full read), then the
+    // rest by their oldest read of today.
+    expect(
+      order({
+        a: { fetchedAt: at(60_000), todayAt: at(10_000) },
+        b: { fetchedAt: at(2 * 60_000), todayAt: at(70_000) },
+        c: { fetchedAt: at(6 * 60_000), todayAt: at(10_000) },
+        e: { fetchedAt: at(9 * 60_000), todayAt: at(60_000) },
+      })
+    ).toEqual(["d", "e", "c", "b", "a"]);
+    // Ties keep the given order.
+    expect(order({})).toEqual(["a", "b", "c", "d", "e"]);
+    // A full read cut to a today read keeps its old fetchedAt: first again next run.
+    expect(order({ a: { fetchedAt: at(30_000) }, e: { fetchedAt: at(6 * 60_000), todayAt: at(1_000) } })[0]).toBe("b");
+    expect(
+      order({
+        a: { fetchedAt: at(30_000) },
+        b: { fetchedAt: at(30_000) },
+        c: { fetchedAt: at(30_000) },
+        d: { fetchedAt: at(30_000) },
+        e: { fetchedAt: at(6 * 60_000), todayAt: at(1_000) },
+      })[0]
+    ).toBe("e");
+  });
+
+  it("over many short runs gives every machine its full read", () => {
+    const stations = ["a", "b", "c", "d", "e", "f"].map((machineId) => ({ machineId }));
+    const memory: Record<string, { fetchedAt?: string; todayAt?: string }> = {};
+    const fullAt: Record<string, number[]> = {};
+    // Each one-minute run has time for one full read and two today reads.
+    for (let run = 0; run < 30; run++) {
+      const now = FIX_NOW + run * 60_000;
+      let left = MACHINE_FULL_MIN_MS + 2 * MACHINE_TODAY_MIN_MS;
+      for (const { machineId } of machineReadOrder(stations, memory, now)) {
+        const mem = (memory[machineId] ??= {});
+        const read = machineReadDue(mem, now, left);
+        if (read == null) continue;
+        left -= read === "full" ? MACHINE_FULL_MIN_MS : MACHINE_TODAY_MIN_MS;
+        if (read === "full") {
+          mem.fetchedAt = new Date(now).toISOString();
+          (fullAt[machineId] ??= []).push(run);
+        }
+        mem.todayAt = new Date(now).toISOString();
+      }
+    }
+    for (const { machineId } of stations) {
+      const runs = fullAt[machineId] ?? [];
+      expect(runs.length).toBeGreaterThanOrEqual(4);
+      // No machine waits more than six runs between its full reads.
+      for (let i = 1; i < runs.length; i++) expect(runs[i] - runs[i - 1]).toBeLessThanOrEqual(6);
+    }
   });
 
   it("asks whole local days: yesterday and today, counters to 23:00 of the same day", async () => {
