@@ -8,13 +8,13 @@ import type { Claims } from "@/lib/db";
 import { createTestDb, testClaims, type TestDb } from "@/lib/db/testing";
 import { DEFAULT_ELEMENT_TYPE_RULES } from "@/lib/orderdoc/element-types";
 import { IN_PROGRESS_ORDERS, NOW, seedConfig, seedOctober } from "@/lib/reports/test-support";
-import { documentFrameType, PRODUCTION_GROUPS } from "./classify";
+import { documentFrameType, isFoilColour, PRODUCTION_GROUPS } from "./classify";
 import { handleWeekPlan } from "./handler";
 import { readWeekPlanTables } from "./mdb";
 import { dayLabel, proposalBasis, weekPlanProposal } from "./batches";
-import { initialsOf, mergeOrder, mergeWeekPlans, orderFromDocument, portalWeekPlan, weekPlanFor } from "./portal";
+import { initialsOf, listLooksIncomplete, mergeOrder, mergeWeekPlans, orderFromDocument, portalWeekPlan, weekPlanFor } from "./portal";
 import { tables } from "./test-support";
-import type { WeekPlan } from "./types";
+import { weekPlanOrderSchema, type WeekPlan } from "./types";
 import {
   defaultPlanWeek,
   mondayOf,
@@ -266,7 +266,7 @@ describe("from the production lists", () => {
 
     // The planner's error (59079): "Topstyret" in 70 mm Industri. A 3E position without FSystem is typed TS; the list says DK.
     const industri = orderFromDocument(
-      { order_no: 58781, header: list.header, positions: [{ ...windows, quantity: 40, system: "70 mm Industri" }] },
+      { order_no: 58781, header: list.header, positions: [door, { ...windows, quantity: 40, system: "70 mm Industri" }] },
       null,
       DEFAULT_ELEMENT_TYPE_RULES,
       2648
@@ -275,7 +275,10 @@ describe("from the production lists", () => {
     noSystem.P_Technik = noSystem.P_Technik.map((t) => ({ ...t, FSystem: null }));
     const typedBy3e = readWeekPlanTables(noSystem, "Uge 48.MDB").orders[0];
     expect(typedBy3e.types).toContainEqual({ type: "TS", base: "TS", count: 4 });
-    expect(mergeOrder(industri, typedBy3e).types).toEqual([{ type: "DK", base: "DK", count: 40 }]);
+    expect(mergeOrder(industri, typedBy3e).types).toEqual([
+      { type: "DB SD", base: "ID", count: 1 },
+      { type: "DK", base: "DK", count: 40 },
+    ]);
 
     // A coupled bue/skrå position: one frame on the list, two in 3E. The list's one is counted, the difference kept.
     const coupled = mergeOrder(
@@ -289,10 +292,109 @@ describe("from the production lists", () => {
     const fallback = mergeOrder(empty, fromMdb);
     expect(fallback).toMatchObject({ types: fromMdb.types, elements: 5, welds: fromMdb.welds, lines: fromMdb.lines, source: "begge" });
     expect(fallback.elements3e).toBeUndefined();
+    expect(fallback.countedBy3e).toEqual({ listPositions: 0, positions3e: 2 });
+    expect(merged.countedBy3e).toBeUndefined();
 
     // An order only the 3E file has is kept whole.
     const only3e = mergeWeekPlans(portal, mdb).orders[1];
     expect(only3e).toEqual({ ...mdb.orders[1], source: "3e" });
+  });
+
+  it("does not let a list with fewer positions than 3E decide", () => {
+    const list = productionList(58781);
+    const [door, windows] = list.positions;
+    const fromMdb = readWeekPlanTables(tables(), "Uge 48.MDB").orders[0];
+    // Both count the positions that hold elements; a coupled element is one position in both.
+    expect(fromMdb.positions).toBe(2);
+    const whole = orderFromDocument({ order_no: 58781, header: list.header, positions: [door, windows] }, null, DEFAULT_ELEMENT_TYPE_RULES, 2648);
+    expect(whole.positions).toBe(2);
+    expect(listLooksIncomplete(whole, fromMdb)).toBe(false);
+
+    // Only the BS list is parsed so far: position 2 of the order's two.
+    const bsOnly = orderFromDocument(
+      { order_no: 58781, header: list.header, positions: [{ ...windows, bs: true }] },
+      null,
+      DEFAULT_ELEMENT_TYPE_RULES,
+      2648
+    );
+    expect(bsOnly).toMatchObject({ positions: 1, elements: 2 });
+    expect(listLooksIncomplete(bsOnly, fromMdb)).toBe(true);
+    const partial = mergeOrder(bsOnly, fromMdb);
+    // 3E's position figures, as for an order without a list, and the two counts for "Om udtrækket".
+    expect(partial).toMatchObject({
+      types: fromMdb.types,
+      elements: 5,
+      welds: fromMdb.welds,
+      lines: fromMdb.lines,
+      foil: "delvis",
+      positions: 2,
+      source: "begge",
+      countedBy3e: { listPositions: 1, positions3e: 2 },
+    });
+    expect(partial.elements3e).toBeUndefined();
+
+    // An order whose every position is bue/skrå (59046, 59052) has a BS list alone: as many positions as 3E, so it decides.
+    const allBs = mergeOrder(bsOnly, { ...fromMdb, positions: 1 });
+    expect(allBs.types).toEqual([{ type: "TS", base: "TS", count: 2, bs: true }]);
+    expect(allBs.countedBy3e).toBeUndefined();
+    // A coupled element: one position with two frames in 3E, one position on the list. More frames, not more positions.
+    const coupled = mergeOrder(bsOnly, { ...fromMdb, positions: 1, elements: 4 });
+    expect(coupled).toMatchObject({ elements: 2, elements3e: 4 });
+    // More positions on the list than in 3E is no sign of a missing one.
+    expect(mergeOrder(whole, { ...fromMdb, positions: 1 }).countedBy3e).toBeUndefined();
+    // A 3E plan posted without position counts (an older page): the rule as before.
+    const older = { ...fromMdb, positions: undefined };
+    expect(mergeOrder(bsOnly, older).types).toEqual(bsOnly.types);
+    // The posted plan carries the count, and none of the server's marks.
+    const posted = weekPlanOrderSchema.parse({ ...partial, source: undefined });
+    expect(posted.positions).toBe(2);
+    expect(posted).not.toHaveProperty("countedBy3e");
+    expect(posted).not.toHaveProperty("elements3e");
+  });
+
+  it("keeps the list's foil answer when the list read colours, also when it is none", () => {
+    const list = productionList(58781);
+    const [door, windows] = list.positions;
+    const fromMdb = readWeekPlanTables(tables(), "Uge 48.MDB").orders[0];
+    expect(fromMdb.foil).toBe("delvis");
+    // Every colour on the list is "Hvid": no foil, whatever 3E's colours say.
+    const white = orderFromDocument(
+      { order_no: 58781, header: list.header, positions: [door, { ...windows, frameColour: "Hvid", sashColour: "Hvid" }] },
+      null,
+      DEFAULT_ELEMENT_TYPE_RULES,
+      2648
+    );
+    expect(white.foil).toBeNull();
+    const merged = mergeOrder(white, fromMdb);
+    expect(merged.foil).toBeNull();
+    expect(merged.lines?.some((l) => isFoilColour(l.colour))).toBe(false);
+    // A list without colours cannot say: 3E's.
+    const bareDoor = { ...door, frameColour: undefined, sashColour: undefined };
+    const bareWindows = { ...windows, frameColour: undefined, sashColour: undefined };
+    const colourless = orderFromDocument(
+      { order_no: 58781, header: list.header, positions: [bareDoor, bareWindows] },
+      null,
+      DEFAULT_ELEMENT_TYPE_RULES,
+      2648
+    );
+    expect(colourless.foil).toBeNull();
+    expect(mergeOrder(colourless, fromMdb).foil).toBe("delvis");
+    // The list's foil when it has some.
+    const foiled = orderFromDocument({ order_no: 58781, header: list.header, positions: [windows] }, null, DEFAULT_ELEMENT_TYPE_RULES, 2648);
+    expect(mergeOrder(foiled, { ...fromMdb, positions: 1, foil: null }).foil).toBe("folie");
+  });
+
+  it("falls back to the list's handler and hours when 3E has none", () => {
+    const list = productionList(58781);
+    const fromList = { ...orderFromDocument({ order_no: 58781, ...list }, null, DEFAULT_ELEMENT_TYPE_RULES, 2648), hours: 6.5 };
+    const fromMdb = readWeekPlanTables(tables(), "Uge 48.MDB").orders[0];
+    // 3E's win when it has them.
+    expect(mergeOrder({ ...fromList, responsible: "mub" }, fromMdb)).toMatchObject({ responsible: "fbv", hours: 7.9 });
+    // A blank handler in 3E, and an export without PosZeit (hours 0).
+    expect(mergeOrder(fromList, { ...fromMdb, responsible: "", hours: 0 })).toMatchObject({ responsible: "fbv", hours: 6.5 });
+    expect(mergeOrder(fromList, { ...fromMdb, hours: null }).hours).toBe(6.5);
+    // A viewer's list has no hours: 3E's 0 stays.
+    expect(mergeOrder({ ...fromList, hours: null }, { ...fromMdb, hours: 0 }).hours).toBe(0);
   });
 
   it("puts the 3E file on top of the lists", () => {

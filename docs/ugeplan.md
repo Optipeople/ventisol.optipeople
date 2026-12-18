@@ -40,19 +40,30 @@ status and writes the workbook (`lib/weekplan/workbook.ts`). One
 
 ## Which source decides
 
-The production list decides, whenever the order has one (owner's decision,
-18-12-2026). `mergeOrder` in `lib/weekplan/portal.ts`:
+The production list decides, whenever the order has one that looks complete
+(owner's decision, 18-12-2026). `mergeOrder` in `lib/weekplan/portal.ts`:
 
 - **From the list**, everything derived from its positions: the element types
   with their bue/skrå marks, Elementer i alt, Svejs i alt, the foil read from
-  the colours (3E's when the list shows none), the positions without a known
-  type and the batch lines of Batchforslag. Also Pakkeinfo.
+  the colours, the positions without a known type and the batch lines of
+  Batchforslag. Also Pakkeinfo.
 - **From 3E**, what the lists do not print: Beløb, Batch nr., Fragt, Folie
-  godkendt, HTM, the free fields, the remark (free field 6; the list's notes
-  when it is empty), the week 3E plans the order in, loose panels, and
-  Timer: 3E's own Σ Stück × PosZeit, which is not made from the type counts,
-  so it stays 3E's. Kunde and Ansv. are 3E's too, as before.
+  godkendt, HTM, the free fields, the week 3E plans the order in and loose
+  panels.
+- **3E's first, the list's when 3E's is empty**: Timer (3E's own Σ Stück ×
+  PosZeit, which is not made from the type counts; the list's calculated time
+  when 3E's is 0 or missing, as from an export without `PosZeit`), Kunde,
+  Ansv. (the list's initials when 3E has a blank handler) and the remark (free
+  field 6; the list's notes when it is empty).
 - **Either**: Påklæ.
+
+**Foil.** The list's answer stands whenever the list decides and read at
+least one colour, also when the answer is "no foil". `foil` is null both for
+"no colours read" and for "colours read, none foiled", so `mergeOrder` tells
+the two apart by the list's batch lines (a line has a colour when one was
+read). 3E's colours are used only when the list read none. So the sheets
+cannot say "Delvis folie" from 3E while the batch lines, which are the
+list's, have no foiled colour.
 
 Why: every live list position carries a system (1,395 of 1,395), a 3E
 position may lack `FSystem`, and then "Topstyret" in 70 mm Industri came out
@@ -60,17 +71,44 @@ as TS instead of DK (59079, the planner's report). Only the lists know
 bue/skrå, and moving their frames into 3E's counts by type and number went
 wrong for a coupled position (one frame on the list, two in 3E).
 
-3E is the whole source only for an order without a list (and for one whose
-list has no countable position yet). Such an order has no bue/skrå frames,
-and a position without a system is typed as before Bente's rule (TS and TV as
-themselves, SH as DK): "Om udtrækket" names the orders that are only in the
-3E file and have positions without a system (`unitsWithoutSystem`, read from
-the batch lines the browser posts), so their type columns can be checked.
+**When the list does not decide.** A list covering part of the order would
+give types, elements and welds for that part under 3E's hours and amount for
+all of it. So the list does not decide when:
+
+- it has no countable position (not parsed yet), or
+- 3E has more element positions than it (`listLooksIncomplete`). Both sides
+  count the positions that hold elements (`positions` on the order: a list
+  position with an Antal and fields, a 3E position with a Stück and frames).
+  A coupled element is one position in both (the list prints it as one, 3E
+  keeps one position with a `P_Element` row per frame), so coupling gives
+  more frames, never more positions. More positions in 3E means the list
+  lacks some: typically only one of the order's two lists is parsed so far
+  (the BS list alone, covering position 2 of 3), or the order grew after the
+  list was printed. An order whose every position is bue/skrå (59046, 59052)
+  has a BS list alone with as many positions as 3E, and decides. The 3E count
+  comes with the plan the browser posts; a plan posted without it (an older
+  page still open) is not tested. The test is by construction, from how the
+  two sources store a coupled element; it is not yet checked against a real
+  week's file.
+
+Then the position figures are 3E's, as for an order without a list: no
+bue/skrå frames. The merged order carries `countedBy3e` (set on the server,
+never posted) with the two position counts, and "Om udtrækket" names it:
+"positioner på listen: 1, i 3E-filen: 3".
+
+3E is the whole source for an order without a list. Where the types are 3E's
+(`typedBy3e`: only in the 3E file, or in both with a list that did not
+decide), a position without a system is typed as before Bente's rule (TS and
+TV as themselves, SH as DK): "Om udtrækket" names those orders with their
+frames without a system (`unitsWithoutSystem`, read from the batch lines the
+browser posts), so their type columns can be checked.
 
 The list counts a coupled element as one frame, 3E every frame. So 3E's
-element count is kept on the merged order (`elements3e`), and "Om udtrækket"
-lists the orders where it differs from the list's: order, the list's count,
-3E's count.
+element count is kept on the merged order whose list decides (`elements3e`),
+and "Om udtrækket" lists the orders where it differs from the list's: order,
+the list's count, 3E's count. A higher 3E count is typically coupling;
+otherwise the order may have changed after the list was printed, or the list
+is not read completely, and the sheet says so.
 
 ## Where each column comes from
 
@@ -141,11 +179,13 @@ has no factor of its own, so its "Antal svejsninger pr. element" cell is empty.
 The 3E file has no known column for it, so an order read from the file alone
 has no bue/skrå frames. An order in both takes its types from the list, with
 the marks (see "Which source decides"), so nothing has to be moved in 3E's
-counts.
+counts. One whose list does not decide (it looks incomplete) is counted by 3E
+and has no bue/skrå frames either.
 
 A 3E position without a system (an older 3E export without `FSystem`) is
 typed as before the rule: TS and TV as themselves, SH as DK. That only shows
-on an order without a list.
+on an order whose types are 3E's: one without a list, or one whose list did
+not decide.
 
 ## Element types
 
@@ -243,7 +283,7 @@ Its input is each order's `lines`: elements by system, profile colour and
 door or window, with their welds (one per frame and one per sash, as BKS).
 The lists give them per position (`System`, `Karmfarve`, the frame type);
 the 3E file per position (`FSystem`, `P_Werkstoffe.Farbe1`, the frame
-types), used only for an order without a list. Either way a door is a frame whose type is a door (base ID, FD or
+types), used only for an order without a list or one whose list did not decide. Either way a door is a frame whose type is a door (base ID, FD or
 TD: the leading opening, as the type columns count it), so a turn and tilt
 window coupled with a terrace door is a window. An order without lines falls back to its element types:
 Danline and SV & SJV types give the system, the colour is unknown, and the

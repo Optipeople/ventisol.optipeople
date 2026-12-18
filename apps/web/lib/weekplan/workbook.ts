@@ -100,6 +100,14 @@ export function bsWelds(orders: readonly WeekPlanOrder[]): number {
  * of 18-12-2026 (TS and TV as themselves, a fixed frame as FK), so the types
  * of such an order may be wrong. 0 for a plan posted without lines.
  */
+/**
+ * True when the order's element types are 3E's: it is only in the 3E file, or
+ * in both with a list that did not decide (`mergeOrder`, `countedBy3e`).
+ */
+export function typedBy3e(order: Pick<WeekPlanOrder, "source" | "countedBy3e">): boolean {
+  return (order.source ?? "3e") === "3e" || order.countedBy3e !== undefined;
+}
+
 export function unitsWithoutSystem(order: Pick<WeekPlanOrder, "lines">): number {
   return (order.lines ?? []).filter((l) => !l.system?.trim()).reduce((n, l) => n + l.units, 0);
 }
@@ -388,15 +396,20 @@ export function infoLines(plan: WeekPlan, status: Map<number, ProductionStatus>,
     `${plan.orders.length} ordrer`,
     "",
     "Fra produktionslisterne: kunde, ordre, ansvarlig (initialer af sagsbehandlerens navn), pakkeinfo, elementtyper, elementer og",
-    "svejsninger (en pr. karm og en pr. ramme), timer (portalens kalkulerede tid pr. elementtype), bemærkningerne på positionerne",
-    "og folie: en todelt farve, ude/inde (\"Lightgrau/hvid\"), er folie. Folie når alle elementer er folierede, Delvis folie når nogle er.",
+    "svejsninger (en pr. karm og en pr. ramme), timer (portalens kalkulerede tid pr. elementtype, når 3E-filen ikke har ordrens timer),",
+    "bemærkningerne på positionerne og folie: en todelt farve, ude/inde (\"Lightgrau/hvid\"), er folie. Folie når alle elementer er folierede, Delvis folie når nogle er.",
     "Bue/Skrå/TAG (BKS) og Spec. (Kim): elementerne på ordrens BS-liste (bue/skrå). De tælles ikke i typekolonnerne, men i Kontor",
     "under deres type som før. TAG skrives stadig i hånden. Påklæ (Kim): x når en position har \"påklæbet sprosse\" i bemærkningen.",
     "Fra 3E-filen, når den er trukket ind: beløb (ordresum ekskl. moms), batch nr. (serienumre), fragtlinjen, folie godkendt",
     "(frit felt 2 eller 3 = ja), HTM (artikler fra leverandøren HTM, og frit felt 4, Partas), bemærkning (frit felt 6), alle frie",
     "felter på arket Frie felter og 3E's egne timer.",
     "Står en ordre begge steder, bestemmer produktionslisten alt, der tælles på positionerne: elementtyper, elementer i alt,",
-    "svejsninger, bue/skrå, folie ud fra farverne og batchforslagets linjer. 3E-filen lægger kun det til, listerne ikke har.",
+    "svejsninger, bue/skrå, folie ud fra farverne (3E-filens farver kun, når listen ingen farver har) og batchforslagets linjer.",
+    "Pakkeinfo er også listens. 3E-filen bestemmer resten: beløb, batch nr., fragt, folie godkendt, HTM, de frie felter og ugen.",
+    "Timer, kunde, ansvarlig og bemærkning er også 3E-filens, når den har dem: timerne er da 3E's egne og ikke portalens",
+    "kalkulerede tid. Er de tomme i 3E-filen (timer 0), bruges listens.",
+    "Ser listen ikke komplet ud (3E-filen har flere positioner end listen, eller listen har ingen læste positioner), tælles",
+    "ordren efter 3E-filen. Den står så nævnt nedenfor.",
     "En ordre, der kun står i 3E-filen, tælles helt efter 3E-filen; den kender ikke bue/skrå.",
     "Fra scanningerne: Prod. og Klar til afsendt.",
     "Batchforslag: et forslag til ugens batches og rækkefølge efter Bentes regler, ud fra system, farve, døre/vinduer og",
@@ -410,19 +423,33 @@ export function infoLines(plan: WeekPlan, status: Map<number, ProductionStatus>,
   }
   if (plan.fileName && portalOnly.length > 0) lines.push("", `Kun i produktionslisterne, ikke i 3E-filen: ${portalOnly.join(", ")}`);
   if (plan.fileName && mdbOnly.length > 0) lines.push("", `Kun i 3E-filen, ingen produktionsliste i portalen endnu: ${mdbOnly.join(", ")}`);
-  const noSystem = plan.orders.filter((o) => (o.source ?? "3e") === "3e" && unitsWithoutSystem(o) > 0);
+  const incomplete = plan.orders.filter((o) => o.countedBy3e !== undefined);
+  if (incomplete.length > 0) {
+    lines.push(
+      "",
+      "Står begge steder, men produktionslisten ser ikke komplet ud. Ordren er talt efter 3E-filen, og bue/skrå er ikke talt for sig. Kontrollér listen i portalen:"
+    );
+    for (const o of incomplete) {
+      const { listPositions, positions3e } = o.countedBy3e!;
+      const from3e = positions3e === null ? "" : `, i 3E-filen: ${positions3e}`;
+      lines.push(`  ${o.orderNo} ${o.customer}: positioner på listen: ${listPositions}${from3e}`);
+    }
+  }
+  const noSystem = plan.orders.filter((o) => typedBy3e(o) && unitsWithoutSystem(o) > 0);
   if (noSystem.length > 0) {
     lines.push(
       "",
-      "Kun i 3E-filen og med positioner uden system: elementtyperne kan være forkerte (f.eks. Topstyret talt som TS i stedet for DK). Kontrollér typekolonnerne:"
+      "Talt efter 3E-filen og med positioner uden system: elementtyperne kan være forkerte (f.eks. Topstyret talt som TS i stedet for DK). Kontrollér typekolonnerne:"
     );
-    for (const o of noSystem) lines.push(`  ${o.orderNo} ${o.customer}: ${unitsWithoutSystem(o)} elementer uden system`);
+    for (const o of noSystem) lines.push(`  ${o.orderNo} ${o.customer}: ${unitsWithoutSystem(o)} karme uden system`);
   }
   const counted = plan.orders.filter((o) => o.elements3e !== undefined && o.elements3e !== o.elements);
   if (counted.length > 0) {
     lines.push(
       "",
-      "Elementer i alt er ikke det samme i produktionslisten og 3E-filen (listens tal er brugt; listen tæller et koblet element som én karm, 3E-filen hver karm for sig):"
+      "Elementer i alt er ikke det samme i produktionslisten og 3E-filen (listens tal er brugt). Er 3E-filens tal højest, er det typisk",
+      "koblede elementer: listen tæller et koblet element som én karm, 3E-filen hver karm. Ellers kan ordren være ændret, efter",
+      "listen blev udskrevet, eller listen er ikke læst helt:"
     );
     for (const o of counted) lines.push(`  ${o.orderNo} ${o.customer}: listen ${o.elements}, 3E-filen ${o.elements3e}`);
   }

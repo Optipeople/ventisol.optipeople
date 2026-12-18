@@ -89,7 +89,8 @@ export interface WeekPlanOrder {
   freeFields: Record<string, string>;
   /**
    * Hours: 3E's Σ Stück × PosZeit, or from the portal the calculated time of
-   * the elements. Null when the role may not see calculated times.
+   * the elements. Null when the role may not see calculated times. An order
+   * in both has 3E's, and the list's when 3E has none (0).
    */
   hours: number | null;
   /** The series (batch) numbers of the positions, ascending. */
@@ -107,7 +108,23 @@ export interface WeekPlanOrder {
    * udtrækket" lists where they do. Set on the server, never posted.
    */
   elements3e?: number;
-  /** Frames counted by type. The list's whenever the order has one, else 3E's. */
+  /**
+   * The positions that hold elements: on a list those with an Antal and
+   * fields, in the 3E file those with a Stück and frames. A coupled element is
+   * one position in both, so a 3E count above the list's means the list lacks
+   * positions (`listLooksIncomplete`). Missing on a plan made before it was
+   * counted.
+   */
+  positions?: number;
+  /**
+   * On an order in both sources whose list did not decide (`mergeOrder`): it
+   * has no countable position, or 3E has more positions than it. The position
+   * figures are then 3E's. Holds the two position counts for "Om udtrækket";
+   * `positions3e` is null when the file was posted without them. Set on the
+   * server, never posted.
+   */
+  countedBy3e?: { listPositions: number; positions3e: number | null };
+  /** Frames counted by type. The list's when it decides (`mergeOrder`), else 3E's. */
   types: TypeCount[];
   /** The list: Σ Antal (one frame per position). 3E alone: Σ Stück × frames. */
   elements: number;
@@ -200,6 +217,7 @@ export const weekPlanOrderSchema = z.object({
   week: z.number().int().nullable(),
   unknown: z.array(text(200)).max(500),
   looseParts: z.number().int().min(0),
+  positions: z.number().int().min(0).max(100_000).optional(),
   lines: z
     .array(
       z.object({

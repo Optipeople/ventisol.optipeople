@@ -169,6 +169,7 @@ export function readWeekPlanTables(tables: WeekPlanTables, fileName: string | nu
     const batches = new Set<number>();
     let minutes = 0;
     let elementCount = 0;
+    let positionCount = 0;
     let welds = 0;
     let looseParts = 0;
     let freight: string | null = null;
@@ -200,6 +201,8 @@ export function readWeekPlanTables(tables: WeekPlanTables, fileName: string | nu
       const frames = (framesOf.get(position) ?? []).sort((a, b) => num(a.Ez) - num(b.Ez));
       if (frames.length === 0) continue;
       elementCount += pieces * frames.length;
+      // A coupled element is one position here, with a frame each: counted once, as the list prints it.
+      if (pieces > 0) positionCount += 1;
       welds += pieces * (frames.length + Math.max(0, Math.round(num(t.AnzFlg))));
       if (foiledPosition.get(position)) foiled += pieces * frames.length;
       else plain += pieces * frames.length;
@@ -266,6 +269,7 @@ export function readWeekPlanTables(tables: WeekPlanTables, fileName: string | nu
       week: weekRaw > 0 ? weekRaw : null,
       unknown: [...new Set(unknown)].slice(0, 500),
       looseParts: Math.round(looseParts),
+      positions: positionCount,
       lines: planLines.slice(0, 500),
     });
   }

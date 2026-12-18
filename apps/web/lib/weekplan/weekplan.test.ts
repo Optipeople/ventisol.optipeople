@@ -19,9 +19,10 @@ import {
   type PositionFacts,
 } from "./classify";
 import { readWeekPlanTables, splitYearWeek } from "./mdb";
+import { mergeOrder } from "./portal";
 import { tables } from "./test-support";
 import { ELEMENT_TYPES, type ElementType } from "./types";
-import { bsWelds, columnLetter, infoLines, unitsWithoutSystem, productionText, weekPlanFileName, weekPlanWorkbook } from "./workbook";
+import { bsWelds, columnLetter, infoLines, typedBy3e, unitsWithoutSystem, productionText, weekPlanFileName, weekPlanWorkbook } from "./workbook";
 
 const facts = (firstLine: string, system: string, secondLine = "", typeNumber: string | null = null): PositionFacts => ({
   firstLine,
@@ -407,17 +408,46 @@ describe("workbook", () => {
     expect(differs.some((l) => l.startsWith("Elementer i alt er ikke det samme i produktionslisten og 3E-filen"))).toBe(true);
     expect(differs).toContain("  58781 Kongerslev Trælast Aps: listen 3, 3E-filen 5");
     expect(differs.some((l) => l.startsWith("  58782"))).toBe(false);
+    // The text does not call every difference coupling: the order may have changed, or the list is not read completely.
+    const differsText = differs.join(" ");
+    expect(differsText).toContain("Er 3E-filens tal højest, er det typisk koblede elementer");
+    expect(differsText).toContain("Ellers kan ordren være ændret, efter listen blev udskrevet, eller listen er ikke læst helt:");
     // An order only in the 3E file with positions without a system: its types may be wrong.
     const bare = tables();
     bare.P_Technik = bare.P_Technik.map((t) => (t.Position === 1 ? { ...t, FSystem: null } : t));
     const barePlan = readWeekPlanTables(bare, "Uge 48.MDB");
     expect(unitsWithoutSystem(barePlan.orders[0])).toBe(4);
     const warned = infoLines(barePlan, new Map(), "Dannet");
-    expect(warned.some((l) => l.startsWith("Kun i 3E-filen og med positioner uden system"))).toBe(true);
-    expect(warned).toContain("  58781 Kongerslev Trælast Aps: 4 elementer uden system");
-    // In both sources the list decides the types, so there is nothing to warn about.
-    const listed = infoLines({ ...barePlan, orders: [{ ...barePlan.orders[0], source: "begge" }] }, new Map(), "Dannet");
-    expect(listed.join("\n")).not.toContain("uden system");
+    expect(warned.some((l) => l.startsWith("Talt efter 3E-filen og med positioner uden system"))).toBe(true);
+    // The line counts frames (4 pieces of one frame), so it says karme.
+    expect(warned).toContain("  58781 Kongerslev Trælast Aps: 4 karme uden system");
+    expect(warned.join("\n")).not.toContain("ser ikke komplet ud");
+    // In both sources with a list that decides: the types are the list's (every list position has a system), nothing to warn about.
+    const bareOrder = barePlan.orders[0];
+    const fromList = { ...bareOrder, source: "portal" as const, lines: [{ system: "DANLINE", colour: "Hvid", door: false, units: 5, welds: 10 }] };
+    const decided = mergeOrder(fromList, bareOrder);
+    expect(decided.countedBy3e).toBeUndefined();
+    expect(typedBy3e(decided)).toBe(false);
+    expect(infoLines({ ...barePlan, orders: [decided] }, new Map(), "Dannet").join("\n")).not.toContain("uden system");
+    // In both, but the list did not decide (here: fewer positions than 3E): the types are 3E's, so the warning stands.
+    const undecided = mergeOrder({ ...fromList, positions: 1 }, bareOrder);
+    expect(typedBy3e(undecided)).toBe(true);
+    const fellBack = infoLines({ ...barePlan, orders: [undecided] }, new Map(), "Dannet");
+    expect(fellBack).toContain("  58781 Kongerslev Trælast Aps: 4 karme uden system");
+    // And the order is named with the two position counts.
+    expect(fellBack.some((l) => l.startsWith("Står begge steder, men produktionslisten ser ikke komplet ud."))).toBe(true);
+    expect(fellBack).toContain("  58781 Kongerslev Trælast Aps: positioner på listen: 1, i 3E-filen: 2");
+    // A list without a countable position, against a file posted without position counts.
+    const olderOrder = { ...bareOrder, positions: undefined };
+    const emptyList = mergeOrder({ ...fromList, elements: 0, positions: 0 }, olderOrder);
+    expect(infoLines({ ...barePlan, orders: [emptyList] }, new Map(), "Dannet")).toContain(
+      "  58781 Kongerslev Trælast Aps: positioner på listen: 0"
+    );
+    // The rule as the sheet states it: 3E's hours, customer, handler and remark win for an order in both.
+    const rule = lines.join(" ");
+    expect(rule).not.toContain("lægger kun det til");
+    expect(rule).toContain("Timer, kunde, ansvarlig og bemærkning er også 3E-filens, når den har dem");
+    expect(rule).toContain("timer (portalens kalkulerede tid pr. elementtype, når 3E-filen ikke har ordrens timer)");
     // No en or em dashes in any text (docs/portal-architecture.md).
     expect(lines.join("\n")).not.toMatch(new RegExp("[\\u2013\\u2014]"));
   });

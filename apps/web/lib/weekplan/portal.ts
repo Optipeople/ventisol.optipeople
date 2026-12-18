@@ -2,8 +2,8 @@
 // the delivery week (rpt.week_plan_documents), typed by their opening
 // functions, with hours from the calculated times. The 3E database (.MDB) is
 // optional on top: it adds what the lists do not print (mergeWeekPlans). What
-// is counted on the positions is the list's whenever the order has one; 3E
-// decides it only for an order without a list. Docs: docs/ugeplan.md.
+// is counted on the positions is the list's whenever the order has a list that
+// looks complete; else 3E decides it. Docs: docs/ugeplan.md.
 
 import { withUser, type Claims, type Db } from "@/lib/db";
 import { classifyElementType, type ElementTypeRule } from "@/lib/orderdoc/element-types";
@@ -76,6 +76,7 @@ export function orderFromDocument(
   // Each position's note as one text: "påklæbet sprosse" may wrap between two lines.
   const positionNotes: string[] = [];
   let elements = 0;
+  let positionCount = 0;
   let welds = 0;
   let seconds = 0;
   let foiled = 0;
@@ -94,6 +95,7 @@ export function orderFromDocument(
     if (quantity === 0 || fields.length === 0) continue;
 
     elements += quantity;
+    positionCount += 1;
     if (typeof p.frameColour === "string" || typeof p.sashColour === "string") coloured = true;
     if (isFoilColour(p.frameColour) || isFoilColour(p.sashColour)) foiled += quantity;
     else plain += quantity;
@@ -155,6 +157,7 @@ export function orderFromDocument(
     week,
     unknown: [...new Set(unknown)].slice(0, 500),
     looseParts: 0,
+    positions: positionCount,
     source: "portal",
     lines: lines.slice(0, 500),
   };
@@ -196,9 +199,9 @@ export function loadPortalWeekPlan(claims: Claims, year: number, week: number): 
 
 /**
  * The portal's plan with the 3E database's on top. An order in both is merged
- * by mergeOrder: the list decides what is counted on the positions, 3E adds
- * what the lists do not print. Orders only one of them has are kept as they
- * are, so 3E is the whole source for an order without a list.
+ * by mergeOrder: the list decides what is counted on the positions (unless it
+ * looks incomplete), 3E the rest. Orders only one of them has are kept as
+ * they are, so 3E is the whole source for an order without a list.
  */
 export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan {
   if (!mdb) return portal;
@@ -219,31 +222,63 @@ export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan
 }
 
 /**
+ * True when the 3E file has more element positions than the order's list.
+ * Both count a coupled element as one position (the list prints it as one,
+ * 3E keeps it as one position with a frame each), so a higher 3E count is not
+ * coupling: the list lacks positions. Typically only one of the order's two
+ * lists is parsed so far (the BS list alone, covering position 2 of 3), or
+ * the order grew after the list was printed. An order whose every position is
+ * bue/skrå has the same count in both and is not caught. False when either
+ * side came without a position count.
+ */
+export function listLooksIncomplete(
+  list: Pick<WeekPlanOrder, "positions">,
+  mdb: Pick<WeekPlanOrder, "positions">
+): boolean {
+  return list.positions !== undefined && mdb.positions !== undefined && mdb.positions > list.positions;
+}
+
+/**
  * One order that has both a production list (`p`) and a row in the 3E file
  * (`m`). The list decides everything derived from its positions: the element
  * types with their bue/skrå marks, the element count, the welds, the foil
  * read from the colours, the positions without a known type and the batch
  * lines. Every live list position carries a system, which a 3E position may
  * lack (then "Topstyret" in 70 mm Industri came out as TS, not DK), and only
- * the lists know bue/skrå. 3E adds what the lists do not print: amount,
- * batch numbers, freight, foil approval, HTM, the free fields, the remark
- * (free field 6), its own hours (Σ Stück × PosZeit, not made from the type
- * counts), its week and its loose panels.
+ * the lists know bue/skrå.
+ *
+ * 3E decides the rest. Only it has amount, batch numbers, freight, foil
+ * approval, HTM, the free fields, its week and its loose panels. It also wins
+ * where both have a value: the hours (its own Σ Stück × PosZeit, not made
+ * from the type counts), the customer, the handler's initials and the remark
+ * (free field 6). Where 3E's is empty the list's is used: no remark, a blank
+ * handler, hours 0 (an export without PosZeit).
  *
  * The list counts a coupled element as one frame and 3E every frame, so 3E's
  * element count is kept in `elements3e` for "Om udtrækket" to compare.
  *
- * A list with no countable position (not parsed yet) decides nothing: then
- * the position figures are 3E's, as for an order without a list.
+ * The list does not decide when it has no countable position (not parsed
+ * yet) or when 3E has more positions than it (`listLooksIncomplete`): its
+ * types would cover part of the order under 3E's hours and amount for all of
+ * it. Then the position figures are 3E's, as for an order without a list,
+ * and `countedBy3e` says so with the two position counts.
+ *
+ * Foil: the list's answer stands whenever it decides and read a colour, also
+ * when the answer is "none" (null). 3E's is used only when the list read no
+ * colour, so the sheets cannot say foil where the batch lines have none.
  */
 export function mergeOrder(p: WeekPlanOrder, m: WeekPlanOrder): WeekPlanOrder {
-  const counted = p.elements > 0 ? p : m;
+  const listDecides = p.elements > 0 && !listLooksIncomplete(p, m);
+  const counted = listDecides ? p : m;
+  const listReadColours = listDecides && (p.lines ?? []).some((l) => l.colour !== null);
   return {
     orderNo: p.orderNo,
-    // In both, 3E's first, as before.
+    // In both, 3E's first; the list's when 3E's is empty.
     customer: m.customer || p.customer,
-    responsible: m.responsible,
+    responsible: m.responsible || p.responsible,
     remark: m.remark ?? p.remark,
+    // 3E's own hours; an export without PosZeit gives 0, then the list's calculated time (null for a viewer).
+    hours: m.hours || (p.hours ?? m.hours),
     // 3E has no package info: the list's.
     packageInfo: m.packageInfo ?? p.packageInfo ?? null,
     // "Påklæbet sprosse" in either: the list's position notes, 3E's free field 6 and position texts.
@@ -253,19 +288,21 @@ export function mergeOrder(p: WeekPlanOrder, m: WeekPlanOrder): WeekPlanOrder {
     foilApproved: m.foilApproved,
     htm: m.htm,
     freeFields: m.freeFields,
-    hours: m.hours,
     batches: m.batches,
     freight: m.freight,
     week: m.week,
     looseParts: m.looseParts,
-    // Counted on the positions: the list's.
+    // Counted on the positions: the list's when it decides, else 3E's.
     types: counted.types,
     elements: counted.elements,
     welds: counted.welds,
     unknown: counted.unknown,
-    foil: counted.foil ?? m.foil ?? p.foil,
+    positions: counted.positions,
+    foil: listReadColours ? p.foil : (m.foil ?? p.foil),
     lines: counted.lines?.length ? counted.lines : m.lines,
-    ...(counted === p ? { elements3e: m.elements } : {}),
+    ...(listDecides
+      ? { elements3e: m.elements }
+      : { countedBy3e: { listPositions: p.positions ?? 0, positions3e: m.positions ?? null } }),
     source: "begge",
   };
 }
