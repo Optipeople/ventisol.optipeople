@@ -206,6 +206,7 @@ export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan
       continue;
     }
     fromMdb.delete(p.orderNo);
+    const bs = carryBsCounts(m.types, p.types);
     orders.push({
       ...m,
       remark: m.remark ?? p.remark,
@@ -216,7 +217,8 @@ export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan
       packageInfo: m.packageInfo ?? p.packageInfo ?? null,
       gluedBars: Boolean(m.gluedBars || p.gluedBars),
       // The 3E file does not say which frames are bue/skrå: the lists' BS positions are moved in its counts.
-      types: carryBsCounts(m.types, p.types),
+      types: bs.types,
+      ...(bs.unplaced > 0 ? { bsUnplaced: bs.unplaced } : {}),
       // An older 3E export without systems or colours: the list's.
       lines: m.lines?.length && m.lines.some((l) => l.colour) ? m.lines : p.lines?.length ? p.lines : m.lines,
       source: "begge",
@@ -231,19 +233,36 @@ export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan
  * 3E's counts with the lists' bue/skrå frames marked. The 3E file does not say
  * which frames are arched or sloped (no column for it is known), the lists do
  * (the BS list). For each type the lists mark as bue/skrå, that many of 3E's
- * frames of the same type are moved to a bue/skrå entry; never more than 3E
- * has of the type. 3E counts that already carry the mark are kept as they are.
+ * frames of the same type (and base, else type alone) are moved to a bue/skrå
+ * entry; never more than 3E has. `unplaced` is how many of the lists' bue/skrå
+ * frames found no 3E frame of their type (3E typed them otherwise: a Scan type,
+ * a coupled element frame by frame); "Om udtrækket" lists them. 3E counts that
+ * already carry the mark are kept as they are.
  */
-export function carryBsCounts(mdbTypes: TypeCount[], portalTypes: TypeCount[] | undefined): TypeCount[] {
-  if (!portalTypes || mdbTypes.some((t) => t.bs)) return mdbTypes;
+export function carryBsCounts(
+  mdbTypes: TypeCount[],
+  portalTypes: TypeCount[] | undefined
+): { types: TypeCount[]; unplaced: number } {
+  if (!portalTypes || mdbTypes.some((t) => t.bs)) return { types: mdbTypes, unplaced: 0 };
   const result = mdbTypes.map((t) => ({ ...t }));
+  let unplaced = 0;
   for (const bs of portalTypes.filter((t) => t.bs && t.count > 0)) {
-    const plain = result.find((t) => t.type === bs.type && !t.bs);
-    if (!plain) continue;
-    const moved = Math.min(plain.count, bs.count);
-    if (moved === 0) continue;
-    plain.count -= moved;
-    result.push({ type: plain.type, base: plain.base, count: moved, bs: true });
+    let left = bs.count;
+    const candidates = [
+      ...result.filter((t) => t.type === bs.type && t.base === bs.base && !t.bs),
+      ...result.filter((t) => t.type === bs.type && t.base !== bs.base && !t.bs),
+    ];
+    for (const plain of candidates) {
+      const moved = Math.min(plain.count, left);
+      if (moved === 0) continue;
+      plain.count -= moved;
+      left -= moved;
+      const marked = result.find((t) => t.type === plain.type && t.base === plain.base && t.bs);
+      if (marked) marked.count += moved;
+      else result.push({ type: plain.type, base: plain.base, count: moved, bs: true });
+      if (left === 0) break;
+    }
+    unplaced += left;
   }
-  return result.filter((t) => t.count > 0);
+  return { types: result.filter((t) => t.count > 0), unplaced };
 }

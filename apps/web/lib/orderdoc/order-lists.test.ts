@@ -127,5 +127,7 @@ describe("the SQL helpers", () => {
     const stripped = (merged as unknown[]).map((p) => (p && typeof p === "object" ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== "bs")) : p));
     expect(stripped).toEqual(mergeBsPositions(list as { number: number }[], bs as { number: number }[]));
     expect(await value<unknown[]>("rpt.merged_positions(null, '{}'::jsonb)")).toEqual([]);
+    // A list position without a number is never marked, though a BS position without one matches it.
+    expect(await value<unknown[]>("rpt.merged_positions('[{\"quantity\": 1}]'::jsonb, '[{\"quantity\": 2}]'::jsonb)")).toEqual([{ quantity: 1 }]);
   });
 });

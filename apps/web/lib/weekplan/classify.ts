@@ -84,7 +84,7 @@ const INTERIOR_DOOR = /^indv\.? ?dør|^indvendig dør/;
 
 /**
  * A horse box window ("Hesteboks greb udv VU"). Ventisol, 27-11-2026: it is a window, not a door.
- * Read as a side hung sash, which outside Danline is the type DK.
+ * Read as a side hung sash: DK in Softline and 70 mm Industri, SV in the stable window system.
  */
 const HORSE_BOX = /^hesteboks/;
 
@@ -163,16 +163,17 @@ export function frameType(parts: Part[], facts: PositionFacts): FrameType | null
     // Bente, 18-12-2026: "DK er vinduer med en ramme, drej-kip, topstyret, sidehængt og kip i System:
     // Softline eller 70 mm Industri." A top hung, side hung or top swing sash is a Danline type only in
     // Danline; in the stable window system it is a stable window (BKS's SV columns are that system,
-    // Bente's note on the sheet); elsewhere (Softline, 70 mm Industri) it is DK.
+    // Bente's note on the sheet); elsewhere (Softline, 70 mm Industri) it is DK. A position without a
+    // system (an older 3E export) is typed as before the rule: TS and TV as themselves, SH as DK.
     case "TS":
-      if (danline) return { type: db("TS", "DB TS"), base: "TS" };
+      if (danline || !system) return { type: db("TS", "DB TS"), base: "TS" };
       return svSystem ? { type: "SV", base: "SV" } : { type: db("DK", "DB DK"), base: "DK" };
     case "SH":
       if (danline) return { type: db("SH", "DB SH"), base: "SH" };
       return svSystem ? { type: "SV", base: "SV" } : { type: db("DK", "DB DK"), base: "DK" };
     case "TV":
       // A top swing window ("Topvende": the sash turns right round).
-      if (danline) return { type: "TV", base: "DK" };
+      if (danline || !system) return { type: "TV", base: "DK" };
       return svSystem ? { type: "SV", base: "SV" } : { type: db("DK", "DB DK"), base: "DK" };
     case "KS":
       // A tilt and slide door ("Kip / skydedør": the sash slides over the fixed light beside it).
@@ -329,9 +330,10 @@ export function foilText(o: { foilApproved: boolean; foil: "folie" | "delvis" | 
 /**
  * Kim's "Påklæ": the order has glued-on glazing bars when a position's remark
  * says "påklæbet sprosse" ("Påklæbet sprosse monteret fra fabrik", "påklæbet
- * sprosse udv. & indv.", also "påklæbede sprosser"). Case does not matter.
+ * sprosse udv. & indv.", also "påklæbede sprosser", "påklæbet 55 mm sprosse",
+ * "sprosser påklæbet"). Case does not matter.
  */
-export const GLUED_BARS = /påklæbe\S*\s+sprosse/iu;
+export const GLUED_BARS = /påklæbe[^.\n]{0,20}sprosse|sprosse[^.\n]{0,20}påklæbe/iu;
 
 /** True when any of `texts` says "påklæbet sprosse". */
 export function hasGluedBars(texts: Iterable<string | null | undefined>): boolean {

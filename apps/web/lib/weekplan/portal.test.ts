@@ -113,8 +113,9 @@ describe("from the production lists", () => {
     // Orders 58859 and 58579: counted as SD for now.
     expect(t(["Indv. dør venstre wc"], "70 mm Industri")).toBe("SD");
     expect(t(["Indv. dør venstre hængt"], "70 mm Industri")).toBe("SD");
-    // Order 58725. Bente, 27-11-2026: a horse box is a window, not a door.
+    // Order 58725. Bente, 27-11-2026: a horse box is a window, not a door. In the stable window system a stable window.
     expect(t(["Hesteboks greb udv VU"], "70 mm Industri")).toBe("DK");
+    expect(t(["Hesteboks greb udv VU"], "70 mm SV & SJV")).toBe("SV");
     expect(t(["Montageskinne"], "SOFTLINE")).toBeNull();
   });
 
@@ -209,26 +210,41 @@ describe("from the production lists", () => {
       { type: "TS" as const, base: "TS" as const, count: 4 },
       { type: "TD" as const, base: "TD" as const, count: 1 },
     ];
-    expect(carryBsCounts(mdb, [{ type: "TS", base: "TS", count: 2, bs: true }])).toEqual([
-      { type: "TS", base: "TS", count: 2 },
-      { type: "TD", base: "TD", count: 1 },
-      { type: "TS", base: "TS", count: 2, bs: true },
-    ]);
-    // Never more than 3E has of the type; a type 3E does not have moves nothing.
+    expect(carryBsCounts(mdb, [{ type: "TS", base: "TS", count: 2, bs: true }])).toEqual({
+      types: [
+        { type: "TS", base: "TS", count: 2 },
+        { type: "TD", base: "TD", count: 1 },
+        { type: "TS", base: "TS", count: 2, bs: true },
+      ],
+      unplaced: 0,
+    });
+    // Never more than 3E has of the type; a type 3E does not have moves nothing, and both are counted as unplaced.
     expect(
       carryBsCounts(mdb, [
         { type: "TD", base: "TD", count: 3, bs: true },
         { type: "FK", base: "FK", count: 1, bs: true },
       ])
-    ).toEqual([
-      { type: "TS", base: "TS", count: 4 },
-      { type: "TD", base: "TD", count: 1, bs: true },
+    ).toEqual({
+      types: [
+        { type: "TS", base: "TS", count: 4 },
+        { type: "TD", base: "TD", count: 1, bs: true },
+      ],
+      unplaced: 3,
+    });
+    // The same type with two bases (FD/ID as ID and as FD): the lists' base first, then the other.
+    const doors = [
+      { type: "FD/ID" as const, base: "ID" as const, count: 1 },
+      { type: "FD/ID" as const, base: "FD" as const, count: 2 },
+    ];
+    expect(carryBsCounts(doors, [{ type: "FD/ID", base: "FD", count: 3, bs: true }]).types).toEqual([
+      { type: "FD/ID", base: "FD", count: 2, bs: true },
+      { type: "FD/ID", base: "ID", count: 1, bs: true },
     ]);
     // Nothing to move, or 3E already says: as it is.
-    expect(carryBsCounts(mdb, [{ type: "TS", base: "TS", count: 2 }])).toEqual(mdb);
-    expect(carryBsCounts(mdb, undefined)).toBe(mdb);
+    expect(carryBsCounts(mdb, [{ type: "TS", base: "TS", count: 2 }]).types).toEqual(mdb);
+    expect(carryBsCounts(mdb, undefined).types).toBe(mdb);
     const marked = [...mdb, { type: "TS" as const, base: "TS" as const, count: 1, bs: true }];
-    expect(carryBsCounts(marked, [{ type: "TD", base: "TD", count: 1, bs: true }])).toBe(marked);
+    expect(carryBsCounts(marked, [{ type: "TD", base: "TD", count: 1, bs: true }]).types).toBe(marked);
 
     // Through the merge: the lists' order 58781 has two bue/skrå TS windows and påklæbet sprosse.
     const list = productionList(58781);
@@ -253,6 +269,12 @@ describe("from the production lists", () => {
       { type: "TD", base: "TD", count: 1 },
       { type: "TS", base: "TS", count: 2, bs: true },
     ]);
+    expect(merged.orders[0].bsUnplaced).toBeUndefined();
+    // 3E typed the frames otherwise (a Scan type): the lists' bue/skrå frames are reported, not lost silently.
+    const scan: WeekPlan = { ...portal, orders: [{ ...portal.orders[0], types: [{ type: "T26", base: "T", count: 2, bs: true }] }] };
+    const odd = mergeWeekPlans(scan, readWeekPlanTables(tables(), "Uge 48.MDB")).orders[0];
+    expect(odd.bsUnplaced).toBe(2);
+    expect(odd.types.every((t) => !t.bs)).toBe(true);
   });
 
   it("puts the 3E file on top of the lists", () => {

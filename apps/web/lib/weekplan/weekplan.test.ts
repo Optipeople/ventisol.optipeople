@@ -104,6 +104,12 @@ describe("classify", () => {
     expect(typeOf(facts("BH", "70 mm Industri"))).toBe("DK");
     // In the stable window system a sash is a stable window, never D/K and never Danline.
     for (const line of ["TS", "SH", "TV"]) expect(typeOf(facts(line, "70 mm SV & SJV")), line).toBe("SV");
+    // No system (an older 3E export): typed as before the rule, so nothing moves to DK on a guess.
+    const noSystem = (line: string) => frameType(parseParts(line), { firstLine: line, secondLine: "", system: null, typeNumber: null })?.type;
+    expect(noSystem("TS")).toBe("TS");
+    expect(noSystem("TS / TS")).toBe("DB TS");
+    expect(noSystem("TV")).toBe("TV");
+    expect(noSystem("SH")).toBe("DK");
   });
 
   it("reads påklæbet sprosse from a remark, whatever the case", () => {
@@ -111,7 +117,11 @@ describe("classify", () => {
     expect(hasGluedBars(["Hvid pvc 116 mm karm med 55 mm", "påklæbet sprosse udv. & indv."])).toBe(true);
     expect(hasGluedBars(["PÅKLÆBET  SPROSSE"])).toBe(true);
     expect(hasGluedBars(["Tilbudt med 55 mm påklæbede sprosser"])).toBe(true);
+    expect(hasGluedBars(["påklæbet 55 mm sprosse"])).toBe(true);
+    expect(hasGluedBars(["Sprosser påklæbet fra fabrik"])).toBe(true);
     expect(hasGluedBars(["Sprosser mellem glas", null, undefined])).toBe(false);
+    // Not across a sentence: a remark about sprosser and another about something påklæbet.
+    expect(hasGluedBars(["Sprosser mellem glas. Påklæbet folie udvendig"])).toBe(false);
     expect(hasGluedBars([])).toBe(false);
   });
 
@@ -343,6 +353,10 @@ describe("workbook", () => {
     expect(lines.at(-1)).toBe("Ikke set i produktionen endnu: 58781, 58790");
     expect(lines.some((l) => l.startsWith("Bue/Skrå/TAG (BKS) og Spec. (Kim): elementerne på ordrens BS-liste"))).toBe(true);
     expect(lines.join("\n")).not.toContain("påklædning");
+    expect(lines.join("\n")).not.toContain("Bue/skrå fra BS-listen");
+    const odd = infoLines({ ...plan, orders: [{ ...plan.orders[0], bsUnplaced: 2 }] }, new Map(), "Dannet");
+    expect(odd).toContain("  58781 Kongerslev Trælast Aps: 2 elementer");
+    expect(odd.some((l) => l.startsWith("Bue/skrå fra BS-listen, som ikke kunne placeres i 3E-filens tal"))).toBe(true);
     // No en or em dashes in any text (docs/portal-architecture.md).
     expect(lines.join("\n")).not.toMatch(new RegExp("[\\u2013\\u2014]"));
   });

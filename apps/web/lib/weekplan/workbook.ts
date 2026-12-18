@@ -390,6 +390,11 @@ export function infoLines(plan: WeekPlan, status: Map<number, ProductionStatus>,
     lines.push("", "Positioner uden kendt elementtype (talt med i elementer i alt, ikke i typekolonnerne):");
     for (const o of unknown) for (const u of o.unknown) lines.push(`  ${o.orderNo}: ${u}`);
   }
+  const unplaced = plan.orders.filter((o) => (o.bsUnplaced ?? 0) > 0);
+  if (unplaced.length > 0) {
+    lines.push("", "Bue/skrå fra BS-listen, som ikke kunne placeres i 3E-filens tal (3E typer dem anderledes); ret Bue/Skrå/TAG og Spec. i hånden:");
+    for (const o of unplaced) lines.push(`  ${o.orderNo} ${o.customer}: ${o.bsUnplaced} elementer`);
+  }
   const unseen = plan.orders.filter((o) => !status.has(o.orderNo)).map((o) => o.orderNo);
   if (unseen.length > 0) lines.push("", `Ikke set i produktionen endnu: ${unseen.join(", ")}`);
   return lines;

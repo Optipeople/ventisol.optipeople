@@ -100,8 +100,14 @@ are unchanged. TAG is still typed by hand.
 
 The 3E file has no known column for it, so an order read from the file alone
 has no bue/skrå frames. For an order in both, `carryBsCounts` moves the
-lists' bue/skrå frames in 3E's counts, type by type and never more than 3E
-has of the type. Not checked against a real 3E export yet.
+lists' bue/skrå frames in 3E's counts, type by type (the lists' base first)
+and never more than 3E has of the type. Frames 3E typed otherwise (a Scan
+type, a coupled element frame by frame) are not moved; their number is
+`bsUnplaced` and "Om udtrækket" lists them, to be put in Bue/Skrå/TAG and
+Spec. by hand. Not checked against a real 3E export yet.
+
+A position without a system (an older 3E export without `FSystem`) is typed
+as before the rule: TS and TV as themselves, SH as DK.
 
 ## Element types
 

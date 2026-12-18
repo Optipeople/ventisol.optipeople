@@ -2,7 +2,8 @@
 -- elements has them on its BS list (lib/orderdoc/order-lists.ts), so a position
 -- on the newest BS list is a bue/skrå position. rpt.merged_positions marks it
 -- with "bs": true (a position in both files keeps the list's data and gets the
--- mark), and rpt.week_plan_documents passes the mark on. Bente Sørensen,
+-- mark; a list position without a number is never marked), and
+-- rpt.week_plan_documents passes the mark on. Bente Sørensen,
 -- 18-12-2026: BKS counts them in Bue/Skrå/TAG and Kim in Spec., not in the
 -- type columns. Everything else as 20261127100000_bs_positions.sql.
 
@@ -35,6 +36,7 @@ as $$
   select coalesce(jsonb_agg(x.value order by x.source, x.ordinality), '[]'::jsonb)
     from (select 0 as source,
                  case when jsonb_typeof(l.value) = 'object'
+                       and l.value ? 'number'
                        and exists (
                              select 1 from b_all
                               where coalesce(l.value ->> 'number', '') = coalesce(b_all.value ->> 'number', '')

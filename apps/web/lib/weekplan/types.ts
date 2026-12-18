@@ -100,6 +100,12 @@ export interface WeekPlanOrder {
   packageInfo?: string | null;
   /** A position's remark says "påklæbet sprosse" (glued-on glazing bars): Kim's "Påklæ" gets an x. */
   gluedBars?: boolean;
+  /**
+   * Bue/skrå frames of the lists that found no frame of their type in the 3E
+   * file's counts (an order in both sources, `carryBsCounts`). Set on the
+   * server; "Om udtrækket" lists them.
+   */
+  bsUnplaced?: number;
   /** Frames counted by type. */
   types: TypeCount[];
   /** Σ Stück × frames. */
@@ -186,6 +192,7 @@ export const weekPlanOrderSchema = z.object({
   freight: text(500).nullable(),
   packageInfo: text(500).nullable().default(null),
   gluedBars: z.boolean().optional(),
+  bsUnplaced: z.number().int().min(0).optional(),
   // One entry per type and base, and one more each for the bue/skrå frames.
   types: z.array(typeCount).max(ELEMENT_TYPES.length * FRAME_BASES.length * 2),
   elements: z.number().int().min(0),
