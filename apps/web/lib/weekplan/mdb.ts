@@ -201,8 +201,8 @@ export function readWeekPlanTables(tables: WeekPlanTables, fileName: string | nu
       const frames = (framesOf.get(position) ?? []).sort((a, b) => num(a.Ez) - num(b.Ez));
       if (frames.length === 0) continue;
       elementCount += pieces * frames.length;
-      // One position however many frames it holds. The list prints a sub-position per frame of a
-      // coupled element ("1.1", "1.2"), so a complete list never has fewer positions than this.
+      // One position however many frames it holds. The list counts its distinct position numbers
+      // (the sub-positions "1.1", "1.2" of a coupled element are one), so a complete list has as many.
       if (pieces > 0) positionCount += 1;
       welds += pieces * (frames.length + Math.max(0, Math.round(num(t.AnzFlg))));
       if (foiledPosition.get(position)) foiled += pieces * frames.length;

@@ -110,12 +110,14 @@ export interface WeekPlanOrder {
    */
   elements3e?: number;
   /**
-   * The positions that hold elements: on a list those with an Antal and
-   * fields, in the 3E file those with a Stück and frames. The list prints a
-   * sub-position per frame of a coupled element ("1.1", "1.2"), each counted
-   * here, so a complete list has as many as 3E or more, and a 3E count above
-   * the list's means the list lacks positions (`listLooksIncomplete`). Missing
-   * on a plan made before it was counted.
+   * The positions that hold elements: on a list the distinct position
+   * numbers of those with an Antal and fields, in the 3E file those with a
+   * Stück and frames. The sub-positions of a coupled element ("1.1", "1.2")
+   * share a number and count once, as the one 3E position they are. A list
+   * position without a readable number counts as one of its own. So a
+   * complete list has as many as 3E, and a 3E count above the list's means
+   * the list lacks positions (`listLooksIncomplete`). Missing on a plan made
+   * before it was counted.
    */
   positions?: number;
   /**

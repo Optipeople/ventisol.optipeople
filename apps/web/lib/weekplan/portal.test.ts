@@ -12,7 +12,16 @@ import { documentFrameType, isFoilColour, PRODUCTION_GROUPS } from "./classify";
 import { handleWeekPlan } from "./handler";
 import { readWeekPlanTables } from "./mdb";
 import { dayLabel, proposalBasis, weekPlanProposal } from "./batches";
-import { initialsOf, listLooksIncomplete, mergeOrder, mergeWeekPlans, orderFromDocument, portalWeekPlan, weekPlanFor } from "./portal";
+import {
+  initialsOf,
+  listLooksIncomplete,
+  mergeOrder,
+  mergeWeekPlans,
+  orderFromDocument,
+  portalWeekPlan,
+  positionNumberOf,
+  weekPlanFor,
+} from "./portal";
 import { tables } from "./test-support";
 import { weekPlanOrderSchema, type WeekPlan } from "./types";
 import {
@@ -305,7 +314,7 @@ describe("from the production lists", () => {
     const list = productionList(58781);
     const [door, windows] = list.positions;
     const fromMdb = readWeekPlanTables(tables(), "Uge 48.MDB").orders[0];
-    // Both count the positions that hold elements; a complete list has as many as 3E or more.
+    // Both count the positions that hold elements, the list by position number; a complete list has as many as 3E.
     expect(fromMdb.positions).toBe(2);
     const whole = orderFromDocument({ order_no: 58781, header: list.header, positions: [door, windows] }, null, DEFAULT_ELEMENT_TYPE_RULES, 2648);
     expect(whole.positions).toBe(2);
@@ -342,7 +351,8 @@ describe("from the production lists", () => {
     const changed = mergeOrder(bsOnly, { ...fromMdb, positions: 1, elements: 4 });
     expect(changed).toMatchObject({ elements: 2, elements3e: 4 });
     // A coupled element (59087: "Koblet element, delt i 3."): one 3E position with three frames, on the list a
-    // sub-position per frame, each with Antal 1. Three list positions against one, the same three frames: the list decides.
+    // sub-position per frame, each with Antal 1. One position number against one 3E position, the same three frames:
+    // the list decides.
     const coupled = orderFromDocument(
       {
         order_no: 58781,
@@ -353,13 +363,55 @@ describe("from the production lists", () => {
       DEFAULT_ELEMENT_TYPE_RULES,
       2648
     );
-    expect(coupled).toMatchObject({ positions: 3, elements: 3 });
+    expect(coupled).toMatchObject({ positions: 1, elements: 3 });
     const coupled3e = { ...fromMdb, positions: 1, elements: 3 };
     expect(listLooksIncomplete(coupled, coupled3e)).toBe(false);
     const coupledMerged = mergeOrder(coupled, coupled3e);
-    expect(coupledMerged).toMatchObject({ types: coupled.types, positions: 3, elements: 3, elements3e: 3 });
+    expect(coupledMerged).toMatchObject({ types: coupled.types, positions: 1, elements: 3, elements3e: 3 });
     expect(coupledMerged.countedBy3e).toBeUndefined();
-    // More positions on the list than in 3E is no sign of a missing one.
+
+    const fromList = (positions: unknown[]) =>
+      orderFromDocument({ order_no: 58781, header: list.header, positions }, null, DEFAULT_ELEMENT_TYPE_RULES, 2648);
+    const split = (number: number) =>
+      [1, 2, 3].map((subNumber) => ({ ...windows, number, subNumber, label: `${number}.${subNumber}`, quantity: 1 }));
+    // 59087 as it is: 1.1 to 1.3 and 2.1 to 2.3, six frames on two position numbers, two positions in 3E. The list decides.
+    const twoCoupled = fromList([...split(1), ...split(2)]);
+    expect(twoCoupled).toMatchObject({ positions: 2, elements: 6 });
+    const twoCoupledMerged = mergeOrder(twoCoupled, { ...fromMdb, positions: 2, elements: 6 });
+    expect(twoCoupledMerged).toMatchObject({ types: twoCoupled.types, positions: 2, elements: 6, elements3e: 6 });
+    expect(twoCoupledMerged.countedBy3e).toBeUndefined();
+    // The same list with a third position not read, three in 3E: six sub-positions do not make up for it.
+    const threeIn3e = { ...fromMdb, positions: 3, elements: 7 };
+    expect(listLooksIncomplete(twoCoupled, threeIn3e)).toBe(true);
+    expect(mergeOrder(twoCoupled, threeIn3e)).toMatchObject({
+      types: fromMdb.types,
+      elements: 7,
+      positions: 3,
+      countedBy3e: { listPositions: 2, positions3e: 3 },
+    });
+    // Positions coupled to each other (58986: "1.1" with "Kobles med pos. 2" and "2.2"): two numbers, two in 3E.
+    const across = fromList([
+      { ...windows, number: 1, subNumber: 1, label: "1.1", quantity: 1 },
+      { ...windows, number: 2, subNumber: 2, label: "2.2", quantity: 1 },
+    ]);
+    expect(across).toMatchObject({ positions: 2, elements: 2 });
+    expect(listLooksIncomplete(across, { ...fromMdb, positions: 2 })).toBe(false);
+    // A position that holds no element (no Antal, or no fields) is not counted, whatever its number.
+    expect(fromList([door, { ...windows, number: 7, quantity: 0 }, { ...windows, number: 8, fields: [] }]).positions).toBe(1);
+    // A number that cannot be read: the label's leading digits, else a position of its own, never merged into another.
+    expect(positionNumberOf({ number: 3 })).toBe(3);
+    expect(positionNumberOf({ number: "3" })).toBe(3);
+    expect(positionNumberOf({ label: "2.3" })).toBe(2);
+    expect(positionNumberOf({ number: null, label: "?" })).toBeNull();
+    expect(positionNumberOf({ number: 0 })).toBeNull();
+    const byLabel = fromList([
+      { ...windows, number: undefined, label: "1.1", quantity: 1 },
+      { ...windows, number: undefined, label: "1.2", quantity: 1 },
+    ]);
+    expect(byLabel).toMatchObject({ positions: 1, elements: 2 });
+    const unreadable = fromList([door, { ...windows, number: undefined }, { ...windows, number: null, label: "" }]);
+    expect(unreadable).toMatchObject({ positions: 3, elements: 5 });
+    // More positions on the list than in 3E (one taken out of 3E after the print) is no sign of a missing one.
     expect(mergeOrder(whole, { ...fromMdb, positions: 1 }).countedBy3e).toBeUndefined();
     // A 3E plan posted without position counts (an older page): the rule as before.
     const older = { ...fromMdb, positions: undefined };

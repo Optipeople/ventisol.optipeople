@@ -26,7 +26,10 @@ interface DocField {
 }
 
 interface DocPosition {
+  /** The position number: 1 for "1", and for the sub-positions "1.1" and "1.2" of a coupled element. */
   number?: number;
+  /** As printed: "1" or "1.2". Read only when `number` is missing. */
+  label?: string;
   quantity?: number | null;
   system?: string | null;
   frameColour?: string | null;
@@ -38,6 +41,19 @@ interface DocPosition {
 }
 
 const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 3)}...` : s);
+
+/**
+ * The position number of a list position, the part before the dot of "1.2":
+ * `number` as the parser left it, else the leading digits of `label`. Null
+ * when neither can be read.
+ */
+export function positionNumberOf(p: { number?: unknown; label?: unknown }): number | null {
+  const n = typeof p.number === "string" && p.number.trim() ? Number(p.number) : p.number;
+  if (typeof n === "number" && Number.isInteger(n) && n > 0) return n;
+  const fromLabel = typeof p.label === "string" ? /^\s*(\d+)/.exec(p.label) : null;
+  const m = fromLabel ? Number(fromLabel[1]) : 0;
+  return m > 0 ? m : null;
+}
 
 /**
  * The office's initials from the case handler's name on the list: one letter
@@ -76,7 +92,10 @@ export function orderFromDocument(
   // Each position's note as one text: "påklæbet sprosse" may wrap between two lines.
   const positionNotes: string[] = [];
   let elements = 0;
-  let positionCount = 0;
+  // The distinct position numbers that hold elements: "1.1", "1.2" and "1.3" are one, as in 3E.
+  const positionNumbers = new Set<number>();
+  // Countable positions whose number cannot be read: each counted as a position of its own.
+  let unnumbered = 0;
   let welds = 0;
   let seconds = 0;
   let foiled = 0;
@@ -95,7 +114,9 @@ export function orderFromDocument(
     if (quantity === 0 || fields.length === 0) continue;
 
     elements += quantity;
-    positionCount += 1;
+    const positionNumber = positionNumberOf(p);
+    if (positionNumber === null) unnumbered += 1;
+    else positionNumbers.add(positionNumber);
     if (typeof p.frameColour === "string" || typeof p.sashColour === "string") coloured = true;
     if (isFoilColour(p.frameColour) || isFoilColour(p.sashColour)) foiled += quantity;
     else plain += quantity;
@@ -157,7 +178,7 @@ export function orderFromDocument(
     week,
     unknown: [...new Set(unknown)].slice(0, 500),
     looseParts: 0,
-    positions: positionCount,
+    positions: positionNumbers.size + unnumbered,
     source: "portal",
     lines: lines.slice(0, 500),
   };
@@ -223,15 +244,18 @@ export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan
 
 /**
  * True when the 3E file has more element positions than the order's list.
- * The list prints every 3E position at least once: a plain position as
- * itself, a coupled element as a sub-position per frame ("1.1", "1.2", "1.3"
- * for one 3E position split in three; "1.1" and "2.2" for two 3E positions
- * coupled to each other). So a complete list has as many positions as 3E or
- * more, and a higher 3E count means the list lacks positions. Typically only
+ * Both sides count the same thing: 3E one per position however many frames
+ * it holds, the list its distinct position numbers. A coupled element is a
+ * sub-position per frame on the list ("1.1", "1.2", "1.3" for one 3E
+ * position split in three: one number; "1.1" and "2.2" for two 3E positions
+ * coupled to each other: two numbers). So a complete list has as many
+ * positions as 3E, and a higher 3E count means the list lacks positions,
+ * also when it has more sub-positions than 3E has positions. Typically only
  * one of the order's two lists is parsed so far (the BS list alone, covering
  * position 2 of 3), or the order grew after the list was printed. An order
  * whose every position is bue/skrå has the same count in both and is not
- * caught, nor is a list whose sub-positions make up for the ones it lacks.
+ * caught. A list position whose number cannot be read counts as a position
+ * of its own (`orderFromDocument`), which leans towards the list deciding.
  * False when either side came without a position count.
  */
 export function listLooksIncomplete(

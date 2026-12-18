@@ -77,26 +77,34 @@ all of it. So the list does not decide when:
 
 - it has no countable position (not parsed yet), or
 - 3E has more element positions than it (`listLooksIncomplete`). Both sides
-  count the positions that hold elements (`positions` on the order: a list
-  position with an Antal and fields, a 3E position with a Stück and frames).
-  The list prints every 3E position at least once: a plain position as
-  itself, a coupled element as a sub-position per frame (see "Coupled
-  elements" below). So a complete list has as many positions as 3E or more,
-  and coupling never gives 3E the higher count. More positions in 3E means
-  the list lacks some: typically only one of the order's two lists is parsed
-  so far (the BS list alone, covering position 2 of 3), or the order grew
-  after the list was printed. An order whose every position is bue/skrå
-  (59046, 59052) has a BS list alone with as many positions as 3E, and
-  decides. The 3E count comes with the plan the browser posts; a plan posted
-  without it (an older page still open) is not tested.
+  count the same thing, the positions that hold elements (`positions` on the
+  order): 3E one per position with a Stück and frames, however many frames it
+  holds; the list the distinct position numbers of its positions with an
+  Antal and fields (`positionNumberOf`). A coupled element is a sub-position
+  per frame on the list (see "Coupled elements" below), and its
+  sub-positions share a number: "1.1", "1.2" and "1.3" count as one, "1.1"
+  and "2.2" coupled to each other as two. So a complete list has as many
+  positions as 3E, and coupling does not move either count. More positions in
+  3E means the list lacks some: typically only one of the order's two lists
+  is parsed so far (the BS list alone, covering position 2 of 3), or the
+  order grew after the list was printed. Sub-positions do not make up for a
+  missing position: six sub-positions of two coupled elements with a third
+  position not read are two against three in 3E, and the list does not
+  decide. An order whose every position is bue/skrå (59046, 59052) has a BS
+  list alone with as many positions as 3E, and decides. The 3E count comes
+  with the plan the browser posts; a plan posted without it (an older page
+  still open) is not tested.
 
-  What the test misses: a list whose sub-positions make up for the positions
-  it lacks (six sub-positions of two coupled elements, a third position not
-  read, against three in 3E). Comparing the list's distinct position numbers
-  with 3E's positions would catch it; not done. The list side is checked
-  against live lists; how 3E stores a coupled element (one position with a
-  `P_Element` row per frame) is read from the reader and the lists' numbering,
-  not yet checked against a real week's file.
+  A list position whose number cannot be read: the leading digits of its
+  printed label ("2.3" is 2) are used, and without those it counts as a
+  position of its own. That can only raise the list's count, so it leans
+  towards the list deciding, as before the numbers were compared.
+
+  Not caught: a list that lacks one position and has another 3E does not
+  have (the counts are compared, not the numbers themselves). The list side
+  is checked against live lists; how 3E stores a coupled element (one
+  position with a `P_Element` row per frame) is read from the reader and the
+  lists' numbering, not yet checked against a real week's file.
 
 Then the position figures are 3E's, as for an order without a list: no
 bue/skrå frames. The merged order carries `countedBy3e` (set on the server,
