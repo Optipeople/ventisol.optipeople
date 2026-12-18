@@ -250,8 +250,10 @@ passes) and `rpt.order_documents`. Null when the order does not exist.
   Pakning: the order's passes at the stations, merged where they overlap, each
   with its stations as `label` (`stationWorkSpans` in
   `lib/reports/route-stretches.ts`). A pass still open runs to now; a paused
-  row, a missing scan-out and a check-out are not work. Null where there is
-  none (Pakning with check-outs only).
+  row, a missing scan-out and a check-out are not work. Pakning: the assembly
+  passes are cut out of the packing ones, as that time is Montage work.
+  Montage with no pass that counts is an empty list (all waiting). Null where
+  Pakning has no pass with a time (check-outs only).
 - `elements`: section 6, with `pathLabels` (the stations in order).
 - `intervals`: every pass with duration, wait before, the normal time for the
   station and element type, and `deviationPercent` against it. A check-out at
@@ -296,9 +298,29 @@ normal time on the working clock (`deviationPercent` null).
 of time only: work is dark, waiting is light. No step is drawn as one red bar.
 
 - Schirmer, Montage and Pakning are a light bar of waiting over the step's
-  span with the stretches of work (`workSpans`) dark on top. Where no waiting
-  is counted to the step between its passes (under a minute, as when Pakning
-  runs beside Montage) the passes sit on a thin line, not on a bar of waiting.
+  span with the stretches of work (`workSpans`) dark on top. Each segment is
+  cut to the step's bar, as a mark is: what falls outside is dropped (an open
+  pass runs to now, the bar of a packed or cancelled order does not).
+- Pakning's segments are its packing passes with the assembly passes cut out,
+  since the read model counts that time as Montage. A packing pass lying
+  wholly under Montage gives no segment.
+- Only Pakning can sit on a thin line, not on a bar of waiting: when the step
+  has no waiting at all on the wall clock (`passesApart` in
+  `lib/orders-view/route-notes.ts`). Its passes ran beside Montage and the
+  order was at other steps in between; the hover says so ("Mellem passagerne
+  var ordren ved andre trin."). The wall clock decides whichever clock the
+  page prints: a wait outside the shifts is 0 in working time, but the order
+  still waited. Every other step keeps its bar, so Montage overnight and a
+  small Schirmer order keep bar and hover.
+- Montage with no pass that counts as work has an empty list of work spans:
+  the bar is all waiting, the hover reads "Ventetid", and the figure prints
+  the waiting alone ("14 t 09 min ventetid"). Pakning with check-outs only
+  keeps `workSpans` null: one bar in its tone. Pakning with passes that all
+  lie under Montage has an empty list too, and a waiting bar.
+- Hovering one pass gives its stations, its times and its length. The length
+  is from its two instants, so it is on the wall clock whichever clock the
+  page prints, and says so: "Arbejde: 25 min (hele døgnet)". The hover texts
+  are `lib/orders-view/route-titles.ts`.
 - A note marks the stretch it is about with a red line under the bar
   (`stretch`, cut to the step's bar):
 
@@ -315,10 +337,12 @@ of time only: work is dark, waiting is light. No step is drawn as one red bar.
   line is a link to that note in the "Afvigelser" section, which keeps a
   linked note out of "Vis N mere". Hovering a marked stretch gives the same
   reason and its times.
-- The figure of a work step that also waited at least a minute is split:
-  "25 min arbejde" and "14 t 09 min ventetid" (the step's `work` and `wait`,
-  on the chosen clock). A wait step, and a work step with no notable waiting,
-  prints its time alone.
+- The figure is split only when the step has work spans (`workSpans` not
+  null), at least a minute of waiting, and some work: "25 min arbejde" and
+  "14 t 09 min ventetid" (the step's `work` and `wait`, on the chosen clock).
+  With work spans, the waiting and no work, it prints the waiting alone, as
+  waiting. A wait step, a step that is one piece (KMW), and a step with no
+  notable waiting print one figure: the step's time (`stepFigure`).
 
 The geometry is `lib/orders-view/gantt.ts`, the row texts
 `lib/orders-view/route-notes.ts`. The steps table and the export keep

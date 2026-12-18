@@ -557,9 +557,12 @@ export interface OrderStep extends OrderStepRow {
    * The stretches of work inside the step, oldest first, when it is not work
    * from start to end. Schirmer, measured: the cuts of the order's own parts
    * (docs/machine-data.md §4). Montage and Pakning: the order's passes at the
-   * stations, merged where they overlap, with the stations as `label`. Between
-   * them the order waits. Null on every other step, and where the step has no
-   * pass with a time (Pakning with check-outs only): its bar is one piece.
+   * stations, merged where they overlap, with the stations as `label`; on
+   * Pakning with the assembly passes cut out, as that time is Montage work.
+   * Between them the order waits. Empty: the step is all waiting (Montage with
+   * no pass that counts, Pakning with every pass under Montage). Null on every
+   * other step, and on Pakning with no pass with a time (check-outs only):
+   * its bar is one piece.
    */
   workSpans: { startAt: Iso; endAt: Iso; label?: string | null }[] | null;
   /** Schirmer, measured: the labels the step is made from. Null on every other step. */
