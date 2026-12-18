@@ -350,7 +350,7 @@ function WorkTile({ order, label, total, of }: { order: OrderHeader; label: stri
     <KpiTile
       label={label}
       value={formatDuration(restSeconds(total, order.wait.seconds, order.work.seconds))}
-      hint={`${of} minus ventetid`}
+      hint={total == null ? undefined : `${of} minus ventetid`}
       explain={WORK_EXPLAIN}
     />
   );
@@ -363,14 +363,14 @@ function PackedTiles({ order }: { order: OrderHeader }) {
       <KpiTile
         label="Gennemløbstid"
         value={formatDuration(order.lead.seconds)}
-        hint="Arbejde plus ventetid"
+        hint={order.lead.seconds == null ? undefined : "Arbejde plus ventetid"}
         explain="Fra første scanning til ordren var pakket"
       />
       <WorkTile order={order} label="Arbejde" total={order.lead.seconds} of="Gennemløbstid" />
       <KpiTile
         label="Ventetid"
         value={formatDuration(order.wait.seconds)}
-        hint="Gennemløbstid minus arbejde"
+        hint={order.lead.seconds == null ? undefined : "Gennemløbstid minus arbejde"}
         explain={WAIT_EXPLAIN}
       />
       <KpiTile label="Pakket" value={formatDayTime(order.packedAt)} hint={`Start ${formatDayTime(order.startAt)}`} />
