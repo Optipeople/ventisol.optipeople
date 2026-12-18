@@ -7,12 +7,20 @@
 //   machine API  state periods, stops, counters per hour and order runs of
 //                every config.stations row of kind machine/buffer with an
 //                OptiCloud machine id, into raw.machine_states / machine_stops /
-//                machine_counter_hours / machine_runs. Per machine at most every
-//                MACHINE_INTERVAL_MS, for today and yesterday (local days);
-//                states and stops from the oldest still open row (at most 7
-//                days back). Each call stands alone (a failed one is filed per
-//                endpoint), and what a call no longer returns in a window it
-//                answered in full is deleted.
+//                machine_counter_hours / machine_runs. Per machine two reads:
+//                the full read (today and yesterday, local days, runs too) at
+//                most every MACHINE_INTERVAL_MS, with states and stops from
+//                the oldest still open row (at most 7 days back); and between
+//                them the today read (today only: states, stops and counters,
+//                no runs; states and stops from yesterday when a row of
+//                yesterday is still open) at most every
+//                MACHINE_TODAY_INTERVAL_MS, so the station widget is at most
+//                about a minute behind. A read only starts with enough of the
+//                run's time left (MACHINE_FULL_MIN_MS, MACHINE_TODAY_MIN_MS);
+//                a full read that does not fit becomes a today read, and a
+//                machine that gets neither is read next run. Each call stands
+//                alone (a failed one is filed per endpoint), and what a call
+//                no longer returns in a window it answered in full is deleted.
 //
 // LISTS
 //
@@ -104,8 +112,17 @@ import {
 
 /** The first local day the machine data is read from. */
 export const BACKFILL_FROM_DAY = "2026-11-25";
-/** The machine API of one machine is read at most this often by the minute sync. */
+/** The full read (today and yesterday) of one machine is made at most this often by the minute sync. */
 export const MACHINE_INTERVAL_MS = 5 * 60_000;
+/**
+ * The today read of one machine is made at most this often. Under a minute,
+ * so a cron run that starts a few seconds early still reads.
+ */
+export const MACHINE_TODAY_INTERVAL_MS = 50_000;
+/** A full read only starts with this much of the machine budget left. */
+export const MACHINE_FULL_MIN_MS = 8_000;
+/** A today read only starts with this much of the machine budget left. */
+export const MACHINE_TODAY_MIN_MS = 3_000;
 /** Ordinary floor: this far below the newest stored row. */
 export const LIST_MARGIN_MS = 10 * 60_000;
 /** A deep run (every 5 minutes) reads at least this far back. */
@@ -1059,8 +1076,10 @@ export async function machineStations(): Promise<MachineStation[]> {
 }
 
 export interface MachineMemory {
-  /** ISO time of the last read of today and yesterday. */
+  /** ISO time of the last full read (today and yesterday). */
   fetchedAt?: string;
+  /** ISO time of the last read of today (a today read or a full read). */
+  todayAt?: string;
   /** The last local day the backfill has read (from BACKFILL_FROM_DAY). */
   backfillThrough?: string;
   counters?: string[];
@@ -1162,7 +1181,7 @@ export async function syncMachineDays(
   counters: string[],
   now: number,
   touched: Touched,
-  options: { openFrom?: string } = {}
+  options: { openFrom?: string; /** Read the order runs too. Default true. */ runs?: boolean } = {}
 ): Promise<MachineFetchResult> {
   const days: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
@@ -1171,7 +1190,7 @@ export async function syncMachineDays(
   const [statesR, stopsR, runsR, counterR] = await Promise.all([
     settle(fetchStates(source, machineId, openFrom, to, now)),
     settle(fetchStops(source, machineId, openFrom, to)),
-    settle(fetchRuns(source, machineId, from, to)),
+    options.runs === false ? null : settle(fetchRuns(source, machineId, from, to)),
     mapSettled(counterJobs, COUNTER_CONCURRENCY, (j) => fetchCounterDay(source, machineId, j.counter, j.day, now)),
   ]);
 
@@ -1184,7 +1203,7 @@ export async function syncMachineDays(
   if (statesR.status === "rejected") fail("states", statesR.reason);
   else if (statesR.value.timelineError !== undefined) fail("timeline", statesR.value.timelineError);
   if (stopsR.status === "rejected") fail("stops", stopsR.reason);
-  if (runsR.status === "rejected") fail("runs", runsR.reason);
+  if (runsR?.status === "rejected") fail("runs", runsR.reason);
   const counterFailures = counterR.filter((r): r is PromiseRejectedResult => r.status === "rejected");
   if (counterFailures.length > 0) {
     fail("counters", counterFailures[0].reason, counterFailures.length > 1 ? ` (${counterFailures.length} of ${counterR.length} calls)` : "");
@@ -1193,7 +1212,7 @@ export async function syncMachineDays(
 
   const states = statesR.status === "fulfilled" ? statesR.value : null;
   const stops = stopsR.status === "fulfilled" ? stopsR.value : null;
-  const runs = runsR.status === "fulfilled" ? runsR.value : null;
+  const runs = runsR?.status === "fulfilled" ? runsR.value : null;
   const hours = counterR.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
 
   const outcome = await withService(async (db) => {
@@ -1324,7 +1343,10 @@ export interface MachineSyncOptions {
 export interface MachineSyncResult {
   status: JobStatus;
   lists: Record<string, ListResult>;
-  machines: Record<string, { status: JobStatus | "skipped" | "not_supported"; error?: string } & Partial<MachineFetchResult>>;
+  machines: Record<
+    string,
+    { status: JobStatus | "skipped" | "not_supported"; error?: string; read?: MachineRead } & Partial<MachineFetchResult>
+  >;
   inserted: number;
   changed: number;
   apply: MachineApplyOutcome;
@@ -1332,11 +1354,37 @@ export interface MachineSyncResult {
   error?: string;
 }
 
+export type MachineRead = "full" | "today";
+
+/**
+ * Which read a machine gets this run, or null for none. Plain rule: a full
+ * read when its last one is MACHINE_INTERVAL_MS old (or `force`), else a
+ * today read when the last read of today is MACHINE_TODAY_INTERVAL_MS old;
+ * each only with its minimum time left, a full read that does not fit
+ * becoming a today read.
+ */
+export function machineReadDue(
+  mem: Pick<MachineMemory, "fetchedAt" | "todayAt">,
+  now: number,
+  timeLeftMs: number,
+  force = false
+): MachineRead | null {
+  const fetchedAt = Date.parse(mem.fetchedAt ?? "");
+  const lastToday = Date.parse(mem.todayAt ?? "");
+  const todayAt = Number.isNaN(lastToday) ? fetchedAt : Number.isNaN(fetchedAt) ? lastToday : Math.max(fetchedAt, lastToday);
+  const fullDue = force || Number.isNaN(fetchedAt) || now - fetchedAt >= MACHINE_INTERVAL_MS;
+  const todayDue = fullDue || Number.isNaN(todayAt) || now - todayAt >= MACHINE_TODAY_INTERVAL_MS;
+  if (fullDue && timeLeftMs >= MACHINE_FULL_MIN_MS) return "full";
+  if (todayDue && timeLeftMs >= MACHINE_TODAY_MIN_MS) return "today";
+  return null;
+}
+
 /**
  * One machine sync run: the lists every time, the machine API of each
- * machine when its last read is MACHINE_INTERVAL_MS old (or `force`), then the
- * backfill with the time left, then applyMachineChanges. Never throws: how it
- * went is in the result and in app.sync_state ("machines").
+ * machine (machineReadDue: a full read every MACHINE_INTERVAL_MS, a today
+ * read every minute in between), then the backfill with the time left, then
+ * applyMachineChanges. Never throws: how it went is in the result and in
+ * app.sync_state ("machines").
  */
 export async function runMachineSync(options: MachineSyncOptions): Promise<MachineSyncResult> {
   const { now } = options;
@@ -1413,27 +1461,37 @@ export async function runMachineSync(options: MachineSyncOptions): Promise<Machi
       mem.status = undefined;
       continue;
     }
-    const fetchedAt = Date.parse(mem.fetchedAt ?? "");
-    const due = options.force || options.reconcileDays != null || Number.isNaN(fetchedAt) || now - fetchedAt >= MACHINE_INTERVAL_MS;
-    if (!due || Date.now() >= deadline) {
+    const read =
+      options.reconcileDays != null
+        ? Date.now() < deadline
+          ? "full"
+          : null
+        : machineReadDue(mem, now, deadline - Date.now(), options.force);
+    if (read == null) {
       result.machines[id] = { status: "skipped" };
       continue;
     }
     try {
       const counters = await countersOf(source, id, mem, now);
-      const wanted = options.reconcileDays != null ? addDays(today, -(options.reconcileDays - 1)) : yesterday;
+      const wanted = options.reconcileDays != null ? addDays(today, -(options.reconcileDays - 1)) : read === "full" ? yesterday : today;
       const from = wanted < backfillFrom ? backfillFrom : wanted;
-      // A state or stop still open on an earlier day is read again until it closes.
+      // A state or stop still open on an earlier day is read again until it
+      // closes: by the full read as far back as it goes, by the today read
+      // only from yesterday.
       const open = await oldestOpenDay(id, now);
-      const openFrom = open != null && open < from ? (open < backfillFrom ? backfillFrom : open) : undefined;
-      const fetched = await syncMachineDays(source, id, from, today, counters, now, touched, { openFrom });
+      const openFloor = read === "today" ? (yesterday < backfillFrom ? backfillFrom : yesterday) : backfillFrom;
+      const openFrom = open != null && open < from ? (open < openFloor ? openFloor : open) : undefined;
+      const fetched = await syncMachineDays(source, id, from, today, counters, now, touched, { openFrom, runs: read === "full" });
       result.inserted += fetched.inserted;
       result.changed += fetched.changed;
-      if (!fetched.transient) mem.fetchedAt = new Date(now).toISOString();
+      if (!fetched.transient) {
+        if (read === "full") mem.fetchedAt = new Date(now).toISOString();
+        mem.todayAt = new Date(now).toISOString();
+      }
       if (fetched.transient) transientNow.add(id);
       mem.statesSource = fetched.statesSource;
       if (fetched.failure == null) {
-        result.machines[id] = { status: "ok", ...fetched };
+        result.machines[id] = { status: "ok", read, ...fetched };
         mem.status = "ok";
         mem.error = null;
         mem.errors = null;
@@ -1441,7 +1499,7 @@ export async function runMachineSync(options: MachineSyncOptions): Promise<Machi
         const text = Object.entries(fetched.errors)
           .map(([endpoint, e]) => `${endpoint}: ${e}`)
           .join("; ");
-        result.machines[id] = { ...fetched, status: fetched.failure, error: text };
+        result.machines[id] = { ...fetched, read, status: fetched.failure, error: text };
         mem.status = fetched.failure;
         mem.error = text;
         mem.errors = fetched.errors;

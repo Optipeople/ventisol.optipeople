@@ -3,7 +3,10 @@
 //
 //   runSync       scans, then documents, then machine data (machines.ts),
 //                 then (with the time left) a chunk of an unfinished
-//                 reconcile pass.
+//                 reconcile pass. Documents stop MACHINE_RESERVE_MS before
+//                 the deadline, so the machines' today read (every minute,
+//                 for the station widget) is not crowded out by a long
+//                 document backlog; what documents leave goes on next run.
 //   runReconcile  starts or continues a reconcile pass, reads the document
 //                 list, and reads the last 7 days of machine data again.
 //   runRebuild    builds core.* again from raw.* (rebuildAll, always from the
@@ -65,6 +68,8 @@ export const RECONCILE_BUDGET_MS = 240_000;
 const LEASE_SLACK_MS = 60_000;
 /** The lease of a rebuild, which has no budget of its own. */
 const REBUILD_LEASE_MS = 15 * 60_000;
+/** Time of a sync run the documents leave to the machine data. */
+export const MACHINE_RESERVE_MS = 10_000;
 /** A reconcile chunk is only started in a sync run with this much time left. */
 const MIN_RECONCILE_TIME_MS = 10_000;
 
@@ -177,7 +182,12 @@ export async function runSync(options: RunSyncOptions): Promise<SyncRunResult> {
       // One login for the whole run.
       const access = await getOptiCloud(now);
       const scans = await runScanSync({ now, access, deadline });
-      const documents = await runDocumentSync({ now, access, deadline, maxFiles: options.skipDocuments ? 0 : undefined });
+      const documents = await runDocumentSync({
+        now,
+        access,
+        deadline: options.skipDocuments ? deadline : deadline - MACHINE_RESERVE_MS,
+        maxFiles: options.skipDocuments ? 0 : undefined,
+      });
       // Never throws, and keeps to its own share of the budget.
       const machines = options.skipDocuments ? undefined : await runMachineSync({ now, access, deadline });
       let reconcile: ReconcileResult | undefined;

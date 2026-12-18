@@ -38,6 +38,9 @@ import {
   KMW_PARTS,
   LIST_MAX_PAGES,
   type ListResult,
+  MACHINE_FULL_MIN_MS,
+  MACHINE_TODAY_MIN_MS,
+  machineReadDue,
   parseUsUtcTime,
   runMachineReconcile,
   runMachineSync,
@@ -378,17 +381,47 @@ describe("runMachineSync", () => {
     expect(applyMachineChanges.mock.calls[1][0].orderNos).toEqual([58590, 58591]);
   });
 
-  it("reads the machine API at most every 5 minutes, the lists every run", async () => {
+  it("reads today every minute, today and yesterday every 5 minutes, the lists every run", async () => {
     // No backfill: it would go on every run until it is through.
     const noBackfill = { backfillFrom: "2026-10-20" };
-    await sync(FIX_NOW, noBackfill);
-    const calls = cloud.apiCalls.length;
+    const first = await sync(FIX_NOW, noBackfill);
+    expect(first.machines[SCH].read).toBe("full");
     const pages = cloud.pageCalls.length;
-    await sync(FIX_NOW + 60_000, noBackfill);
-    expect(cloud.apiCalls.length).toBe(calls);
+
+    // A minute on: a today read (no runs, counters of today only).
+    cloud.apiCalls = [];
+    const light = await sync(FIX_NOW + 60_000, noBackfill);
+    expect(light.machines[SCH]).toMatchObject({ status: "ok", read: "today" });
     expect(cloud.pageCalls.length).toBeGreaterThan(pages);
-    await sync(FIX_NOW + 5 * 60_000, noBackfill);
-    expect(cloud.apiCalls.length).toBeGreaterThan(calls);
+    expect(cloud.apiCallsTo("/api/Report/ExternalExportUnitInformation")).toHaveLength(0);
+    const counters = cloud.apiCallsTo("/api/Report/ExternalExportUnitCounterPerHour").map((p) => p.get("from"));
+    expect(counters.length).toBeGreaterThan(0);
+    expect(new Set(counters)).toEqual(new Set(["2026-10-21T00:00:00"]));
+    expect(cloud.apiCallsTo("/api/DataExport/GetEventExport").find((p) => p.get("machineId") === SCH)?.get("from")).toBe("2026-10-21T00:00:00");
+
+    // Twenty seconds later (a page asked for a sync): nothing from the machine API.
+    cloud.apiCalls = [];
+    await sync(FIX_NOW + 80_000, noBackfill);
+    expect(cloud.apiCalls).toHaveLength(0);
+
+    // Five minutes after the full read: a full read again.
+    const full = await sync(FIX_NOW + 5 * 60_000, noBackfill);
+    expect(full.machines[SCH].read).toBe("full");
+    expect(cloud.apiCallsTo("/api/Report/ExternalExportUnitInformation").length).toBeGreaterThan(0);
+  });
+
+  it("decides the read by the clock and the time left", () => {
+    const now = FIX_NOW;
+    const at = (ms: number) => new Date(now - ms).toISOString();
+    expect(machineReadDue({}, now, 20_000)).toBe("full");
+    expect(machineReadDue({ fetchedAt: at(60_000) }, now, 20_000)).toBe("today");
+    expect(machineReadDue({ fetchedAt: at(2 * 60_000), todayAt: at(30_000) }, now, 20_000)).toBeNull();
+    expect(machineReadDue({ fetchedAt: at(30_000) }, now, 20_000, true)).toBe("full");
+    // Five minutes old: a full read, or a today read when the time left is short.
+    expect(machineReadDue({ fetchedAt: at(5 * 60_000), todayAt: at(60_000) }, now, MACHINE_FULL_MIN_MS)).toBe("full");
+    expect(machineReadDue({ fetchedAt: at(5 * 60_000), todayAt: at(60_000) }, now, MACHINE_FULL_MIN_MS - 1)).toBe("today");
+    // Too little for either: skipped, read next run.
+    expect(machineReadDue({ fetchedAt: at(5 * 60_000) }, now, MACHINE_TODAY_MIN_MS - 1)).toBeNull();
   });
 
   it("asks whole local days: yesterday and today, counters to 23:00 of the same day", async () => {
@@ -871,9 +904,12 @@ describe("reconcile and backfill", () => {
     await sync(FIX_NOW + 120_000, { backfillFrom: "2026-10-12" });
     // Up to the day before yesterday; yesterday and today are the ordinary window.
     expect((await mem()).backfillThrough).toBe("2026-10-19");
-    const calls = cloud.apiCalls.length;
+    // Through: the next run only reads today.
+    cloud.apiCalls = [];
     await sync(FIX_NOW + 180_000, { backfillFrom: "2026-10-12" });
-    expect(cloud.apiCalls.length).toBe(calls);
+    const counterDays = cloud.apiCallsTo("/api/Report/ExternalExportUnitCounterPerHour").map((p) => p.get("from"));
+    expect(new Set(counterDays)).toEqual(new Set(["2026-10-21T00:00:00"]));
+    expect((await mem()).backfillThrough).toBe("2026-10-19");
   });
 });
 
