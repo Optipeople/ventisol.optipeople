@@ -81,6 +81,18 @@ function bsCount(order: WeekPlanOrder): number {
   return order.types.filter((t) => t.bs).reduce((n, t) => n + t.count, 0);
 }
 
+/**
+ * The welds of the plan's bue/skrå frames: each frame by the factor of its own
+ * type (`WELDS_PER_TYPE`). The Bue/Skrå/TAG column holds mixed types, so it
+ * has no factor of its own.
+ */
+export function bsWelds(orders: readonly WeekPlanOrder[]): number {
+  return orders
+    .flatMap((o) => o.types)
+    .filter((t) => t.bs)
+    .reduce((n, t) => n + t.count * WELDS_PER_TYPE[t.type], 0);
+}
+
 /** "20-11-2026". */
 function displayDay(iso: string): string {
   const [y, m, d] = iso.split("-");
@@ -222,6 +234,12 @@ function bksSheet(plan: WeekPlan, status: Map<number, ProductionStatus>): { data
   const weldsPerRowNo = totalsRowNo + 2;
   const welds: Row = columns.map((c, i) => {
     if (i === 0) return bold("Svejsninger pr. type (ca.)");
+    // The bue/skrå frames left their type columns, so their welds are counted here: a plain number, there
+    // being no single factor for the column (its cell in the row below stays empty).
+    if (c.header === "Bue/Skrå/TAG") {
+      const value = bsWelds(plan.orders);
+      return value ? { value, type: Number, format: "#,##0", fontWeight: "bold" } : null;
+    }
     if (!(c.header in WELDS_PER_TYPE)) return null;
     const col = columnLetter(i);
     return formula(`${col}${totalsRowNo}*${col}${weldsPerRowNo}`, "#,##0", { fontWeight: "bold" });

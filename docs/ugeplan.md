@@ -96,7 +96,10 @@ passes it on, and `orderFromDocument` counts those frames in a `TypeCount`
 of their own with `bs: true` (the type is kept, so Kontor still counts them).
 `countOf(..., "plain")` leaves them out of the type columns of BKS and Kim,
 `bsCount` puts them in Bue/Skrå/TAG and Spec. Elementer i alt and Svejs i alt
-are unchanged. TAG is still typed by hand.
+are unchanged. TAG is still typed by hand. In the BKS row "Svejsninger pr.
+type (ca.)" the Bue/Skrå/TAG cell is a plain number: each bue/skrå frame times
+the weld factor of its own type (`bsWelds`; 59046: 8 FK S x 1 = 8); the column
+has no factor of its own, so its "Antal svejsninger pr. element" cell is empty.
 
 The 3E file has no known column for it, so an order read from the file alone
 has no bue/skrå frames. For an order in both, `carryBsCounts` moves the

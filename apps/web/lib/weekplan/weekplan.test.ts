@@ -21,7 +21,7 @@ import {
 import { readWeekPlanTables, splitYearWeek } from "./mdb";
 import { tables } from "./test-support";
 import { ELEMENT_TYPES, type ElementType } from "./types";
-import { columnLetter, infoLines, productionText, weekPlanFileName, weekPlanWorkbook } from "./workbook";
+import { bsWelds, columnLetter, infoLines, productionText, weekPlanFileName, weekPlanWorkbook } from "./workbook";
 
 const facts = (firstLine: string, system: string, secondLine = "", typeNumber: string | null = null): PositionFacts => ({
   firstLine,
@@ -345,6 +345,23 @@ describe("workbook", () => {
     expect(row2[head.indexOf("FK DL")]).toBe(9);
     expect(row2[head.indexOf("Bue/Skrå/TAG")]).toBe(2);
     expect(row2[head.indexOf("Antal Danline")]).toBe(21);
+    // "Svejsninger pr. type (ca.)": the bue/skrå frames by their own types' factors (FK S and FK DL are 1 weld
+    // each), where the type columns no longer hold them. No factor for the column in the row below.
+    const weldRow = bks.find((r) => r[0] === "Svejsninger pr. type (ca.)")!;
+    const factorRow = bks.find((r) => r[0] === "Antal svejsninger pr. element")!;
+    expect(weldRow[head.indexOf("Bue/Skrå/TAG")]).toBe(8 * 1 + 2 * 1);
+    expect(factorRow[head.indexOf("Bue/Skrå/TAG")] ?? null).toBeNull();
+    expect(factorRow[head.indexOf("FK S")]).toBe(1);
+    // Order 59046 alone: 8 arched fixed stable windows, FK S x 1 = 8 welds.
+    expect(bsWelds([arched])).toBe(8);
+    // Each by its own type: 2 arched DK (2 welds each) and 1 arched DB DK (3), the plain ones not counted.
+    const mixed = { ...base, types: [
+      { type: "DK" as const, base: "DK" as const, count: 2, bs: true },
+      { type: "DB DK" as const, base: "DK" as const, count: 1, bs: true },
+      { type: "DK" as const, base: "DK" as const, count: 5 },
+    ] };
+    expect(bsWelds([arched, mixed])).toBe(8 + 4 + 3);
+    expect(bsWelds([base])).toBe(0);
 
     const kim = await readSheet(buffer, "Kim_Produktion");
     const kimHead = kim[1];
