@@ -7,9 +7,9 @@ describe("positionLabel", () => {
     expect(positionLabel(5, 1)).toBe("Pos. 5");
     expect(positionLabel(4, null)).toBe("Pos. 4");
   });
-  it("numbers the sub-positions from .1", () => {
-    expect(positionLabel(5, 2)).toBe("Pos. 5.1");
-    expect(positionLabel(5, 3)).toBe("Pos. 5.2");
+  it("prints a sub-position above 01 as the list's sub-number", () => {
+    expect(positionLabel(5, 2)).toBe("Pos. 5.2");
+    expect(positionLabel(5, 3)).toBe("Pos. 5.3");
   });
 });
 

@@ -18,6 +18,7 @@ import {
   parseOrderFileName,
   positionFor,
   positionForBarcode,
+  subPositionOfListed,
   toSearchChunks,
 } from "./index";
 
@@ -205,14 +206,35 @@ describe("positionForBarcode", () => {
   });
 
   it("picks a printed sub-position by the barcode's sub-position", () => {
-    const coupled = document([position(5, ["Fast karm"]), position(5, ["Fast karm"], { label: "5.1", subNumber: 1 })]);
-    expect(positionFor(coupled, 5)?.label).toBe("5");
-    expect(positionFor(coupled, 5, 1)?.label).toBe("5");
-    expect(positionFor(coupled, 5, 2)?.label).toBe("5.1");
-    // A sub-position the document does not print falls back to the position itself.
-    expect(positionFor(coupled, 5, 3)?.label).toBe("5");
-    expect(positionFor(document([position(5, [], { label: "5.1", subNumber: 1 })]), 5)?.label).toBe("5.1");
+    // The printed sub-number is the barcode's sub-position: "1.1" is 01.01, "1.2" is 01.02.
+    const coupled = document([
+      position(1, ["Fast karm"], { label: "1.1", subNumber: 1 }),
+      position(1, ["Dreje-kip"], { label: "1.2", subNumber: 2 }),
+      position(2, ["Fast karm"], { label: "2.2", subNumber: 2 }),
+      position(3, ["Fast karm"]),
+    ]);
+    expect(positionFor(coupled, 1)?.label).toBe("1.1");
+    expect(positionFor(coupled, 1, 1)?.label).toBe("1.1");
+    expect(positionFor(coupled, 1, 2)?.label).toBe("1.2");
+    expect(positionForBarcode(coupled, "058556010201")?.label).toBe("1.2");
+    expect(positionForBarcode(coupled, "058556010104")?.label).toBe("1.1");
+    // A position printed with sub-numbers names its parts: a sub-position it does not print is on no line.
+    expect(positionFor(coupled, 1, 3)).toBeNull();
+    // Gaps stay gaps: "2.2" is 02.02, and 02.01 is not on the list.
+    expect(positionFor(coupled, 2, 2)?.label).toBe("2.2");
+    expect(positionFor(coupled, 2, 1)).toBeNull();
+    // A position printed without a sub-number is 01, and lends its line to any other sub-position.
+    expect(positionFor(coupled, 3)?.label).toBe("3");
+    expect(positionFor(coupled, 3, 1)?.label).toBe("3");
+    expect(positionFor(coupled, 3, 2)?.label).toBe("3");
     expect(positionFor(coupled, 4)).toBeNull();
+  });
+
+  it("the barcode sub-position of a list position is its printed sub-number", () => {
+    expect(subPositionOfListed(null)).toBe(1);
+    expect(subPositionOfListed(1)).toBe(1);
+    expect(subPositionOfListed(2)).toBe(2);
+    expect(subPositionOfListed(0)).toBe(1);
   });
 });
 

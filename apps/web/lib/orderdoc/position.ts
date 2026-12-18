@@ -1,16 +1,29 @@
 import type { OrderDocument, OrderPosition } from "./types";
 
 /**
- * The position of a document by number. The PDF numbers positions 1, 2, 3 (never 5.1 in the
- * samples), so sub-position 01 and any other sub-position land on the same position. If a document
- * ever prints "Position: 5.1", sub-position 02 picks it (sub-position 01 is the position itself).
+ * The barcode sub-position of a list position: its printed sub-number ("5.1" is 1, "5.2" is 2),
+ * and 1 for a position printed without one ("5"). So "3" is 03.01, "1.1" is 01.01, "2.2" is 02.02,
+ * and a gap in the printed sub-numbers stays a gap. Antal counts up the piece, never the
+ * sub-position: "5.1" with Antal 4 is 05.01.01 to 05.01.04. Checked against the live data on
+ * 2026-12-18 (docs/order-documents.md, Barcode and sub-position). The one rule for the whole web
+ * app: the read model, the Pakkeliste panel and positionFor all go through it.
+ */
+export function subPositionOfListed(subNumber: number | null | undefined): number {
+  return typeof subNumber === "number" && Number.isFinite(subNumber) && subNumber >= 1 ? Math.round(subNumber) : 1;
+}
+
+/**
+ * The position of a document for a barcode's position and sub-position: the line whose printed
+ * sub-number is the sub-position (01 is "5" or "5.1", 02 is "5.2"). A sub-position 02 or more that
+ * no line prints falls back on the position printed without a sub-number, so its pieces still get
+ * the position's type and text. A position printed with sub-numbers ("1.1", "1.2") names its parts
+ * itself: a sub-position it does not print is on no line (null), as in lib/readmodel/orderinfo.ts.
  */
 export function positionFor(doc: Pick<OrderDocument, "positions">, position: number, subPosition = 1): OrderPosition | null {
-  const sub = subPosition <= 1 ? null : subPosition - 1;
+  const sub = subPosition >= 1 ? subPosition : 1;
   return (
-    doc.positions.find((p) => p.number === position && p.subNumber === sub) ??
-    doc.positions.find((p) => p.number === position && p.subNumber === null) ??
-    doc.positions.find((p) => p.number === position) ??
+    doc.positions.find((p) => p.number === position && subPositionOfListed(p.subNumber) === sub) ??
+    doc.positions.find((p) => p.number === position && p.subNumber == null) ??
     null
   );
 }

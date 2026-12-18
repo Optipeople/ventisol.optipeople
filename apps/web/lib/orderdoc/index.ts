@@ -5,7 +5,7 @@ export type * from "./types";
 export { PARSER_VERSION } from "./version";
 export { parseOrderDocument } from "./parse";
 export { kindLabel, type OrderFileKind, type OrderFileName, parseOrderFileName } from "./file-name";
-export { type BarcodeParts, parseElementBarcode, positionFor, positionForBarcode } from "./position";
+export { type BarcodeParts, parseElementBarcode, positionFor, positionForBarcode, subPositionOfListed } from "./position";
 export {
   type ElementTypeId,
   type ElementTypeRule,

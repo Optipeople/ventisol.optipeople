@@ -213,7 +213,7 @@ A long rule (`____`) ends the header.
 Left column, top to bottom:
 
 - `System`: the profile system, e.g. `SOFTLINE`, `DANLINE`, `70 mm Industri`, `70 mm SV & SJV`.
-- `Position:` a whole number. The samples never print "5.1" (see Barcode below). Numbers can skip
+- `Position:` a whole number in the samples. A coupled order prints "5.1", "5.2" (see Barcode below). Numbers can skip
   (an order with positions 1, 2 and 4, another with only 3 and 5).
 - `Farve karm:`, `Farve ramme:`, `Farve tætning:` e.g. `Hvid`, `Lightgrau/hvid`, `Grå`.
 - `Antal:` how many elements of this position (1 to 50 in the samples).
@@ -325,11 +325,28 @@ The label barcode `058556050103` is order 58556, position 05, sub-position 01, p
   never listed, an older order is refused.
 - Position maps to the PDF's `Position:`.
 - Piece is one of the position's `Antal` elements. The PDF has one page set per position, not per piece.
-- Sub-position does not appear in any sample. All 57 positions print a whole number. The drawings'
-  `1.1`, `2.2` labels are field and pane, not sub-positions. So today every sub-position of a position
-  shows the same document position. `Mål u/kobling` hints that coupled elements exist; if 3E ever prints
-  `Position: 5.1`, the parser keeps it as `SubNumber` 1, and barcode sub-position 02 picks it (the same rule
-  as `Barcode.PositionLabel`: sub-position 01 is the position itself). To confirm with a real coupled order.
+- Sub-position is the list's printed sub-number. The parser keeps `Position: 5.1` as `SubNumber` 1,
+  and that is barcode sub-position 01; `5.2` is 02. A position printed without one (`3`) is 03.01.
+  Sub-numbers can skip: `2.2` is 02.02 also when the list has no `2.1`. Antal counts up the piece,
+  never the sub-position: `2` with Antal 2 is 02.01.01 and 02.01.02, `5.1` with Antal 4 is 05.01.01 to
+  05.01.04. (The drawings' `1.1`, `2.2` labels in the samples are field and pane, not sub-positions,
+  and none of the 57 sample positions prints a sub-number.)
+- Confirmed on the live data on 2026-12-18, across every coupled order: of 1079 elements with a weld,
+  a Schirmer label or a station scan on an order with a list, 1075 lie on a list line this way (the
+  other 4 are positions the list does not have), and all 47 with a sub-position above 01 are on the
+  line printed with that very sub-number. The earlier assumption, `SubNumber + 1` ("5.1" is
+  sub-position 02), was written before a coupled order had been seen and is wrong: it made a coupled
+  order expect one element more than its list holds (59013: 6 with 5 on the list).
+- In the portal the rule is one function, `subPositionOfListed` (`apps/web/lib/orderdoc/position.ts`),
+  used by the read model (`lib/readmodel/orderinfo.ts`), the Pakkeliste panel
+  (`lib/orders-view/packing.ts`) and `positionFor`. A barcode sub-position 02 or more that no line
+  prints falls back on the position printed without a sub-number. A position printed with sub-numbers
+  names its parts itself, so a sub-position it does not print is on no line. Such scans exist: order
+  59057 has a check-out of 01.03 that is no real element, made while the station counted the old way.
+  The panel shows it as an extra, and it is never expected.
+- The station app (`PackingList.PositionsOf` and `Label`, `Barcode.PositionLabel`,
+  `ElementSheet.PositionOf`) still has the old `SubNumber + 1` rule on 2026-12-18. It is to get the
+  same fix.
 
 ## The model
 

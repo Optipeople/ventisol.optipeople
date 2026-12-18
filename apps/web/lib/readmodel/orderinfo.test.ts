@@ -4,7 +4,8 @@
 // 2026-12-18.
 
 import { describe, expect, it } from "vitest";
-import { orderInfoFromDocument, subPositionOfListed, type SeenElement } from "./orderinfo";
+import { subPositionOfListed } from "@/lib/orderdoc/position";
+import { orderInfoFromDocument, type SeenElement } from "./orderinfo";
 
 /** A list position by its printed label: "3", or "1.2". */
 function listed(label: string, quantity: number | null = 1) {

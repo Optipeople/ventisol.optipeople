@@ -86,10 +86,45 @@ describe("packingList", () => {
     ]);
   });
 
-  it("a sub-position line reads Pos. 5.1 and matches sub-position 2", () => {
-    const e = element(5, 1, T, 2);
+  it("a sub-position line reads Pos. 5.1 and matches sub-position 01", () => {
+    const e = element(5, 1, T, 1);
     const list = packingList([position(5, 1, { subNumber: 1 })], [e], [checkout(e)])!;
-    expect(list.rows[0]).toMatchObject({ label: "Pos. 5.1", checked: 1, done: true });
+    expect(list.rows[0]).toMatchObject({ key: "5:1", label: "Pos. 5.1", checked: 1, done: true });
+    expect(list).toMatchObject({ checked: 1, expected: 1, extras: 0, complete: true });
+  });
+
+  it("Antal counts up the piece of a sub-position: 5.1 x4 is 05.01.01 to 05.01.04, 5.2 is 05.02.01", () => {
+    const a = element(5, 4, T, 1);
+    const b = element(5, 1, T, 2);
+    const list = packingList([position(5, 4, { subNumber: 1 }), position(5, 1, { subNumber: 2 })], [a, b], [checkout(a), checkout(b)])!;
+    expect(list.rows.map((r) => [r.key, r.label, r.chips.map((c) => c.state).join(",")])).toEqual([
+      ["5:1", "Pos. 5.1", "open,open,open,checked"],
+      ["5:2", "Pos. 5.2", "checked"],
+    ]);
+    expect(list).toMatchObject({ checked: 2, expected: 5, extras: 0 });
+  });
+
+  it("a check-out of a sub-position the list does not print is an extra, never expected (59057: 01.03)", () => {
+    const one = element(1, 1, T, 1);
+    const two = element(1, 1, T, 2);
+    const phantom = element(1, 1, T, 3);
+    const list = packingList(
+      [position(1, 1, { subNumber: 1 }), position(1, 1, { subNumber: 2 })],
+      [one, two, phantom],
+      [checkout(one), checkout(two), checkout(phantom)]
+    )!;
+    expect(list).toMatchObject({ checked: 2, expected: 2, extras: 1, complete: true, counter: "2 af 2 tjekket ud" });
+    expect(list.rows.map((r) => [r.label, r.onList, r.checked])).toEqual([
+      ["Pos. 1.1", true, 1],
+      ["Pos. 1.2", true, 1],
+      ["Pos. 1.3", false, 0],
+    ]);
+    expect(list.rows[2].chips).toMatchObject([{ piece: 1, state: "checked", extra: true }]);
+  });
+
+  it("without a list a scanned sub-position 02 reads Pos. 5.2", () => {
+    const e = element(5, 1, T, 2);
+    expect(packingList([], [e], [checkout(e)])!.rows[0]).toMatchObject({ label: "Pos. 5.2", onList: true });
   });
 
   it("Antal unreadable: the pieces seen, and never complete", () => {

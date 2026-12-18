@@ -10,7 +10,9 @@
 //     (position, subPosition), the barcode's two middle pairs.
 //
 // The printed sub-number IS the barcode's sub-position: "5.1" is 05.01 and
-// "5.2" is 05.02. A position printed without one ("5") is 05.01. Checked
+// "5.2" is 05.02. A position printed without one ("5") is 05.01
+// (subPositionOfListed in lib/orderdoc/position.ts, shared with the Pakkeliste
+// panel and positionFor). Checked
 // against the live data on 2026-12-18: of 1079 elements with a weld, a
 // Schirmer label or a station scan on an order with a list, 1075 lie on a
 // list line this way (the other 4 are positions the list does not have), and
@@ -38,6 +40,7 @@ import {
   DEFAULT_ELEMENT_TYPE_RULES,
   type ElementTypeRule,
 } from "@/lib/orderdoc/element-types";
+import { subPositionOfListed } from "@/lib/orderdoc/position";
 import type { OrderDocument, OrderPosition } from "@/lib/orderdoc/types";
 
 /** What the scans of an order show: its barcodes with position and sub-position. */
@@ -49,14 +52,6 @@ export interface SeenElement {
 
 const subOf = (subPosition: number | null | undefined) =>
   subPosition == null || subPosition < 1 ? 1 : subPosition;
-
-/**
- * The barcode sub-position of a list position: its printed sub-number ("5.1"
- * is 1, "5.2" is 2), and 1 for a position printed without one ("5").
- */
-export function subPositionOfListed(subNumber: number | null | undefined): number {
-  return typeof subNumber === "number" && Number.isFinite(subNumber) && subNumber >= 1 ? Math.round(subNumber) : 1;
-}
 
 function firstLine(lines: unknown): string | null {
   if (!Array.isArray(lines)) return null;

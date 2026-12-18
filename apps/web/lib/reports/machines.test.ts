@@ -489,6 +489,29 @@ describe("the order's part path", () => {
     ]);
   });
 
+  it("labelPartPaths: a coupled position's part is named by the line printed with its sub-position", () => {
+    const path = (code: string) =>
+      ({ barcode: code, position: null, subPosition: null, piece: null, elementTypeName: null }) as unknown as OrderPartPath;
+    const line = (number: number, subNumber: number | null, opening: string) =>
+      ({ number, subNumber, fields: [{ opening }] }) as unknown as OrderPosition;
+    const types = [
+      { id: "terrassedoer", name: "Terrassedør", recognition: { anyOpeningContains: ["terrassedør"] }, active: true },
+      { id: "vindue", name: "Vindue", recognition: { minFields: 1 }, active: true },
+    ];
+    const out = labelPartPaths(
+      ["059013010101", "059013010201", "059013010301"].map(path),
+      59013,
+      [line(1, 1, "Terrassedør"), line(1, 2, "Dreje/kip")],
+      types
+    );
+    expect(out.map((p) => [p.barcode, p.position, p.subPosition, p.piece, p.elementTypeName])).toEqual([
+      ["059013010101", 1, 1, 1, "Terrassedør"],
+      ["059013010201", 1, 2, 1, "Vindue"],
+      // 01.03 is on no line of a position printed with sub-numbers.
+      ["059013010301", 1, 3, 1, null],
+    ]);
+  });
+
   it("labelPartPaths: a position-first Schirmer barcode (order 58986) is named like the rest", () => {
     const path = (code: string) =>
       ({ barcode: code, position: null, subPosition: null, piece: null, elementTypeName: null }) as unknown as OrderPartPath;

@@ -159,13 +159,16 @@ export function elementBarcode(code: string | null, orderNo?: number | null): st
 }
 
 /**
- * "Pos. 5" or "Pos. 5.1". Sub-position 01 is the position itself (as on the
- * label), so SubPosition 2 is ".1", 3 is ".2" and so on.
+ * "Pos. 5" or "Pos. 5.2". The list's printed sub-number is the barcode's
+ * sub-position (subPositionOfListed in lib/orderdoc/position.ts), so
+ * sub-position 02 is ".2" and 03 is ".3". Sub-position 01 reads as the
+ * position alone: without the list it cannot be told whether it prints "5" or
+ * "5.1", and nearly every position is printed plain.
  */
 export function positionLabel(position: number | null, subPosition: number | null): string {
   if (position == null) return "–";
   if (subPosition == null || subPosition <= 1) return `Pos. ${position}`;
-  return `Pos. ${position}.${subPosition - 1}`;
+  return `Pos. ${position}.${subPosition}`;
 }
 
 export function isPacking(scan: Pick<Scan, "stationKind">): boolean {

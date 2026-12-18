@@ -4,13 +4,17 @@
 // widget. Pure.
 //
 // Expected pieces: pieces 1 to Antal of every position, matched on (position,
-// sub-position, piece) as the read model does (subNumber null is sub-position
-// 1, n is n + 1); a position listed twice is one row with the Antal summed.
-// An element checked out that the list does not hold (a position not on it,
-// or a piece above Antal) is an extra: shown, amber, and never counted in
-// "12 af 18", here, on the station or in the read model. Without a list the rows are the positions seen
-// in scans and the count is never complete.
+// sub-position, piece) as the read model does: the printed sub-number is the
+// barcode's sub-position ("5" and "5.1" are 05.01, "5.2" is 05.02,
+// subPositionOfListed); a position listed twice is one row with the Antal
+// summed. An element checked out that the list does not hold (a position or
+// sub-position not on it, or a piece above Antal) is an extra: shown, amber,
+// and never counted in "12 af 18", here, on the station or in the read model.
+// So a check-out of 01.03 on a list that prints "1.1" and "1.2" is a row
+// "Pos. 1.3" of extras, and the order is complete without it. Without a list
+// the rows are the positions seen in scans and the count is never complete.
 
+import { subPositionOfListed } from "@/lib/orderdoc/position";
 import type { OrderPosition } from "@/lib/orderdoc/types";
 import type { OrderElement, OrderInterval } from "@/lib/reports/types";
 
@@ -63,7 +67,10 @@ export interface PackingList {
 
 const subOf = (s: number | null | undefined) => (s == null || s < 1 ? 1 : s);
 const posKey = (position: number, sub: number) => `${position}:${sub}`;
-const posLabel = (position: number, sub: number) => `Pos. ${position}${sub > 1 ? `.${sub - 1}` : ""}`;
+/** A row the list has: as printed, "Pos. 5" or "Pos. 5.1". */
+const listedLabel = (p: OrderPosition, sub: number) => `Pos. ${p.number}${p.subNumber == null ? "" : `.${sub}`}`;
+/** A row from scans alone: sub-position 01 is the position, 02 is "Pos. 5.2". */
+const scannedLabel = (position: number, sub: number) => `Pos. ${position}${sub > 1 ? `.${sub}` : ""}`;
 
 function chipOf(e: OrderElement | undefined, piece: number, extra: boolean, everChecked: Set<string>): PackingChip {
   if (!e) return { piece, state: "open", extra, checkedOutAt: null, barcode: null };
@@ -106,7 +113,7 @@ export function packingList(
   const quantities = new Map<string, number | null>();
   for (const p of positions) {
     if (!p || typeof p.number !== "number") continue;
-    const key = posKey(p.number, p.subNumber == null ? 1 : p.subNumber + 1);
+    const key = posKey(p.number, subPositionOfListed(p.subNumber));
     const q = antal(p);
     if (!quantities.has(key)) quantities.set(key, q);
     else {
@@ -118,7 +125,7 @@ export function packingList(
 
   for (const p of positions) {
     if (!p || typeof p.number !== "number") continue;
-    const sub = p.subNumber == null ? 1 : p.subNumber + 1;
+    const sub = subPositionOfListed(p.subNumber);
     const key = posKey(p.number, sub);
     if (taken.has(key)) continue;
     taken.add(key);
@@ -134,7 +141,7 @@ export function packingList(
     const checked = chips.filter((c) => !c.extra && c.state === "checked").length;
     rows.push({
       key,
-      label: posLabel(p.number, sub),
+      label: listedLabel(p, sub),
       description: typeof p.system === "string" && p.system.trim() ? p.system.trim() : null,
       size: p.sizeWithoutCoupling ? `${Math.round(p.sizeWithoutCoupling.width)} x ${Math.round(p.sizeWithoutCoupling.height)}` : null,
       quantity,
@@ -145,8 +152,8 @@ export function packingList(
     });
   }
 
-  // Positions the list does not have: with a list only what was checked out
-  // (extras), without one every position seen.
+  // Positions and sub-positions the list does not have: with a list only what
+  // was checked out (extras), without one every position seen.
   const rest = [...byPos.entries()]
     .filter(([key]) => !taken.has(key))
     .map(([key, pieces]) => {
@@ -160,7 +167,7 @@ export function packingList(
         sub,
         row: {
           key,
-          label: posLabel(position, sub),
+          label: scannedLabel(position, sub),
           description: null,
           size: null,
           quantity: null,

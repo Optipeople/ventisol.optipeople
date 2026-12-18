@@ -106,6 +106,27 @@ describe("suggestionsForElements", () => {
     elementTypeName,
   });
 
+  it("an element of a coupled position reads the line printed with its sub-position", () => {
+    const coupled = [
+      { ...pos(["Fast karm", "Port"], "1.1"), number: 1, subNumber: 1 },
+      { ...pos(["Dreje-kip"], "1.2"), number: 1, subNumber: 2 },
+    ] as unknown as Parameters<typeof suggestionsForElements>[1];
+    const map = suggestionsForElements(
+      [
+        { ...el("a", 1, null, null), subPosition: 1 },
+        { ...el("b", 1, null, null), subPosition: 2 },
+        // 01.03 is on no line of a position printed with sub-numbers.
+        { ...el("c", 1, null, null), subPosition: 3 },
+      ],
+      coupled,
+      ["andet"],
+    );
+    expect([...map.keys()]).toEqual(["a", "b"]);
+    expect(map.get("a")).toEqual(suggestElementType(coupled[0]));
+    expect(map.get("b")).toEqual(suggestElementType(coupled[1]));
+    expect(map.get("a")).not.toEqual(map.get("b"));
+  });
+
   it("suggests only for elements without a real type and with a position on the list", () => {
     const map = suggestionsForElements(
       [el("a", 1, "andet", "Andet"), el("b", 1, null, null), el("c", 2, "vindue-1-fag", "Vindue 1 fag"), el("d", 9, null, null), el("e", null, null, null)],

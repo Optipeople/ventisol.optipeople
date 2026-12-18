@@ -195,8 +195,10 @@ one scan less per pallet, and an operator can't forget it. The pallet id is made
 
 **Choice: the order's 3E production list PDF, parsed on the station (`OrderDocuments.LoadAsync`,
 `OrderDocumentParser`).** Each `OrderPosition` gives `Number`, `SubNumber` and `Quantity` (Antal). The
-expected pieces are pieces 1 to Antal of every position, with sub-position 01 (or `SubNumber + 1` if 3E
-ever prints "5.1", the rule in `order-documents.md`, Barcode and sub-position).
+expected pieces are pieces 1 to Antal of every position, with sub-position 01 for a position printed
+plain, and the printed sub-number for one printed with it ("5.1" is 05.01, "5.2" is 05.02; the rule in
+`order-documents.md`, Barcode and sub-position, confirmed on live data 2026-12-18). The portal follows
+it; the station still counts `SubNumber + 1` and is to be corrected.
 
 Why this one:
 
