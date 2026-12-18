@@ -28,6 +28,26 @@ export function formatDuration(seconds: number | null | undefined): string {
   return `${hours} t ${String(minutes % 60).padStart(2, "0")} min`;
 }
 
+/**
+ * What to hand formatDuration for the rest of a total, beside the total and
+ * its other part, so the three figures add up as printed: "11 t 20 min" less
+ * "9 t 05 min" reads "2 t 15 min", also when the seconds round the other way.
+ * `rest` is the measured rest (total minus part). It is returned as it is
+ * when a figure is missing or printed in seconds (below a minute).
+ */
+export function restSeconds(
+  total: number | null | undefined,
+  part: number | null | undefined,
+  rest: number | null | undefined
+): number | null {
+  if (!isNumber(rest)) return null;
+  if (!isNumber(total) || !isNumber(part) || total < 60 || part < 60) return rest;
+  const minutes = Math.round(total / 60) - Math.round(part / 60);
+  // No whole minute left: the seconds say more than "0 s".
+  if (minutes <= 0) return Math.min(Math.max(0, rest), 59);
+  return minutes * 60;
+}
+
 const oneDecimal = new Intl.NumberFormat("da-DK", { maximumFractionDigits: 1 });
 
 /**

@@ -13,9 +13,40 @@ import {
   monthLabel,
   monthTitle,
   NO_DATA,
+  restSeconds,
   weekLabel,
   weekTitle,
 } from "./format";
+
+describe("restSeconds", () => {
+  const shown = (total: number | null, part: number | null, rest: number | null) =>
+    formatDuration(restSeconds(total, part, rest));
+
+  it("the rest is the total less the part, as they are printed", () => {
+    // 100 min 29 s is "1 t 40 min", 40 min 31 s is "41 min": 59 min, though 59 min 58 s alone rounds to an hour.
+    expect(formatDuration(6029)).toBe("1 t 40 min");
+    expect(formatDuration(2431)).toBe("41 min");
+    expect(formatDuration(3598)).toBe("1 t 00 min");
+    expect(shown(6029, 2431, 3598)).toBe("59 min");
+    // The other way: 10 min 31 s less 5 min 29 s is "11 min" less "5 min".
+    expect(shown(631, 329, 302)).toBe("6 min");
+    expect(shown(7200, 3600, 3600)).toBe("1 t 00 min");
+  });
+
+  it("figures printed in seconds are left as measured", () => {
+    expect(shown(7200, 45, 7155)).toBe("1 t 59 min");
+    expect(shown(50, 20, 30)).toBe("30 s");
+    // No whole minute between the two printed figures: the seconds, not "0 s".
+    expect(shown(3620, 3600, 20)).toBe("20 s");
+    expect(shown(3600, 3600, 0)).toBe("0 s");
+  });
+
+  it("a missing total or part leaves the measured rest, a missing rest is no data", () => {
+    expect(restSeconds(null, 600, 300)).toBe(300);
+    expect(restSeconds(900, null, 300)).toBe(300);
+    expect(shown(900, 600, null)).toBe(NO_DATA);
+  });
+});
 
 describe("formatDuration", () => {
   it("hours and minutes as the deck shows them", () => {

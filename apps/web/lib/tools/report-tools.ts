@@ -13,6 +13,7 @@ import {
   formatDayTime,
   pausedSinceLabel,
   formatDuration,
+  restSeconds,
   formatForecast,
   formatMinutes,
   formatNumber,
@@ -321,13 +322,13 @@ export const REPORT_TOOL_DEFS: Record<ReportQueryName, ReportToolDef<z.ZodObject
 
   finished_orders: def<Paged<FinishedOrderRow>>()({
     description:
-      "Pakkede (afsluttede) ordrer i en periode med gennemløbstid, ventetid og om de blev leveret til tiden. Kan søges, filtreres på status og sorteres.",
+      "Pakkede (afsluttede) ordrer i en periode med gennemløbstid, ventetid, arbejde (produktionstid) og om de blev leveret til tiden. Kan søges, filtreres på status og sorteres.",
     inputSchema: z.object({
       search: z.string().max(200).optional().describe("Begyndelsen af et ordrenummer eller en del af kunde- eller sagsnavn."),
       from: day("Første pakkedag").optional(),
       to: day("Sidste pakkedag").optional(),
       status: z.enum(["on_time", "late", "unknown"]).optional().describe("on_time, late eller unknown (ingen leveringsuge)."),
-      sort: z.enum(["order", "customer", "elements", "start", "packed", "lead", "wait", "status"]).optional(),
+      sort: z.enum(["order", "customer", "elements", "start", "packed", "lead", "wait", "work", "status"]).optional(),
       dir: z.enum(["asc", "desc"]).optional(),
       page,
       pageSize,
@@ -342,6 +343,7 @@ export const REPORT_TOOL_DEFS: Record<ReportQueryName, ReportToolDef<z.ZodObject
           { key: "packed", label: "Pakket" },
           { key: "lead", label: "Gennemløbstid", align: "right" },
           { key: "wait", label: "Ventetid", align: "right" },
+          { key: "work", label: "Arbejde", align: "right" },
           { key: "status", label: "Status" },
         ],
         p.rows.map((r) => ({
@@ -350,6 +352,7 @@ export const REPORT_TOOL_DEFS: Record<ReportQueryName, ReportToolDef<z.ZodObject
           packed: formatDayTime(r.packedAt),
           lead: formatDuration(r.lead.seconds),
           wait: formatDuration(r.wait.seconds),
+          work: formatDuration(restSeconds(r.lead.seconds, r.wait.seconds, r.work.seconds)),
           status: r.statusLabel,
         })),
         p.total

@@ -151,7 +151,7 @@ export const finishedParams = z.object({
   to: daySchema.optional(),
   status: z.enum(["on_time", "late", "unknown"]).optional(),
   ...deliveryWeekShape,
-  sort: z.enum(["order", "customer", "elements", "start", "packed", "lead", "wait", "status"]).default("packed"),
+  sort: z.enum(["order", "customer", "elements", "start", "packed", "lead", "wait", "work", "status"]).default("packed"),
   dir: z.enum(["asc", "desc"]).default("desc"),
   ...pageShape,
   clock: clockSchema,

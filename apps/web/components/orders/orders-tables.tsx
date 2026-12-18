@@ -16,6 +16,7 @@ import {
   formatForecast,
   formatNumber,
   NO_DATA,
+  restSeconds,
 } from "@/lib/reports/format";
 import type { AllOrderRow, FinishedOrderRow, InProgressOrderRow } from "@/lib/reports/types";
 import {
@@ -132,6 +133,7 @@ export function FinishedOrdersTable({
           {head("packed", "Pakket")}
           {head("lead", "Gennemløbstid", "right")}
           {head("wait", "Heraf ventetid", "right")}
+          {head("work", "Arbejde", "right")}
           {head("status", "Status")}
         </DataTableHead>
         <DataTableBody>
@@ -155,6 +157,13 @@ export function FinishedOrdersTable({
               </DataTableCell>
               <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
                 {formatDuration(r.wait.seconds)}
+              </DataTableCell>
+              <DataTableCell
+                align="right"
+                className="whitespace-nowrap tabular-nums"
+                title="Produktionstid: gennemløbstid minus ventetid"
+              >
+                {formatDuration(restSeconds(r.lead.seconds, r.wait.seconds, r.work.seconds))}
               </DataTableCell>
               <DataTableCell className="whitespace-nowrap">
                 <DeliveryStatusTag status={r.status} label={r.statusLabel} />

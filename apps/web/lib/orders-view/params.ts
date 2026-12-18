@@ -30,7 +30,7 @@ export const ACTIVE_DAYS = 14;
 
 export type OrdersTab = "in-progress" | "finished" | "all";
 
-export const FINISHED_SORTS = ["order", "customer", "elements", "start", "packed", "lead", "wait", "status"] as const;
+export const FINISHED_SORTS = ["order", "customer", "elements", "start", "packed", "lead", "wait", "work", "status"] as const;
 export const IN_PROGRESS_SORTS = ["order", "customer", "elements", "start", "elapsed", "forecast", "due", "last_scan"] as const;
 export type FinishedSort = (typeof FINISHED_SORTS)[number];
 export type InProgressSort = (typeof IN_PROGRESS_SORTS)[number];

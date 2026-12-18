@@ -96,6 +96,22 @@ describe("listFinishedOrders", () => {
     await expect(listFinishedOrders(viewer, { sort: "order_no; drop table core.orders" })).rejects.toThrow();
   });
 
+  it("work is lead time less waiting on both clocks, and the list sorts on it", async () => {
+    for (const clock of ["working", "wall"] as const) {
+      const { rows } = await listFinishedOrders(viewer, { ...OCTOBER, sort: "work", dir: "asc", clock });
+      expect(rows).toHaveLength(3);
+      for (const r of rows) {
+        expect(r.work.seconds).toBe(r.lead.seconds! - r.wait.seconds!);
+        expect(r.work.wallSeconds).toBe(r.lead.wallSeconds! - r.wait.wallSeconds!);
+        expect(r.work.workingSeconds).toBe(r.lead.workingSeconds! - r.wait.workingSeconds!);
+      }
+      const work = rows.map((r) => r.work.seconds!);
+      expect(work).toEqual([...work].sort((a, b) => a - b));
+      const down = await listFinishedOrders(viewer, { ...OCTOBER, sort: "work", dir: "desc", clock });
+      expect(down.rows.map((r) => r.work.seconds)).toEqual([...work].sort((a, b) => b - a));
+    }
+  });
+
   it("pages, and a page past the end still knows the total", async () => {
     const first = await listFinishedOrders(viewer, { ...OCTOBER, pageSize: 2 });
     expect(numbers(first.rows)).toEqual([50002, 50004]);

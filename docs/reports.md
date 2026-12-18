@@ -195,7 +195,23 @@ SQL: `rpt.orders_finished`. Packed orders, newest packed first.
   or the case name, without regard to case. `%` and `_` are plain characters.
 - `status`: `on_time`, `late`, `unknown` (no delivery week).
 - `sort`: `order`, `customer`, `elements`, `start`, `packed`, `lead`, `wait`,
-  `status`. `lead` and `wait` sort on the headline clock.
+  `work`, `status`. `lead`, `wait` and `work` sort on the headline clock.
+- The three time columns of the list: **Gennemløbstid** (`lead`, start to
+  packed), **Heraf ventetid** (`wait`, the time with none of the order's
+  elements in work) and **Arbejde** (`work`, the production time of the order:
+  the time with at least one element at a station, in a KMW run or being cut
+  at Schirmer, counted once however many are in work side by side).
+  `lead = work + wait` on both clocks, to the second (read-model.md section 4,
+  Lead time, work and waiting), so Arbejde is Gennemløbstid minus ventetid.
+  On the wall clock the waiting holds nights and weekends; on the working
+  clock only shift time counts in all three.
+- Each figure is rounded to whole minutes when printed, so the page prints
+  Arbejde as the printed Gennemløbstid less the printed ventetid
+  (`restSeconds` in `format.ts`): the three always add up as they read. The
+  order page shows the same three as tiles (Gennemløbstid, Arbejde, Ventetid),
+  and "Arbejde indtil nu" on an order in progress.
+- An order marked packed by hand has no lead time (its packing time is not
+  known); its `work` and `wait` are still filled in, so the list shows them.
 - `total` is the number of matches before paging. A page past the end has no
   rows and still the total. `pageSize` is at most 200.
 

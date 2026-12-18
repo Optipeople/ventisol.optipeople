@@ -27,6 +27,7 @@ import {
   getOrderDetail,
   getOrderDocuments,
   NO_DATA,
+  restSeconds,
   type Clock,
   type OrderDocumentInfo,
   type OrderElement,
@@ -122,16 +123,8 @@ export default async function OrderPage({ params, searchParams }: { params: Para
       />
       <ManualPanel claims={ctx.claims} orderNo={order.orderNo} status={order.status} canEdit={canEdit} />
 
-      {packed ? (
-        <KpiRow>
-          <PackedTiles order={order} />
-        </KpiRow>
-      ) : (
-        // Five tiles: one row on a wide screen, three and two on a narrower one.
-        <KpiRow className="lg:grid-cols-3 xl:grid-cols-5">
-          <InProgressTiles order={order} />
-        </KpiRow>
-      )}
+      {/* Six tiles: two rows of three. The first row is the time, the second the delivery. */}
+      <KpiRow className="lg:grid-cols-3">{packed ? <PackedTiles order={order} /> : <InProgressTiles order={order} />}</KpiRow>
 
       <div className="mt-6">
         <DeviationNotes notes={detail.notes} headline={detail.notesHeadline} />
@@ -342,6 +335,27 @@ function elementsHint(order: OrderHeader): string {
   return order.expectedSource === "scans" ? "Uden produktionsliste: kun de scannede" : `${formatNumber(order.elementsSeen)} scannet`;
 }
 
+const WORK_EXPLAIN =
+  "Produktionstiden: den tid, hvor mindst ét af ordrens elementer var i arbejde på en station, i svejseren eller blev skåret på Schirmer. Flere elementer i arbejde samtidig tæller én gang.";
+const WAIT_EXPLAIN =
+  "Den tid, hvor intet af ordrens elementer var i arbejde: mellem trinene og i bufferen. Vises tider for hele døgnet, tæller nætter og weekender med.";
+
+/**
+ * Arbejde, the production time: the order's time (lead time once packed, else
+ * the time so far) less its waiting. Printed as that difference, so the
+ * figures of the tiles add up as they read.
+ */
+function WorkTile({ order, label, total, of }: { order: OrderHeader; label: string; total: number | null; of: string }) {
+  return (
+    <KpiTile
+      label={label}
+      value={formatDuration(restSeconds(total, order.wait.seconds, order.work.seconds))}
+      hint={`${of} minus ventetid`}
+      explain={WORK_EXPLAIN}
+    />
+  );
+}
+
 function PackedTiles({ order }: { order: OrderHeader }) {
   const due = deadline(order);
   return (
@@ -349,8 +363,15 @@ function PackedTiles({ order }: { order: OrderHeader }) {
       <KpiTile
         label="Gennemløbstid"
         value={formatDuration(order.lead.seconds)}
-        hint={order.wait.seconds != null ? `Heraf ventetid ${formatDuration(order.wait.seconds)}` : undefined}
+        hint="Arbejde plus ventetid"
         explain="Fra første scanning til ordren var pakket"
+      />
+      <WorkTile order={order} label="Arbejde" total={order.lead.seconds} of="Gennemløbstid" />
+      <KpiTile
+        label="Ventetid"
+        value={formatDuration(order.wait.seconds)}
+        hint="Gennemløbstid minus arbejde"
+        explain={WAIT_EXPLAIN}
       />
       <KpiTile label="Pakket" value={formatDayTime(order.packedAt)} hint={`Start ${formatDayTime(order.startAt)}`} />
       <KpiTile label="Leveringsuge" value={due.value} hint={due.hint} bad={order.onTime === false} />
@@ -386,6 +407,7 @@ function InProgressTiles({ order }: { order: OrderHeader }) {
         hint={order.wait.seconds != null ? `Heraf ventetid ${formatDuration(order.wait.seconds)}` : undefined}
         explain="Fra første scanning til nu"
       />
+      <WorkTile order={order} label="Arbejde indtil nu" total={order.elapsed.seconds} of="Tid indtil nu" />
       <KpiTile
         label="Forventet klar"
         value={order.forecastReadyAt ? formatForecast(order.forecastReadyAt) : NO_DATA}
