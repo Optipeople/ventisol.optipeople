@@ -31,7 +31,7 @@ import {
 } from "@optipeople/ui/chat";
 import { useChatSidebar } from "./chat-shell";
 import { growthKey, toChatRow, type ChatRow, type MessageMeta } from "./messages";
-import { suggestions } from "@/lib/tools/suggestions";
+import { editRange, suggestions } from "@/lib/tools/suggestions";
 import { ToolFailedLine, ToolResultCard, toolLabel } from "./tool-views";
 
 /** The longest question the server takes (MAX_TEXT in app/api/chat/handler.ts). */
@@ -286,13 +286,12 @@ export function ChatView({
   }
 
   // A suggestion is not sent: it goes into the field to be edited first. The
-  // order number in it is selected, so typing replaces it; with none, the
-  // cursor goes to the end. The selection waits for the field to hold the text.
+  // order number (or its placeholder) is selected, so typing replaces it; with
+  // none, the cursor goes to the end. The selection waits for the field to hold the text.
   const pendingSelection = useRef<[number, number] | null>(null);
   function suggest(text: string) {
     const value = text.slice(0, MAX_QUESTION);
-    const number = /\d+/.exec(value);
-    pendingSelection.current = number ? [number.index, number.index + number[0].length] : [value.length, value.length];
+    pendingSelection.current = editRange(value);
     setInput(value);
   }
   useEffect(() => {
