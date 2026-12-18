@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noteAnchor, notesByStep, notesInView, rowReason, stepFigure, stepMarks } from "./route-notes";
+import { noteAnchor, notesByStep, notesInView, passesApart, rowReason, stepFigure, stepMarks } from "./route-notes";
 
 const note = (step: string | null, text: string, stretch: { kind: "work" | "wait"; startAt: string | null; endAt: string | null } | null = null) => ({
   step,
@@ -7,11 +7,19 @@ const note = (step: string | null, text: string, stretch: { kind: "work" | "wait
   stretch,
 });
 
-const seconds = (duration: number | null, work: number | null, wait: number | null, kind: "work" | "wait" = "work") => ({
+/** A step drawn as stretches of work (Schirmer, Montage, Pakning) unless `workSpans` says otherwise. */
+const seconds = (
+  duration: number | null,
+  work: number | null,
+  wait: number | null,
+  kind: "work" | "wait" = "work",
+  workSpans: unknown[] | null = [{}]
+) => ({
   kind,
   duration: { seconds: duration },
   work: { seconds: work },
   wait: { seconds: wait },
+  workSpans,
 });
 
 describe("the reason of a row", () => {
@@ -64,6 +72,50 @@ describe("stepFigure", () => {
     expect(stepFigure(seconds(300, 300, null))).toEqual({ split: false, seconds: 300 });
     expect(stepFigure(seconds(7200, 0, 7200, "wait"))).toEqual({ split: false, seconds: 7200 });
     expect(stepFigure(seconds(null, null, null))).toEqual({ split: false, seconds: null });
+  });
+
+  it("keeps one figure for a step that is one piece (KMW), whatever it waited", () => {
+    // KMW is work with waiting, and has no stretches of work: a solid bar, one figure.
+    expect(stepFigure(seconds(5400, 1800, 3600, "work", null))).toEqual({ split: false, seconds: 5400 });
+    expect(stepFigure({ kind: "work", duration: { seconds: 5400 }, work: { seconds: 1800 }, wait: { seconds: 3600 } })).toEqual({
+      split: false,
+      seconds: 5400,
+    });
+  });
+
+  it("prints the waiting alone when the step has no work", () => {
+    // Montage whose only scan-in went stale: no pass counts, the step is all waiting.
+    expect(stepFigure(seconds(7200, 0, 7200, "work", []))).toEqual({ split: false, seconds: 7200, waiting: true });
+    // Under a minute of it: the step's time, as any other row.
+    expect(stepFigure(seconds(30, 0, 30, "work", []))).toEqual({ split: false, seconds: 30 });
+  });
+});
+
+describe("passesApart", () => {
+  const row = (step: string, wallSeconds: number | null, workSpans: unknown[] | null = [{}]) => ({ step, wait: { wallSeconds }, workSpans });
+
+  it("is Pakning with no time between its passes on the wall clock", () => {
+    expect(passesApart(row("packing", 0))).toBe(true);
+    expect(passesApart(row("packing", null))).toBe(true);
+    expect(passesApart(row("packing", 45))).toBe(false);
+    // Check-outs only: one piece, nothing to set apart.
+    expect(passesApart(row("packing", 0, null))).toBe(false);
+  });
+
+  it("follows the wall clock, so a night between two passes is still waiting", () => {
+    // Day 1 until 16:00, day 2 from 07:00, the shift ends 16:00: 0 s of waiting
+    // in working time, 15 hours on the wall clock.
+    const packing = { step: "packing", wait: { seconds: 0, wallSeconds: 54000, workingSeconds: 0 }, workSpans: [{}, {}] };
+    expect(passesApart(packing)).toBe(false);
+    // The figure stays on the page's clock: no notable waiting in working time.
+    expect(stepFigure({ ...packing, kind: "work", duration: { seconds: 3600 }, work: { seconds: 3600 } })).toEqual({ split: false, seconds: 3600 });
+  });
+
+  it("is never Montage or Schirmer, however little they waited", () => {
+    expect(passesApart({ step: "assembly", wait: { wallSeconds: 54000 }, workSpans: [{}, {}] })).toBe(false);
+    expect(passesApart(row("assembly", 0))).toBe(false);
+    expect(passesApart(row("schirmer", 20))).toBe(false);
+    expect(passesApart(row("kmw", 0, null))).toBe(false);
   });
 });
 

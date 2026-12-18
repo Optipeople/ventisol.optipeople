@@ -52,7 +52,33 @@ describe("stationWorkSpans", () => {
     expect(stationWorkSpans(intervals, "assembly", NOW)).toEqual([
       { startAt: "2026-12-18T07:30:00.000Z", endAt: "2026-12-18T08:00:00.000Z", label: "Station 20" },
     ]);
-    expect(stationWorkSpans(intervals.slice(0, 2), "assembly", NOW)).toBeNull();
+    // Montage with no pass that counts (a stale scan-in): all waiting, not one piece of work.
+    expect(stationWorkSpans(intervals.slice(0, 2), "assembly", NOW)).toEqual([]);
+    expect(stationWorkSpans([], "assembly", NOW)).toEqual([]);
+    expect(stationWorkSpans([], "packing", NOW)).toBeNull();
+  });
+
+  it("cuts the assembly passes out of the packing ones, as the read model counts them", () => {
+    // Pakning 10:00 to 12:00, Montage 09:00 to 11:00 and 11:30 to 13:00: Pakning works 11:00 to 11:30.
+    const packing = pass({ barcode: "p", stationKind: "packing", stationName: "Pakning", startAt: "2026-12-15T10:00:00.000Z", endAt: "2026-12-15T12:00:00.000Z" });
+    const intervals = [
+      packing,
+      pass({ barcode: "a", startAt: "2026-12-15T09:00:00.000Z", endAt: "2026-12-15T11:00:00.000Z" }),
+      pass({ barcode: "b", stationName: "Station 40", startAt: "2026-12-15T11:30:00.000Z", endAt: "2026-12-15T13:00:00.000Z" }),
+    ];
+    expect(stationWorkSpans(intervals, "packing", NOW)).toEqual([
+      { startAt: "2026-12-15T11:00:00.000Z", endAt: "2026-12-15T11:30:00.000Z", label: "Pakning" },
+    ]);
+    // Montage keeps its own passes whole.
+    expect(stationWorkSpans(intervals, "assembly", NOW)).toHaveLength(2);
+    // A packing pass wholly under Montage is no Pakning work: the bar is waiting, not one piece.
+    const under = [packing, pass({ barcode: "a", startAt: "2026-12-15T09:00:00.000Z", endAt: "2026-12-15T13:00:00.000Z" })];
+    expect(stationWorkSpans(under, "packing", NOW)).toEqual([]);
+    // A paused or stale assembly row is not Montage work, so it cuts nothing.
+    const stale = [packing, pass({ barcode: "a", status: "missing_out", startAt: "2026-12-15T09:00:00.000Z" })];
+    expect(stationWorkSpans(stale, "packing", NOW)).toEqual([
+      { startAt: "2026-12-15T10:00:00.000Z", endAt: "2026-12-15T12:00:00.000Z", label: "Pakning" },
+    ]);
   });
 });
 

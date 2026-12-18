@@ -113,6 +113,67 @@ describe("ganttLayout", () => {
     expect(g.lanes[0].bar!.tone).toBe("wait");
   });
 
+  it("cuts a segment to the bar and drops what lies outside it", () => {
+    // Pakning counts 11:00 to 11:30 (t0 + 5 h to + 5.5 h). Passes handed in: one
+    // across the bar, one before it, one that only touches its end.
+    const g = ganttLayout(
+      { status: "packed", startAt: iso(t0), packedAt: iso(t0 + 8 * H), forecastReadyAt: null },
+      [
+        step({
+          step: "packing",
+          startAt: iso(t0 + 5 * H),
+          endAt: iso(t0 + 5.5 * H),
+          workSpans: [
+            { startAt: iso(t0 + H), endAt: iso(t0 + 2 * H), label: "Før" },
+            { startAt: iso(t0 + 4 * H), endAt: iso(t0 + 6 * H), label: "Pakning" },
+            { startAt: iso(t0 + 5.5 * H), endAt: iso(t0 + 7 * H), label: "Efter" },
+          ],
+        }),
+      ],
+      t0 + 100 * H
+    );
+    const bar = g.lanes[0].bar!;
+    expect(bar.segments).toMatchObject([{ start: t0 + 5 * H, end: t0 + 5.5 * H, label: "Pakning" }]);
+    const [seg] = bar.segments!;
+    expect(seg.left).toBeCloseTo(bar.left, 5);
+    expect(seg.width).toBeCloseTo(bar.width, 5);
+  });
+
+  it("stops an open pass at the end of the bar on a manually packed or cancelled order", () => {
+    // The pass was never scanned out, so it is handed in running to now, two days on.
+    const now = t0 + 48 * H;
+    for (const status of ["packed", "cancelled"] as const) {
+      const g = ganttLayout(
+        { status, startAt: iso(t0), packedAt: status === "packed" ? iso(t0 + 4 * H) : null, forecastReadyAt: null },
+        [
+          step({
+            step: "assembly",
+            startAt: iso(t0),
+            endAt: iso(t0 + 3 * H),
+            isOpen: true,
+            workSpans: [{ startAt: iso(t0 + 2 * H), endAt: iso(now), label: "Station 20" }],
+          }),
+        ],
+        now
+      );
+      const bar = g.lanes[0].bar!;
+      expect(bar).toMatchObject({ open: false, end: t0 + 3 * H });
+      expect(bar.segments).toMatchObject([{ start: t0 + 2 * H, end: t0 + 3 * H }]);
+      const [seg] = bar.segments!;
+      expect(seg.left + seg.width).toBeCloseTo(bar.left + bar.width, 5);
+      expect(seg.end).toBeLessThan(now);
+    }
+  });
+
+  it("draws a step with no stretch of work as a bar of waiting", () => {
+    const g = ganttLayout(
+      { status: "in_progress", startAt: iso(t0), packedAt: null, forecastReadyAt: null },
+      [step({ step: "assembly", startAt: iso(t0), endAt: iso(t0 + H), isOpen: true, workSpans: [] })],
+      t0 + 2 * H
+    );
+    expect(g.lanes[0].bar).toMatchObject({ tone: "wait", segments: [] });
+  });
+
   it("marks only the stretch a note is about (order 59070)", () => {
     // Montage: 11 min at Station 20 on 15.12, 14 min at Station 40 on 17.12,
     // and a long wait before the second pass.

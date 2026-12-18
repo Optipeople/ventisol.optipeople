@@ -19,23 +19,58 @@ export interface WorkSpan {
   label: string | null;
 }
 
-/**
- * The order's passes at the stations of one step as stretches of work, oldest
- * first, merged where they overlap or touch. A pass still open runs to `now`.
- * A paused row, a missing scan-out and a check-out (a moment) are not work.
- * Null when there is none: the step is drawn as one piece.
- */
-export function stationWorkSpans(intervals: Pass[], step: "assembly" | "packing", now: number): WorkSpan[] | null {
-  const passes = intervals
+interface Timed {
+  start: number;
+  end: number;
+  name: string;
+}
+
+/** The passes of one step that count as work, with a time. A pass still open runs to `now`. */
+function timedPasses(intervals: Pass[], step: "assembly" | "packing", now: number): Timed[] {
+  return intervals
     .filter((i) => stepOfKind(i.stationKind) === step && (i.status === "done" || i.status === "open") && !i.isCheckout)
     .map((i) => {
       const start = Date.parse(i.startAt);
       const end = i.endAt ? Date.parse(i.endAt) : Math.max(now, start);
       return { start, end, name: i.stationName };
     })
-    .filter((p) => Number.isFinite(p.start) && Number.isFinite(p.end) && p.end >= p.start)
-    .sort((a, b) => a.start - b.start || a.end - b.end);
-  if (passes.length === 0) return null;
+    .filter((p) => Number.isFinite(p.start) && Number.isFinite(p.end) && p.end >= p.start);
+}
+
+/** The passes without the time inside `cuts`: what is left of each, in pieces. */
+function without(passes: Timed[], cuts: Timed[]): Timed[] {
+  let pieces = passes;
+  for (const cut of cuts) {
+    if (!(cut.end > cut.start)) continue;
+    pieces = pieces.flatMap((p) => {
+      if (p.end <= cut.start || p.start >= cut.end) return [p];
+      return [
+        ...(p.start < cut.start ? [{ ...p, end: cut.start }] : []),
+        ...(p.end > cut.end ? [{ ...p, start: cut.end }] : []),
+      ];
+    });
+  }
+  return pieces;
+}
+
+/**
+ * The order's passes at the stations of one step as stretches of work, oldest
+ * first, merged where they overlap or touch. A pass still open runs to `now`.
+ * A paused row, a missing scan-out and a check-out (a moment) are not work.
+ *
+ * Pakning: the time an element is at assembly is Montage work, as the read
+ * model counts it (`partition` in lib/derive/order.ts), so the assembly passes
+ * are cut out of the packing ones.
+ *
+ * Montage with no pass that counts is `[]`: the step is all waiting. Pakning
+ * with no pass that has a time (check-outs only) is null: one piece.
+ */
+export function stationWorkSpans(intervals: Pass[], step: "assembly" | "packing", now: number): WorkSpan[] | null {
+  const own = timedPasses(intervals, step, now);
+  if (step === "packing" && own.length === 0) return null;
+  const passes = (step === "packing" ? without(own, timedPasses(intervals, "assembly", now)) : own).sort(
+    (a, b) => a.start - b.start || a.end - b.end
+  );
 
   const merged: { start: number; end: number; names: string[] }[] = [];
   for (const p of passes) {

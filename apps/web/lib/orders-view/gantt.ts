@@ -77,7 +77,10 @@ export interface GanttBar {
   open: boolean;
   start: number;
   end: number;
-  /** The stretches of work drawn on the bar, oldest first. Null: the bar is one piece in its tone. */
+  /**
+   * The stretches of work drawn on the bar, cut to it, oldest first. Null: the
+   * bar is one piece in its tone. Empty: the step is all waiting.
+   */
   segments: GanttSegment[] | null;
   /** The deviating stretches, cut to the bar, oldest first. */
   marks: GanttMark[];
@@ -189,9 +192,15 @@ export function ganttLayout(order: GanttOrderInput, steps: GanttStepInput[], now
       s.workSpans == null
         ? null
         : s.workSpans.flatMap((w): GanttSegment[] => {
-            const from = parse(w.startAt);
-            const to = parse(w.endAt);
-            if (from == null || to == null || to < from) return [];
+            const rawFrom = parse(w.startAt);
+            const rawTo = parse(w.endAt);
+            if (rawFrom == null || rawTo == null || rawTo < rawFrom) return [];
+            // A segment is cut to the bar, as a mark is: an open pass runs to
+            // `now`, the bar of a packed or cancelled order does not.
+            const from = Math.max(t.start, rawFrom);
+            const to = Math.min(t.end, rawTo);
+            // Outside the bar, or only touching its edge: not drawn.
+            if (to < from || (to === from && rawTo > rawFrom)) return [];
             return [{ ...place(from, to), tone: "work", start: from, end: to, label: w.label ?? null }];
           });
     // A mark is cut to the bar: what lies outside the step is not drawn on it.

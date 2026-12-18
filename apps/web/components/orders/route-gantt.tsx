@@ -4,9 +4,10 @@
 // waiting (docs/machine-data.md §4, docs/reports.md "Afvigelsesnoter"). A
 // deviation is a red mark under the stretch it is about, a warning mark by the
 // step's name, and one line of reason that links to the note. The geometry is
-// lib/orders-view/gantt.ts and the row texts lib/orders-view/route-notes.ts;
-// this file only draws them. A table with the same numbers can be opened
-// under it (StepsTable), so nothing is in the chart alone.
+// lib/orders-view/gantt.ts, the row texts lib/orders-view/route-notes.ts and
+// the hover texts lib/orders-view/route-titles.ts; this file only draws them.
+// A table with the same numbers can be opened under it (StepsTable), so
+// nothing is in the chart alone.
 
 import {
   DataTable,
@@ -18,83 +19,21 @@ import {
 } from "@optipeople/ui";
 import { TableFrame } from "@optipeople/ui/blocks";
 import { TriangleAlert } from "lucide-react";
-import { SCHIRMER_CUT_CAP_SECONDS } from "@/lib/derive";
-import { ganttLayout, type GanttBar, type GanttMark, type GanttSegment, type GanttTone } from "@/lib/orders-view/gantt";
-import { noteAnchor, notesByStep, rowReason, stepFigure, stepMarks } from "@/lib/orders-view/route-notes";
-import { formatCount, formatDayTime, formatDuration, formatForecast, NO_DATA } from "@/lib/reports/format";
+import { ganttLayout, type GanttMark, type GanttTone } from "@/lib/orders-view/gantt";
+import { noteAnchor, notesByStep, passesApart, rowReason, stepFigure, stepMarks } from "@/lib/orders-view/route-notes";
+import { barTitle, markTitle, segmentTitle, TONE_LABEL } from "@/lib/orders-view/route-titles";
+import { formatDayTime, formatDuration, formatForecast, NO_DATA } from "@/lib/reports/format";
 import type { DeviationNote, OrderHeader, OrderStep } from "@/lib/reports/types";
-import { formatDateTime } from "@/lib/time";
 
 const TONE_CLASS: Record<GanttTone, string> = {
   work: "bg-[var(--ds-midnight-green)] border-[var(--ds-midnight-green)]",
   wait: "bg-[var(--ds-tag-orange-light)] border-[var(--ds-tag-orange-dark)]",
 };
 
-const TONE_LABEL: Record<GanttTone, string> = { work: "Arbejde", wait: "Ventetid" };
-
 function sourceText(step: OrderStep): string {
   if (step.source === "none") return "Ingen data endnu";
   if (step.source === "assumed") return "Antaget, ikke målt";
   return "Ikke nået endnu";
-}
-
-const lines = (parts: string[]) => parts.filter(Boolean).join("\n");
-
-/**
- * The hover text of a bar. A step drawn as stretches of work says what it is
- * made from: the work and the waiting between, and on Schirmer the labels.
- */
-function barTitle(label: string, step: OrderStep, bar: GanttBar, apart: boolean): string {
-  const period = `${formatDateTime(bar.start)} til ${bar.open ? "nu" : formatDateTime(bar.end)}`;
-  if (apart) {
-    return lines([
-      `${label}: Arbejde${bar.open ? ", i gang" : ""}`,
-      period,
-      `Tid: ${formatDuration(step.duration.seconds)}`,
-      "Mellem passagerne var ordren ved andre trin.",
-    ]);
-  }
-  if (bar.segments) {
-    return lines([
-      `${label}: Arbejde og ventetid${bar.open ? ", i gang" : ""}`,
-      period,
-      step.labels
-        ? `Første label: ${formatDayTime(step.labels.firstAt)}. Sidste label: ${formatDayTime(step.labels.lastAt)} (${formatCount(step.labels.count, "del", "dele")})`
-        : "",
-      `Arbejde: ${formatDuration(step.work.seconds)}`,
-      `${step.labels ? "Ventetid mellem delene" : "Ventetid"}: ${formatDuration(step.wait.seconds)}`,
-      step.labels
-        ? `Målt af maskinen ud fra labeltiderne. Hver del regnes fra forrige label på maskinen, højst ${SCHIRMER_CUT_CAP_SECONDS / 60} min.`
-        : "",
-    ]);
-  }
-  return lines([
-    `${label}: ${TONE_LABEL[bar.tone]}${bar.open ? ", i gang" : ""}`,
-    period,
-    `Tid: ${formatDuration(step.duration.seconds)}`,
-    step.source === "machine" ? "Målt af maskinen" : "",
-    step.kind === "work" && step.wait.seconds ? `Heraf ventetid: ${formatDuration(step.wait.seconds)}` : "",
-  ]);
-}
-
-/** The hover text of one pass at the stations: where, when and how long on the clock. */
-function segmentTitle(label: string, seg: GanttSegment): string {
-  return lines([
-    `${label}: ${seg.label ?? "Arbejde"}`,
-    `${formatDateTime(seg.start)} til ${formatDateTime(seg.end)}`,
-    `Arbejde: ${formatDuration((seg.end - seg.start) / 1000)}`,
-  ]);
-}
-
-/** The hover text of a marked stretch: the reason, and its times. */
-function markTitle(label: string, mark: GanttMark, note: DeviationNote | undefined): string {
-  return lines([
-    `${label}: Afvigelse`,
-    note?.text ?? "",
-    mark.end > mark.start
-      ? `${formatDateTime(mark.start)} til ${formatDateTime(mark.end)} (${TONE_LABEL[mark.kind].toLowerCase()})`
-      : formatDateTime(mark.start),
-  ]);
 }
 
 /** A deviating stretch: the bar's own height to hover on, and the red line under it. */
@@ -153,10 +92,9 @@ export function RouteGantt({
           const row = i + 2;
           const reason = rowReason(byNote.get(lane.step));
           const figure = stepFigure(step);
-          // Passes with no waiting counted to the step between them (Pakning
-          // while Montage still runs): the time between is not this step's,
-          // so it is a thin line, not a bar of waiting.
-          const apart = bar?.segments != null && !figure.split;
+          // Pakning beside Montage: the time between its passes is not its
+          // own, so they sit on a thin line, not on a bar of waiting.
+          const apart = bar != null && passesApart(step);
           const title = bar ? barTitle(lane.label, step, bar, apart) : `${lane.label}: ${sourceText(step)}`;
           const height = reason ? "h-[56px]" : "h-[34px]";
           const marks = bar?.marks ?? [];
@@ -235,6 +173,10 @@ export function RouteGantt({
                       {formatDuration(figure.waitSeconds)} ventetid
                     </span>
                   </>
+                ) : figure.seconds != null && figure.waiting ? (
+                  <span className="text-[13px] leading-[17px] text-[var(--ds-grey-medium-05)]">
+                    {formatDuration(figure.seconds)} ventetid
+                  </span>
                 ) : figure.seconds != null ? (
                   formatDuration(figure.seconds)
                 ) : (
