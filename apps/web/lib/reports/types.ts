@@ -77,7 +77,7 @@ export interface KpiSet {
   lead: Duration;
   /** Ventetid pr. ordre: mean of the time with no element at a station. */
   wait: Duration;
-  /** Arbejde pr. ordre: lead minus wait. */
+  /** Produktionstid pr. ordre: lead minus wait. */
   work: Duration;
   /** Leveret til tiden, percent of the orders that have a delivery week. Null when none has. */
   onTimePercent: number | null;
@@ -423,7 +423,7 @@ export interface FinishedOrderRow {
   /** Heraf ventetid. */
   wait: Duration;
   /**
-   * Arbejde, the production time of the order: the time with at least one of
+   * Produktionstid, the production time of the order: the time with at least one of
    * its elements at a station, in a KMW run or being cut at Schirmer, counted
    * once however many are worked on side by side. lead = work + wait on both
    * clocks, to the second.

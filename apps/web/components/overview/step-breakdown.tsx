@@ -19,7 +19,7 @@ export function StepBreakdown({ steps, bottleneck }: { steps: StepTime[]; bottle
   return (
     <div>
       <div className="mb-4 flex flex-wrap gap-x-5 gap-y-2 text-[12px] leading-[14px] text-[var(--ds-grey-medium-05)]">
-        <Legend color={CHART_BLUE} label="Arbejde" />
+        <Legend color={CHART_BLUE} label="Produktionstid" />
         <Legend color={CHART_GREY} label="Ventetid" />
         <span className="flex items-center gap-[6px]">
           <span

@@ -6,7 +6,7 @@ import { formatDuration, monthTitle, NO_DATA, weekTitle } from "@/lib/reports/fo
 import type { LeadTimePoint } from "@/lib/reports/types";
 
 const SERIES = [
-  { label: "Arbejde", color: CHART_BLUE },
+  { label: "Produktionstid", color: CHART_BLUE },
   { label: "Ventetid", color: CHART_GREY },
 ];
 
@@ -63,7 +63,7 @@ export function LeadTimeChart({ points }: { points: LeadTimePoint[] }) {
       height={height}
       formatValue={(h) => formatDuration(Math.round(h * 3600))}
       formatTick={tick}
-      tableCaption="Gennemløbstid pr. ordre, arbejde og ventetid"
+      tableCaption="Gennemløbstid pr. ordre, produktionstid og ventetid"
       rowHeader="Periode"
       emptyLabel={`${NO_DATA}: ingen ordrer er pakket i perioden.`}
     />

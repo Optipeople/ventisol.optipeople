@@ -341,7 +341,7 @@ const WAIT_EXPLAIN =
   "Den tid, hvor intet af ordrens elementer var i arbejde: mellem trinene og i bufferen. Vises tider for hele døgnet, tæller nætter og weekender med.";
 
 /**
- * Arbejde, the production time: the order's time (lead time once packed, else
+ * Produktionstid, the production time: the order's time (lead time once packed, else
  * the time so far) less its waiting. Printed as that difference, so the
  * figures of the tiles add up as they read.
  */
@@ -363,14 +363,14 @@ function PackedTiles({ order }: { order: OrderHeader }) {
       <KpiTile
         label="Gennemløbstid"
         value={formatDuration(order.lead.seconds)}
-        hint={order.lead.seconds == null ? undefined : "Arbejde plus ventetid"}
+        hint={order.lead.seconds == null ? undefined : "Produktionstid plus ventetid"}
         explain="Fra første scanning til ordren var pakket"
       />
-      <WorkTile order={order} label="Arbejde" total={order.lead.seconds} of="Gennemløbstid" />
+      <WorkTile order={order} label="Produktionstid" total={order.lead.seconds} of="Gennemløbstid" />
       <KpiTile
         label="Ventetid"
         value={formatDuration(order.wait.seconds)}
-        hint={order.lead.seconds == null ? undefined : "Gennemløbstid minus arbejde"}
+        hint={order.lead.seconds == null ? undefined : "Gennemløbstid minus produktionstid"}
         explain={WAIT_EXPLAIN}
       />
       <KpiTile label="Pakket" value={formatDayTime(order.packedAt)} hint={`Start ${formatDayTime(order.startAt)}`} />
@@ -407,7 +407,7 @@ function InProgressTiles({ order }: { order: OrderHeader }) {
         hint={order.wait.seconds != null ? `Heraf ventetid ${formatDuration(order.wait.seconds)}` : undefined}
         explain="Fra første scanning til nu"
       />
-      <WorkTile order={order} label="Arbejde indtil nu" total={order.elapsed.seconds} of="Tid indtil nu" />
+      <WorkTile order={order} label="Produktionstid indtil nu" total={order.elapsed.seconds} of="Tid indtil nu" />
       <KpiTile
         label="Forventet klar"
         value={order.forecastReadyAt ? formatForecast(order.forecastReadyAt) : NO_DATA}

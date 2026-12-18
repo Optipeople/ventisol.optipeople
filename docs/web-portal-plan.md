@@ -174,7 +174,7 @@ Navigation follows the deck: **Overblik · Stationer · Ordrer · Ledelse**, plu
 - Toggle **Afsluttede / I gang nu**, search on order number, customer and case name.
 - Finished: Ordre, Kunde, Elementer, Start, Pakket, Gennemløbstid, Heraf ventetid, Status (Til tiden / Forsinket).
 - In progress: Ordre, Elementer, Start, **Er nu ved**, Tid indtil nu, **Forventet klar**, Status (Til tiden / Risiko for forsinkelse).
-- Order page: route Gantt per step (Arbejde / Ventetid / Afvigelse, "Nu" marker), elements list with each element's path and reworks, generated deviation notes ("Her gik det galt" / "Hold øje med" / "Ingen afvigelser"), and the **3E production list** (PDF viewer through `MasterDataBlob/GetTempUrl`, plus the parsed positions as a table).
+- Order page: route Gantt per step (Produktionstid / Ventetid / Afvigelse, "Nu" marker), elements list with each element's path and reworks, generated deviation notes ("Her gik det galt" / "Hold øje med" / "Ingen afvigelser"), and the **3E production list** (PDF viewer through `MasterDataBlob/GetTempUrl`, plus the parsed positions as a table).
 - Absorbs today's `/ordre/[orderNo]` and `/periode`.
 
 ### 4.4 Ledelse (management). Roles `ledelse` and `admin`

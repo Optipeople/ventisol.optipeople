@@ -300,7 +300,7 @@ export const REPORT_TOOL_DEFS: Record<ReportQueryName, ReportToolDef<z.ZodObject
 
   order_route: def<OrderRoute | null>()({
     description:
-      "En ordres rute: de syv trin med tid, arbejde og ventetid, samt afvigelser (omarbejde, lange ventetider, manglende scanninger). Brug den til 'hvorfor tog ordren så lang tid' og 'hvor ventede den'.",
+      "En ordres rute: de syv trin med tid, produktionstid og ventetid, samt afvigelser (omarbejde, lange ventetider, manglende scanninger). Brug den til 'hvorfor tog ordren så lang tid' og 'hvor ventede den'.",
     inputSchema: z.object({ orderNo }),
     views: (r) =>
       r == null
@@ -322,7 +322,7 @@ export const REPORT_TOOL_DEFS: Record<ReportQueryName, ReportToolDef<z.ZodObject
 
   finished_orders: def<Paged<FinishedOrderRow>>()({
     description:
-      "Pakkede (afsluttede) ordrer i en periode med gennemløbstid, ventetid, arbejde (produktionstid) og om de blev leveret til tiden. Kan søges, filtreres på status og sorteres.",
+      "Pakkede (afsluttede) ordrer i en periode med gennemløbstid, ventetid, produktionstid og om de blev leveret til tiden. Kan søges, filtreres på status og sorteres.",
     inputSchema: z.object({
       search: z.string().max(200).optional().describe("Begyndelsen af et ordrenummer eller en del af kunde- eller sagsnavn."),
       from: day("Første pakkedag").optional(),
@@ -343,7 +343,7 @@ export const REPORT_TOOL_DEFS: Record<ReportQueryName, ReportToolDef<z.ZodObject
           { key: "packed", label: "Pakket" },
           { key: "lead", label: "Gennemløbstid", align: "right" },
           { key: "wait", label: "Ventetid", align: "right" },
-          { key: "work", label: "Arbejde", align: "right" },
+          { key: "work", label: "Produktionstid", align: "right" },
           { key: "status", label: "Status" },
         ],
         p.rows.map((r) => ({
@@ -396,7 +396,7 @@ export const REPORT_TOOL_DEFS: Record<ReportQueryName, ReportToolDef<z.ZodObject
   }),
 
   lead_time_series: def<LeadTimePoint[]>()({
-    description: "Gennemløbstid pr. ordre uge for uge eller måned for måned over en periode, delt i arbejde og ventetid.",
+    description: "Gennemløbstid pr. ordre uge for uge eller måned for måned over en periode, delt i produktionstid og ventetid.",
     inputSchema: z.object({
       ...period,
       bucket: z.enum(["week", "month"]).optional().describe("week (standard) eller month."),

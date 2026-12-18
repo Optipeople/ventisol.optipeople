@@ -198,18 +198,18 @@ SQL: `rpt.orders_finished`. Packed orders, newest packed first.
   `work`, `status`. `lead`, `wait` and `work` sort on the headline clock.
 - The three time columns of the list: **Gennemløbstid** (`lead`, start to
   packed), **Heraf ventetid** (`wait`, the time with none of the order's
-  elements in work) and **Arbejde** (`work`, the production time of the order:
+  elements in work) and **Produktionstid** (`work`, the production time of the order:
   the time with at least one element at a station, in a KMW run or being cut
   at Schirmer, counted once however many are in work side by side).
   `lead = work + wait` on both clocks, to the second (read-model.md section 4,
-  Lead time, work and waiting), so Arbejde is Gennemløbstid minus ventetid.
+  Lead time, work and waiting), so Produktionstid is Gennemløbstid minus ventetid.
   On the wall clock the waiting holds nights and weekends; on the working
   clock only shift time counts in all three.
 - Each figure is rounded to whole minutes when printed, so the page prints
-  Arbejde as the printed Gennemløbstid less the printed ventetid
+  Produktionstid as the printed Gennemløbstid less the printed ventetid
   (`restSeconds` in `format.ts`): the three always add up as they read. The
-  order page shows the same three as tiles (Gennemløbstid, Arbejde, Ventetid),
-  and "Arbejde indtil nu" on an order in progress.
+  order page shows the same three as tiles (Gennemløbstid, Produktionstid, Ventetid),
+  and "Produktionstid indtil nu" on an order in progress.
 - An order marked packed by hand has no lead time (its packing time is not
   known); its `work` and `wait` are still filled in, so the list shows them.
 - `total` is the number of matches before paging. A page past the end has no
@@ -319,7 +319,7 @@ of time only: work is dark, waiting is light. No step is drawn as one red bar.
   lie under Montage has an empty list too, and a waiting bar.
 - Hovering one pass gives its stations, its times and its length. The length
   is from its two instants, so it is on the wall clock whichever clock the
-  page prints, and says so: "Arbejde: 25 min (hele døgnet)". The hover texts
+  page prints, and says so: "Produktionstid: 25 min (hele døgnet)". The hover texts
   are `lib/orders-view/route-titles.ts`.
 - A note marks the stretch it is about with a red line under the bar
   (`stretch`, cut to the step's bar):
@@ -338,7 +338,7 @@ of time only: work is dark, waiting is light. No step is drawn as one red bar.
   linked note out of "Vis N mere". Hovering a marked stretch gives the same
   reason and its times.
 - The figure is split only when the step has work spans (`workSpans` not
-  null), at least a minute of waiting, and some work: "25 min arbejde" and
+  null), at least a minute of waiting, and some work: "25 min produktionstid" and
   "14 t 09 min ventetid" (the step's `work` and `wait`, on the chosen clock).
   With work spans, the waiting and no work, it prints the waiting alone, as
   waiting. A wait step, a step that is one piece (KMW), and a step with no

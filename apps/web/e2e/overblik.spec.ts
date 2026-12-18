@@ -17,7 +17,7 @@ test.describe("Overblik", () => {
     // The chart draws its bars as plain elements and carries a screen reader
     // table with one row per week.
     await expect(chart.getByText(/^Uge \d+$/).first()).toBeVisible();
-    const bars = chart.getByRole("table", { name: "Gennemløbstid pr. ordre, arbejde og ventetid" });
+    const bars = chart.getByRole("table", { name: "Gennemløbstid pr. ordre, produktionstid og ventetid" });
     expect(await bars.locator("tbody tr").count()).toBeGreaterThan(1);
   });
 

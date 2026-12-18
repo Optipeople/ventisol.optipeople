@@ -7,7 +7,7 @@ import { formatCount, formatDayTime, formatDuration } from "@/lib/reports/format
 import { formatDateTime } from "@/lib/time";
 import type { GanttTone } from "./gantt";
 
-export const TONE_LABEL: Record<GanttTone, string> = { work: "Arbejde", wait: "Ventetid" };
+export const TONE_LABEL: Record<GanttTone, string> = { work: "Produktionstid", wait: "Ventetid" };
 
 interface TitleStep {
   kind: "work" | "wait";
@@ -39,7 +39,7 @@ export function barTitle(label: string, step: TitleStep, bar: TitleBar, apart: b
   const period = `${formatDateTime(bar.start)} til ${bar.open ? "nu" : formatDateTime(bar.end)}`;
   if (apart) {
     return lines([
-      `${label}: Arbejde${going}`,
+      `${label}: Produktionstid${going}`,
       period,
       `Tid: ${formatDuration(step.duration.seconds)}`,
       "Mellem passagerne var ordren ved andre trin.",
@@ -51,12 +51,12 @@ export function barTitle(label: string, step: TitleStep, bar: TitleBar, apart: b
   }
   if (bar.segments) {
     return lines([
-      `${label}: Arbejde og ventetid${going}`,
+      `${label}: Produktionstid og ventetid${going}`,
       period,
       step.labels
         ? `Første label: ${formatDayTime(step.labels.firstAt)}. Sidste label: ${formatDayTime(step.labels.lastAt)} (${formatCount(step.labels.count, "del", "dele")})`
         : "",
-      `Arbejde: ${formatDuration(step.work.seconds)}`,
+      `Produktionstid: ${formatDuration(step.work.seconds)}`,
       `${step.labels ? "Ventetid mellem delene" : "Ventetid"}: ${formatDuration(step.wait.seconds)}`,
       step.labels
         ? `Målt af maskinen ud fra labeltiderne. Hver del regnes fra forrige label på maskinen, højst ${SCHIRMER_CUT_CAP_SECONDS / 60} min.`
@@ -79,9 +79,9 @@ export function barTitle(label: string, step: TitleStep, bar: TitleBar, apart: b
  */
 export function segmentTitle(label: string, seg: { start: number; end: number; label: string | null }): string {
   return lines([
-    `${label}: ${seg.label ?? "Arbejde"}`,
+    `${label}: ${seg.label ?? "Produktionstid"}`,
     `${formatDateTime(seg.start)} til ${formatDateTime(seg.end)}`,
-    `Arbejde: ${formatDuration((seg.end - seg.start) / 1000)} (hele døgnet)`,
+    `Produktionstid: ${formatDuration((seg.end - seg.start) / 1000)} (hele døgnet)`,
   ]);
 }
 

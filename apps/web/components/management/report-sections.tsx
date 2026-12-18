@@ -94,7 +94,7 @@ export function LeadTimeChart({ points, kind }: { points: LeadTimePoint[]; kind:
   return (
     <StackedColumnChart
       series={[
-        { label: "Arbejde", color: CHART_BLUE },
+        { label: "Produktionstid", color: CHART_BLUE },
         { label: "Ventetid", color: CHART_GREY },
       ]}
       points={columns}

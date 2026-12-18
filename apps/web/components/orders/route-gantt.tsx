@@ -1,5 +1,5 @@
 // The route of one order as a Gantt: a lane per step, coloured by the kind of
-// time (Arbejde, Ventetid), the "Nu" line while in progress and the forecast.
+// time (Produktionstid, Ventetid), the "Nu" line while in progress and the forecast.
 // Schirmer, Montage and Pakning show their stretches of work on a bar of
 // waiting (docs/machine-data.md §4, docs/reports.md "Afvigelsesnoter"). A
 // deviation is a red mark under the stretch it is about, a warning mark by the
@@ -168,7 +168,7 @@ export function RouteGantt({
               >
                 {figure.split ? (
                   <>
-                    <span className="text-[13px] leading-[17px]">{formatDuration(figure.workSeconds)} arbejde</span>
+                    <span className="text-[13px] leading-[17px]">{formatDuration(figure.workSeconds)} produktionstid</span>
                     <span className="text-[13px] leading-[17px] text-[var(--ds-grey-medium-05)]">
                       {formatDuration(figure.waitSeconds)} ventetid
                     </span>
@@ -274,7 +274,7 @@ function StepsTableBody({ steps }: { steps: OrderStep[] }) {
           <DataTableHeader>Fra</DataTableHeader>
           <DataTableHeader>Til</DataTableHeader>
           <DataTableHeader align="right">Tid</DataTableHeader>
-          <DataTableHeader align="right">Arbejde</DataTableHeader>
+          <DataTableHeader align="right">Produktionstid</DataTableHeader>
           <DataTableHeader align="right">Ventetid</DataTableHeader>
           <DataTableHeader>Kilde</DataTableHeader>
         </DataTableHead>

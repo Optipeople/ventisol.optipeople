@@ -133,7 +133,7 @@ export function FinishedOrdersTable({
           {head("packed", "Pakket")}
           {head("lead", "Gennemløbstid", "right")}
           {head("wait", "Heraf ventetid", "right")}
-          {head("work", "Arbejde", "right")}
+          {head("work", "Produktionstid", "right")}
           {head("status", "Status")}
         </DataTableHead>
         <DataTableBody>

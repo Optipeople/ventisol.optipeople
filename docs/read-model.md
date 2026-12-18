@@ -113,7 +113,7 @@ Portal users correct an order with manual events (`app.order_manual_events`: kin
 
 - **Lead time (Gennemløbstid)** = `packed_at - start_at`. `lead_seconds` on the wall clock, `lead_working_seconds` in shift time. Null until packed.
 - `elapsed_seconds` is the same span for an order in progress, up to `computed_at` ("Tid indtil nu").
-- **Work (Arbejde)** = the time when at least one element of the order was at a station. Two elements worked on side by side count once.
+- **Work (Produktionstid)** = the time when at least one element of the order was at a station. Two elements worked on side by side count once.
 - **Waiting (Ventetid)** = the rest: `work_seconds + wait_seconds = elapsed_seconds`, always, to the second.
 - `touch_seconds` is something else: the sum of all passes in split time (§2, Split time). Two elements at two stations side by side count twice; several elements on one station at once share its time. It is the "time per order" of the station screen and the old reports (which show wall clock only), and the figure to hold against a calculated time.
 

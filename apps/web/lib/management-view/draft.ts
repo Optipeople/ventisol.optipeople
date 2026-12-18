@@ -97,7 +97,7 @@ export function monthDigest(report: MonthReport, opts: { frozen: boolean; includ
       elementerPakket: { denne: formatNumber(now.elementsPacked), foer: formatNumber(before.elementsPacked) },
       gennemloebstidPrOrdre: { denne: d(now.lead), foer: d(before.lead), aendring: formatSignedPercent(change.leadPercent) },
       ventetidPrOrdre: { denne: d(now.wait), foer: d(before.wait), aendring: formatSignedPercent(change.waitPercent) },
-      arbejdePrOrdre: { denne: d(now.work), foer: d(before.work) },
+      produktionstidPrOrdre: { denne: d(now.work), foer: d(before.work) },
       leveretTilTiden: {
         denne: formatPercent(now.onTimePercent),
         foer: formatPercent(before.onTimePercent),

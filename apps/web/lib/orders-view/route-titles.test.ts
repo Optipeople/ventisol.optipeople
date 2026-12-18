@@ -23,11 +23,11 @@ describe("barTitle", () => {
     const apart = passesApart(step);
     expect(apart).toBe(false);
     const title = barTitle("Schirmer", step, bar, apart);
-    expect(title).toContain("Schirmer: Arbejde og ventetid");
+    expect(title).toContain("Schirmer: Produktionstid og ventetid");
     expect(title).toContain("Første label: ");
     expect(title).toContain("Sidste label: ");
     expect(title).toContain("(3 dele)");
-    expect(title).toContain("Arbejde: 2 min");
+    expect(title).toContain("Produktionstid: 2 min");
     expect(title).toContain("Ventetid mellem delene: 20 s");
     expect(title).toContain("Målt af maskinen");
     expect(title).not.toContain("Mellem passagerne");
@@ -46,7 +46,7 @@ describe("barTitle", () => {
     };
     const bar = { tone: "wait" as const, open: false, start: at("2026-12-15T14:30:00Z"), end: at("2026-12-16T06:30:00Z"), segments: [{}, {}] };
     const title = barTitle("Montage", step, bar, passesApart(step));
-    expect(title).toContain("Montage: Arbejde og ventetid");
+    expect(title).toContain("Montage: Produktionstid og ventetid");
     expect(title).not.toContain("Mellem passagerne var ordren ved andre trin.");
   });
 
@@ -54,7 +54,7 @@ describe("barTitle", () => {
     const step = { step: "packing", kind: "work" as const, source: "scans", duration: d(1800), work: d(1800), wait: d(0), workSpans: [{}], labels: null };
     const bar = { tone: "wait" as const, open: false, start: at("2026-12-15T10:00:00Z"), end: at("2026-12-15T10:30:00Z"), segments: [{}] };
     const title = barTitle("Pakning", step, bar, passesApart(step));
-    expect(title).toContain("Pakning: Arbejde\n");
+    expect(title).toContain("Pakning: Produktionstid\n");
     expect(title).toContain("Tid: 30 min");
     expect(title).toContain("Mellem passagerne var ordren ved andre trin.");
   });
@@ -65,14 +65,14 @@ describe("barTitle", () => {
     const title = barTitle("Montage", step, bar, passesApart(step));
     expect(title).toContain("Montage: Ventetid, i gang");
     expect(title).toContain("Ventetid: 2 t 00 min");
-    expect(title).not.toContain("Arbejde");
+    expect(title).not.toContain("Produktionstid");
   });
 
   it("gives a step that is one piece its time, with the waiting in it", () => {
     const step = { step: "kmw", kind: "work" as const, source: "machine", duration: d(5400), work: d(1800), wait: d(3600), workSpans: null, labels: null };
     const bar = { tone: "work" as const, open: false, start: at("2026-12-15T07:00:00Z"), end: at("2026-12-15T08:30:00Z"), segments: null };
     const title = barTitle("KMW", step, bar, passesApart(step));
-    expect(title).toContain("KMW: Arbejde\n");
+    expect(title).toContain("KMW: Produktionstid\n");
     expect(title).toContain("Tid: 1 t 30 min");
     expect(title).toContain("Heraf ventetid: 1 t 00 min");
   });
@@ -82,7 +82,7 @@ describe("segmentTitle", () => {
   it("says the length of a pass is on the wall clock", () => {
     const title = segmentTitle("Montage", { start: at("2026-12-15T14:00:00Z"), end: at("2026-12-15T16:00:00Z"), label: "Station 20" });
     expect(title.split("\n")[0]).toBe("Montage: Station 20");
-    expect(title.split("\n")[2]).toBe("Arbejde: 2 t 00 min (hele døgnet)");
+    expect(title.split("\n")[2]).toBe("Produktionstid: 2 t 00 min (hele døgnet)");
   });
 });
 
@@ -92,7 +92,7 @@ describe("markTitle", () => {
     const stretch = markTitle("Montage", { kind: "work", start: at("2026-12-17T13:12:00Z"), end: at("2026-12-17T13:27:00Z") }, note);
     expect(stretch.split("\n").slice(0, 2)).toEqual(["Montage: Afvigelse", note.text]);
     expect(stretch).toContain(" til ");
-    expect(stretch).toContain("(arbejde)");
+    expect(stretch).toContain("(produktionstid)");
     const moment = markTitle("Montage", { kind: "work", start: at("2026-12-17T13:12:00Z"), end: at("2026-12-17T13:12:00Z") }, undefined);
     expect(moment).not.toContain(" til ");
   });
