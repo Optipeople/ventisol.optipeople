@@ -158,6 +158,8 @@ export const UI_LABELS: Partial<UiLabels> = {
   reportStart: "Start",
   reportEnd: "Slut",
   reportDuration: "Varighed",
+  reportOvertime: "Overarbejde",
+  reportWorkingHours: "Arbejdstid",
   reportKeyboardHintTimeline:
     "Brug venstre og højre piletast til at flytte mellem segmenterne og Enter til at åbne et.",
 

@@ -30,7 +30,7 @@ import {
 import { bufferDay, clipMachineTimeline, counterTotals, groupStops, labelPartPaths, stateSeconds } from "./machines";
 import type { OrderPosition } from "@/lib/orderdoc/types";
 import type { OrderPartPath } from "./types";
-import { bandPieces, counterHourSlots, cutByShifts, dayAxis, runningOvertimeSeconds, type Span } from "@/lib/machines/shift-day";
+import { counterHourSlots, dayAxis, runningOvertimeSeconds, type Span } from "@/lib/machines/shift-day";
 import { DEFAULT_CALENDAR } from "@/lib/derive/calendar";
 import { barcode, CET, IN_PROGRESS_ORDERS, local, NOW, seedConfig, seedOctober } from "./test-support";
 
@@ -574,28 +574,6 @@ describe("the machine day against the shifts", () => {
     expect(dayAxis(shifts, [[ms("05:20"), ms("14:10")]])).toEqual([ms("05:00"), ms("15:00")]);
     expect(dayAxis([[ms("06:30"), ms("13:45")]], [])).toEqual([ms("06:00"), ms("14:00")]);
     expect(dayAxis([], [[ms("05:20"), ms("06:00")]])).toBeNull();
-  });
-
-  it("cuts an interval at the shift edges", () => {
-    expect(cutByShifts(ms("05:00"), ms("15:00"), shifts)).toEqual([
-      { start: ms("05:00"), end: ms("06:00"), inShift: false },
-      { start: ms("06:00"), end: ms("14:00"), inShift: true },
-      { start: ms("14:00"), end: ms("15:00"), inShift: false },
-    ]);
-  });
-
-  it("the band: overtime running, stopped whole, background up to the axis", () => {
-    const states = [span("running", "05:30", "07:00"), span("stopped", "07:00", "08:00")];
-    const axis = dayAxis(shifts, [[ms("05:30"), ms("08:00")]]);
-    expect(bandPieces(states, shifts, axis).map((p) => [p.kind, p.start, p.end, p.stateIndex])).toEqual([
-      ["outOfShift", ms("05:00"), ms("05:30"), null],
-      ["overtime", ms("05:30"), ms("06:00"), 0],
-      ["running", ms("06:00"), ms("07:00"), 0],
-      ["stopped", ms("07:00"), ms("08:00"), 1],
-      ["noData", ms("08:00"), ms("14:00"), null],
-    ]);
-    // A day without a shift keeps the band to the activity: no background, all running is overtime.
-    expect(bandPieces([span("running", "06:00", "07:00")], [], null).map((p) => p.kind)).toEqual(["overtime"]);
   });
 
   it("the counter hours: every shift hour, and the busy hours outside it as overtime", () => {

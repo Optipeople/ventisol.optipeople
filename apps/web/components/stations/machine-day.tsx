@@ -16,7 +16,6 @@ import {
   DataTableHeader,
   DataTableRow,
   Tag,
-  UiLabelsProvider,
 } from "@optipeople/ui";
 import { BarList, CHART_BLUE, CHART_RED, EmptyState, StackedColumnChart, TableFrame } from "@optipeople/ui/blocks";
 import { StateTimeline, TIMELINE_OVERTIME_COLOR, type WidgetInterval } from "@optipeople/ui/reports";
@@ -48,12 +47,6 @@ function reasonFor(startAt: string, endAt: string, stops: MachineStop[]): string
 
 /** Overtime in the counter chart: the colour the band gives it. */
 const OVERTIME_COLOR = TIMELINE_OVERTIME_COLOR;
-
-/**
- * The band's own legend words, which the app wide Danish labels lack.
- * Gap: they belong in lib/ui-labels.ts.
- */
-const BAND_LABELS = { reportOvertime: "Overarbejde", reportWorkingHours: "Arbejdstid" };
 
 const shiftSpans = (machine: MachineDay): Span[] =>
   machine.shifts.map((s) => [Date.parse(s.startAt), Date.parse(s.endAt)] as const);
@@ -92,17 +85,15 @@ export function MachineStateBand({ machine }: { machine: MachineDay }) {
         </span>
         {overtime > 0 && " kørsel uden for skiftet"}
       </p>
-      <UiLabelsProvider labels={BAND_LABELS}>
-        <StateTimeline
-          payload={{ intervals }}
-          timeZone="Europe/Copenhagen"
-          height={56}
-          shifts={shifts}
-          overtimeOutsideShifts
-          domain={axis ?? undefined}
-          title={`${machine.station.name}: kører og stod stille`}
-        />
-      </UiLabelsProvider>
+      <StateTimeline
+        payload={{ intervals }}
+        timeZone="Europe/Copenhagen"
+        height={56}
+        shifts={shifts}
+        overtimeOutsideShifts
+        domain={axis ?? undefined}
+        title={`${machine.station.name}: kører og stod stille`}
+      />
     </div>
   );
 }
