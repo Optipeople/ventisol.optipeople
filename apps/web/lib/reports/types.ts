@@ -542,15 +542,20 @@ export interface OrderStep extends OrderStepRow {
   duration: Duration;
   work: Duration;
   wait: Duration;
-  /** A deviation note points at this step: draw it as "Afvigelse". */
+  /**
+   * A deviation note points at this step. The route marks the stretch the
+   * note is about (DeviationNote.stretch), not the whole step.
+   */
   deviation: boolean;
   /**
-   * Schirmer, measured: the stretches the order's own parts were cut in,
-   * oldest first (docs/machine-data.md §4). Between them the order waits
-   * while the machine cuts other orders or stands still. Null on every other
-   * step: its bar is one piece.
+   * The stretches of work inside the step, oldest first, when it is not work
+   * from start to end. Schirmer, measured: the cuts of the order's own parts
+   * (docs/machine-data.md §4). Montage and Pakning: the order's passes at the
+   * stations, merged where they overlap, with the stations as `label`. Between
+   * them the order waits. Null on every other step, and where the step has no
+   * pass with a time (Pakning with check-outs only): its bar is one piece.
    */
-  workSpans: { startAt: Iso; endAt: Iso }[] | null;
+  workSpans: { startAt: Iso; endAt: Iso; label?: string | null }[] | null;
   /** Schirmer, measured: the labels the step is made from. Null on every other step. */
   labels: { firstAt: Iso; lastAt: Iso; count: number } | null;
 }
@@ -593,6 +598,21 @@ export interface DeviationNote {
   stationNo: number | null;
   barcode: string | null;
   seconds: number | null;
+  /**
+   * The stretch of the route the note is about: the wait before a pass
+   * (long_wait) or the pass itself (slow_pass, rework, missing_scan_out).
+   * Null: the note is about the step or the order as a whole.
+   */
+  stretch: NoteStretch | null;
+}
+
+export interface NoteStretch {
+  /** The kind of time the stretch is. */
+  kind: "work" | "wait";
+  /** Null: from the start of the step. */
+  startAt: Iso | null;
+  /** Null: to the end of the step (a pass still open). */
+  endAt: Iso | null;
 }
 
 export interface OrderDocumentInfo {

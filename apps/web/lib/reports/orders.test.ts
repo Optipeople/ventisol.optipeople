@@ -381,6 +381,12 @@ describe("getOrderDetail", () => {
     expect(d.notes[1].text).toBe("Station 10: pos. 1, stk. 1 tog 1 t 00 min mod normalt 25 min.");
     expect(d.notesHeadline).toBe("Her gik det galt");
     expect(d.steps.find((s) => s.step === "assembly")?.deviation).toBe(true);
+    // The route marks the slow pass itself, and draws Montage from its passes.
+    const slow = d.intervals[0];
+    expect(d.notes.map((n) => n.stretch)).toEqual([null, { kind: "work", startAt: slow.startAt, endAt: slow.endAt }]);
+    expect(d.steps.find((s) => s.step === "assembly")?.workSpans).toEqual([
+      { startAt: new Date(slow.startAt).toISOString(), endAt: new Date(slow.endAt!).toISOString(), label: "Station 10" },
+    ]);
     expect(d.documents).toEqual([]);
   });
 

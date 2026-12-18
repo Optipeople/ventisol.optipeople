@@ -1,13 +1,14 @@
 // Geometry of the route Gantt on the order page: one lane per step, a bar from
 // the step's first to its last instant, the "Nu" marker and the forecast. A
-// step that knows its stretches of work (Schirmer) gets them as segments on a
-// bar that is waiting otherwise.
+// step that knows its stretches of work (Schirmer, Montage, Pakning) gets them
+// as segments on a bar that is waiting otherwise. Colour says the kind of time
+// (work or wait); a deviation is a mark on the stretch it is about.
 // Pure: the steps and `now` in, percentages out. Ticks are Copenhagen time.
 
 import type { StepKind, StepSource } from "@/lib/derive";
 import { addDays, dayKey, dayStart, formatClock, formatShortDay } from "@/lib/time";
 
-export type GanttTone = "work" | "wait" | "deviation";
+export type GanttTone = "work" | "wait";
 
 export interface GanttStepInput {
   step: string;
@@ -17,13 +18,24 @@ export interface GanttStepInput {
   startAt: string | null;
   endAt: string | null;
   isOpen: boolean;
-  deviation: boolean;
   /**
    * The stretches of work inside the step, when it is not work from start to
-   * end (Schirmer: the cuts of the order's own parts). Null or left out: the
-   * bar is one piece.
+   * end (Schirmer: the cuts of the order's own parts. Montage and Pakning: the
+   * passes at the stations). Null or left out: the bar is one piece.
    */
-  workSpans?: { startAt: string; endAt: string }[] | null;
+  workSpans?: { startAt: string; endAt: string; label?: string | null }[] | null;
+  /** The stretches a deviation note is about. Left out: nothing is marked. */
+  marks?: GanttMarkInput[];
+}
+
+export interface GanttMarkInput {
+  /** Which note: handed back on the mark. */
+  key: number;
+  kind: GanttTone;
+  /** Null: from the start of the step. */
+  startAt: string | null;
+  /** Null: to the end of the step. */
+  endAt: string | null;
 }
 
 export interface GanttOrderInput {
@@ -40,6 +52,19 @@ export interface GanttSegment {
   tone: GanttTone;
   start: number;
   end: number;
+  /** What the stretch is (the stations of a pass), when the step says. */
+  label: string | null;
+}
+
+export interface GanttMark {
+  /** Percent of the axis from the left. */
+  left: number;
+  width: number;
+  /** The kind of time under the mark. */
+  kind: GanttTone;
+  start: number;
+  end: number;
+  key: number;
 }
 
 export interface GanttBar {
@@ -54,6 +79,8 @@ export interface GanttBar {
   end: number;
   /** The stretches of work drawn on the bar, oldest first. Null: the bar is one piece in its tone. */
   segments: GanttSegment[] | null;
+  /** The deviating stretches, cut to the bar, oldest first. */
+  marks: GanttMark[];
 }
 
 export interface GanttLane {
@@ -152,7 +179,12 @@ export function ganttLayout(order: GanttOrderInput, steps: GanttStepInput[], now
     if (!t) return { step: s.step, label: s.label, kind: s.kind, source: s.source, bar: null };
     const left = pct(t.start, axisStart, span);
     const width = Math.max(MIN_WIDTH, Math.min(100 - left, pct(t.end, axisStart, span) - left));
-    const tone: GanttTone = s.deviation ? "deviation" : s.kind === "wait" ? "wait" : "work";
+    const tone: GanttTone = s.kind === "wait" ? "wait" : "work";
+    // A stretch of a minute still shows, and never runs off the axis.
+    const place = (from: number, to: number) => {
+      const w = Math.max(MIN_WIDTH, pct(to, axisStart, span) - pct(from, axisStart, span));
+      return { left: Math.min(pct(from, axisStart, span), 100 - w), width: w };
+    };
     const segments =
       s.workSpans == null
         ? null
@@ -160,18 +192,24 @@ export function ganttLayout(order: GanttOrderInput, steps: GanttStepInput[], now
             const from = parse(w.startAt);
             const to = parse(w.endAt);
             if (from == null || to == null || to < from) return [];
-            // A cut of a minute still shows, and never runs off the axis.
-            const segWidth = Math.max(MIN_WIDTH, pct(to, axisStart, span) - pct(from, axisStart, span));
-            const segLeft = Math.min(pct(from, axisStart, span), 100 - segWidth);
-            return [{ left: segLeft, width: segWidth, tone, start: from, end: to }];
+            return [{ ...place(from, to), tone: "work", start: from, end: to, label: w.label ?? null }];
           });
+    // A mark is cut to the bar: what lies outside the step is not drawn on it.
+    const marks = (s.marks ?? [])
+      .flatMap((m): GanttMark[] => {
+        const from = Math.max(t.start, parse(m.startAt) ?? t.start);
+        const to = Math.min(t.end, parse(m.endAt) ?? t.end);
+        if (to < from) return [];
+        return [{ ...place(from, to), kind: m.kind, start: from, end: to, key: m.key }];
+      })
+      .sort((a, b) => a.start - b.start);
     return {
       step: s.step,
       label: s.label,
       kind: s.kind,
       source: s.source,
       // Between the stretches of work the step waits: the bar under them is waiting.
-      bar: { left, width, tone: segments ? "wait" : tone, open: t.open, start: t.start, end: t.end, segments },
+      bar: { left, width, tone: segments ? "wait" : tone, open: t.open, start: t.start, end: t.end, segments, marks },
     };
   });
 

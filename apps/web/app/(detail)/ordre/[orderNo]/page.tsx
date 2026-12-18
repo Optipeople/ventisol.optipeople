@@ -141,7 +141,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
         title="Ruten gennem fabrikken"
         aside={`De syv trin fra start til pakning. Tider i ${CLOCK_LABELS[detail.clock].toLowerCase()}.`}
       />
-      <RouteGantt order={order} steps={detail.steps} now={now} />
+      <RouteGantt order={order} steps={detail.steps} notes={detail.notes} now={now} />
       <StepsTable steps={detail.steps} />
 
       {detail.partPaths.length > 0 && (

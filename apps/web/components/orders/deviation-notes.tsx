@@ -1,14 +1,22 @@
 import { Tag } from "@optipeople/ui";
+import { noteAnchor, notesByStep, notesInView, rowReason } from "@/lib/orders-view/route-notes";
 import type { DeviationNote } from "@/lib/reports/types";
 
 /** Notes shown before "Vis N mere". Problems come first, so they are always in view. */
 const SHOWN = 6;
 
-function NoteList({ notes }: { notes: DeviationNote[] }) {
+type Indexed = { note: DeviationNote; index: number };
+
+function NoteList({ notes }: { notes: Indexed[] }) {
   return (
     <ul className="mt-3 space-y-2">
-      {notes.map((n, i) => (
-        <li key={`${n.code}-${n.barcode ?? ""}-${n.stationNo ?? ""}-${i}`} className="flex items-start gap-2 text-[14px] leading-[21px]">
+      {notes.map(({ note: n, index }) => (
+        // The id is what a row of the route links to: the note lights up when it is the target.
+        <li
+          key={index}
+          id={noteAnchor(index)}
+          className="flex scroll-mt-24 items-start gap-2 rounded-[2px] text-[14px] leading-[21px] target:outline target:outline-2 target:outline-offset-4 target:outline-[var(--ds-grey-dark-09)]"
+        >
           <Tag size="small" variant={n.severity === "problem" ? "issue" : "warning"} className="mt-[1px] shrink-0">
             {n.severity === "problem" ? "Problem" : "Hold øje"}
           </Tag>
@@ -21,6 +29,12 @@ function NoteList({ notes }: { notes: DeviationNote[] }) {
 
 /** "Her gik det galt" / "Hold øje med" / "Ingen afvigelser", with the notes. Texts come from lib/reports. */
 export function DeviationNotes({ notes, headline }: { notes: DeviationNote[]; headline: string }) {
+  // The notes the route links to (one per step) are never behind "Vis N mere".
+  const linked = [...notesByStep(notes).values()].flatMap((list) => rowReason(list)?.index ?? []);
+  const inView = notesInView(notes.length, SHOWN, linked);
+  const indexed = notes.map((note, index) => ({ note, index }));
+  const first = indexed.filter((n) => inView.has(n.index));
+  const rest = indexed.filter((n) => !inView.has(n.index));
   const problems = notes.filter((n) => n.severity === "problem").length;
   const tone =
     problems > 0
@@ -43,13 +57,13 @@ export function DeviationNotes({ notes, headline }: { notes: DeviationNote[]; he
         </p>
       ) : (
         <>
-          <NoteList notes={notes.slice(0, SHOWN)} />
-          {notes.length > SHOWN && (
+          <NoteList notes={first} />
+          {rest.length > 0 && (
             <details className="mt-3">
               <summary className="cursor-pointer text-[14px] font-bold leading-[21px] text-[var(--ds-midnight-green)]">
-                Vis {notes.length - SHOWN} mere
+                Vis {rest.length} mere
               </summary>
-              <NoteList notes={notes.slice(SHOWN)} />
+              <NoteList notes={rest} />
             </details>
           )}
         </>

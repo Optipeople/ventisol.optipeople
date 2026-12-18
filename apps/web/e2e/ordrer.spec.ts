@@ -70,6 +70,8 @@ test.describe("Ordrer", () => {
     await expect(page.getByRole("heading", { level: 1, name: new RegExp(`^Ordre ${orderNo}`) })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Ruten gennem fabrikken" })).toBeVisible();
     await expect(page.getByText("Montage", { exact: true }).first()).toBeVisible();
+    // Colour is the kind of time. A deviation is a mark of its own in the legend.
+    await expect(page.getByText("Afvigelse", { exact: true }).first()).toBeVisible();
     // The steps as a table are closed until asked for.
     const stepsHeader = page.getByRole("columnheader", { name: "Kilde" });
     await expect(stepsHeader).toBeHidden();

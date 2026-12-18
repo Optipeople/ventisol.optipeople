@@ -8,7 +8,6 @@ const step = (s: Partial<GanttStepInput> & Pick<GanttStepInput, "step">): GanttS
   startAt: null,
   endAt: null,
   isOpen: false,
-  deviation: false,
   ...s,
 });
 
@@ -23,7 +22,7 @@ describe("ganttLayout", () => {
       [
         step({ step: "assembly", startAt: iso(t0), endAt: iso(t0 + 6 * H) }),
         step({ step: "wait_packing", kind: "wait", startAt: iso(t0 + 6 * H), endAt: iso(t0 + 8 * H) }),
-        step({ step: "packing", startAt: iso(t0 + 8 * H), endAt: iso(t0 + 10 * H), deviation: true }),
+        step({ step: "packing", startAt: iso(t0 + 8 * H), endAt: iso(t0 + 10 * H) }),
         step({ step: "schirmer", source: "none" }),
       ],
       t0 + 100 * H
@@ -35,7 +34,8 @@ describe("ganttLayout", () => {
     expect(assembly.bar).toMatchObject({ left: 0, tone: "work", open: false });
     expect(assembly.bar!.width).toBeCloseTo((6 / 10.2) * 100, 5);
     expect(wait.bar!.tone).toBe("wait");
-    expect(packing.bar!.tone).toBe("deviation");
+    // No step is one red bar: a work step is work, and nothing is marked without a note.
+    expect(packing.bar).toMatchObject({ tone: "work", marks: [] });
     expect(packing.bar!.left + packing.bar!.width).toBeLessThanOrEqual(100);
     expect(schirmer.bar).toBeNull();
   });
@@ -93,7 +93,7 @@ describe("ganttLayout", () => {
     expect(assembly.bar).toMatchObject({ tone: "work", segments: null });
   });
 
-  it("keeps a cut of seconds visible and marks the segments of a flagged step", () => {
+  it("keeps a cut of seconds visible", () => {
     const g = ganttLayout(
       { status: "packed", startAt: iso(t0), packedAt: iso(t0 + 10 * H), forecastReadyAt: null },
       [
@@ -101,17 +101,83 @@ describe("ganttLayout", () => {
           step: "schirmer",
           startAt: iso(t0),
           endAt: iso(t0 + 10 * H),
-          deviation: true,
           workSpans: [{ startAt: iso(t0 + 10 * H - 7000), endAt: iso(t0 + 10 * H) }],
         }),
       ],
       t0
     );
     const [seg] = g.lanes[0].bar!.segments!;
-    expect(seg.tone).toBe("deviation");
+    expect(seg.tone).toBe("work");
     expect(seg.width).toBeGreaterThanOrEqual(0.6);
     expect(seg.left + seg.width).toBeLessThanOrEqual(100);
     expect(g.lanes[0].bar!.tone).toBe("wait");
+  });
+
+  it("marks only the stretch a note is about (order 59070)", () => {
+    // Montage: 11 min at Station 20 on 15.12, 14 min at Station 40 on 17.12,
+    // and a long wait before the second pass.
+    const s20 = [Date.parse("2026-12-15T12:20:00Z"), Date.parse("2026-12-15T12:31:00Z")];
+    const s40 = [Date.parse("2026-12-17T13:12:00Z"), Date.parse("2026-12-17T13:27:00Z")];
+    const g = ganttLayout(
+      { status: "packed", startAt: iso(s20[0]), packedAt: iso(s40[1] + H), forecastReadyAt: null },
+      [
+        step({
+          step: "assembly",
+          startAt: iso(s20[0]),
+          endAt: iso(s40[1]),
+          workSpans: [
+            { startAt: iso(s20[0]), endAt: iso(s20[1]), label: "Station 20" },
+            { startAt: iso(s40[0]), endAt: iso(s40[1]), label: "Station 40" },
+          ],
+          marks: [{ key: 0, kind: "wait", startAt: iso(s20[1]), endAt: iso(s40[0]) }],
+        }),
+      ],
+      s40[1] + 100 * H
+    );
+    const bar = g.lanes[0].bar!;
+    expect(bar).toMatchObject({ tone: "wait", start: s20[0], end: s40[1] });
+    expect(bar.segments).toMatchObject([
+      { tone: "work", start: s20[0], end: s20[1], label: "Station 20" },
+      { tone: "work", start: s40[0], end: s40[1], label: "Station 40" },
+    ]);
+    expect(bar.marks).toMatchObject([{ key: 0, kind: "wait", start: s20[1], end: s40[0] }]);
+    const [first, second] = bar.segments!;
+    const [mark] = bar.marks;
+    // The mark lies between the two passes, and not over the whole step.
+    expect(mark.left).toBeGreaterThan(first.left);
+    expect(mark.left + mark.width).toBeCloseTo(second.left, 5);
+    expect(mark.width).toBeLessThan(bar.width);
+  });
+
+  it("cuts a mark to the bar, runs an open one to the end, and drops one outside the step", () => {
+    const g = ganttLayout(
+      { status: "packed", startAt: iso(t0), packedAt: iso(t0 + 10 * H), forecastReadyAt: null },
+      [
+        step({
+          step: "wait_packing",
+          kind: "wait",
+          startAt: iso(t0 + 2 * H),
+          endAt: iso(t0 + 6 * H),
+          marks: [
+            { key: 3, kind: "wait", startAt: iso(t0 + 9 * H), endAt: iso(t0 + 10 * H) },
+            { key: 2, kind: "wait", startAt: iso(t0 + 5 * H), endAt: null },
+            { key: 1, kind: "wait", startAt: null, endAt: iso(t0 + 3 * H) },
+            { key: 0, kind: "work", startAt: iso(t0 + 4 * H), endAt: iso(t0 + 4 * H) },
+          ],
+        }),
+        step({ step: "packing", source: "none", marks: [{ key: 4, kind: "work", startAt: null, endAt: null }] }),
+      ],
+      t0
+    );
+    const [wait, packing] = g.lanes;
+    expect(wait.bar!.marks.map((m) => [m.key, m.start - t0, m.end - t0])).toEqual([
+      [1, 2 * H, 3 * H],
+      [0, 4 * H, 4 * H],
+      [2, 5 * H, 6 * H],
+    ]);
+    // A moment (a missing scan-out) still shows.
+    expect(wait.bar!.marks[1].width).toBeGreaterThanOrEqual(0.6);
+    expect(packing.bar).toBeNull();
   });
 });
 

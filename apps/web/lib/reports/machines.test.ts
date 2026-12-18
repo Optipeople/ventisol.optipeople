@@ -388,7 +388,8 @@ describe("the order's part path", () => {
   it("gives a measured Schirmer step its labels and the stretches its parts were cut in", async () => {
     const before = await getOrderDetail(viewer, { orderNo: 50004, now: NOW });
     // Not measured by the machine in core.order_steps: one piece, no labels read.
-    expect(before?.steps.every((s) => s.workSpans == null && s.labels == null)).toBe(true);
+    expect(before?.steps.every((s) => s.labels == null)).toBe(true);
+    expect(before?.steps.find((s) => s.step === "schirmer")?.workSpans).toBeNull();
 
     await db.withService((tx) =>
       tx.query("update core.order_steps set source = 'machine' where order_no = 50004 and step = 'schirmer'")
@@ -408,7 +409,9 @@ describe("the order's part path", () => {
     expect(schirmer?.workSpans).toEqual([
       { startAt: at("07:59", "2026-10-23", "+02:00"), endAt: at("08:02", "2026-10-23", "+02:00") },
     ]);
-    expect(detail?.steps.filter((s) => s.step !== "schirmer").every((s) => s.workSpans == null && s.labels == null)).toBe(true);
+    // Only Schirmer has labels. Montage and Pakning are drawn from the passes at the stations.
+    expect(detail?.steps.filter((s) => s.step !== "schirmer").every((s) => s.labels == null)).toBe(true);
+    expect(detail?.steps.filter((s) => s.workSpans != null && s.step !== "schirmer").every((s) => s.step === "assembly" || s.step === "packing")).toBe(true);
     const route = await getOrderRoute(viewer, { orderNo: 50004, now: NOW });
     expect(route?.steps.find((s) => s.step === "schirmer")?.workSpans).toHaveLength(1);
   });

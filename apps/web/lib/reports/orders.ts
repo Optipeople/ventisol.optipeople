@@ -34,6 +34,7 @@ import {
 } from "./shared";
 import { orderLists } from "@/lib/orders-view/documents";
 import { labelPartPaths, partPathLacksLabel, partPathsOn } from "./machines";
+import { passStretch, stationWorkSpans, stepOfKind, waitStretch } from "./route-stretches";
 import type {
   OrderPartPath,
   AllOrderRow,
@@ -451,8 +452,6 @@ function elementLabel(e: Pick<ElementRow, "barcode" | "position" | "subPosition"
   return `pos. ${e.position}${sub}${e.piece != null ? `, stk. ${e.piece}` : ""}`;
 }
 
-const stepOfKind = (kind: string): StepKey => (kind === "packing" ? "packing" : "assembly");
-
 /**
  * The deviation notes of one order: what went wrong (problem) and what to
  * keep an eye on (watch). Problems first, then in time order. Rules in
@@ -468,7 +467,7 @@ export function deviationNotes(
   const notes: DeviationNote[] = [];
   const byBarcode = new Map(elements.map((e) => [e.barcode, e]));
   const add = (note: Partial<DeviationNote> & Pick<DeviationNote, "severity" | "code" | "text">) =>
-    notes.push({ step: null, stationNo: null, barcode: null, seconds: null, ...note });
+    notes.push({ step: null, stationNo: null, barcode: null, seconds: null, stretch: null, ...note });
 
   if (order.status === "packed" && order.onTime === false) {
     add({ severity: "problem", code: "packed_late", step: "packing", text: "Ordren blev pakket efter leveringsfristen." });
@@ -495,6 +494,7 @@ export function deviationNotes(
         code: "missing_scan_out",
         step: stepOfKind(i.stationKind),
         text: `${i.stationName}: ${label} blev scannet ind, men aldrig ud.`,
+        stretch: passStretch(i),
         ...at,
       });
       continue;
@@ -506,6 +506,7 @@ export function deviationNotes(
         step: stepOfKind(i.stationKind),
         text: `${i.stationName}: ${label} kom tilbage til stationen (omarbejde).`,
         seconds: i.duration.seconds,
+        stretch: passStretch(i),
         ...at,
       });
     }
@@ -517,6 +518,7 @@ export function deviationNotes(
         step: i.stationKind === "packing" ? "wait_packing" : "assembly",
         text: `${label} ventede ${formatDuration(wait)} før ${i.stationName}.`,
         seconds: wait,
+        stretch: waitStretch(i, intervals),
         ...at,
       });
     }
@@ -527,6 +529,7 @@ export function deviationNotes(
         step: stepOfKind(i.stationKind),
         text: `${i.stationName}: ${label} tog ${formatMinutes(i.duration.seconds)} mod normalt ${formatMinutes(i.normalSeconds)}.`,
         seconds: i.duration.seconds,
+        stretch: passStretch(i),
         ...at,
       });
     }
@@ -674,7 +677,11 @@ async function orderPartsOn(db: Db, ctx: ReportContext, orderNo: number, now: nu
       work: duration(s.workSeconds, s.workWorkingSeconds, ctx.useWorking),
       wait: duration(s.waitSeconds, s.waitWorkingSeconds, ctx.useWorking),
       deviation: flagged.has(s.step),
-      workSpans: cut ? schirmerCuts(labels).map(([from, to]) => ({ startAt: isoOf(from), endAt: isoOf(to) })) : null,
+      workSpans: cut
+        ? schirmerCuts(labels).map(([from, to]) => ({ startAt: isoOf(from), endAt: isoOf(to) }))
+        : s.step === "assembly" || s.step === "packing"
+          ? stationWorkSpans(intervals, s.step, now)
+          : null,
       labels: cut
         ? { firstAt: isoOf(labels[0].at), lastAt: isoOf(labels[labels.length - 1].at), count: labels.length }
         : null,
