@@ -110,12 +110,12 @@ const finishedColumns: ExportColumn<FinishedOrderRow>[] = [
   col("Elementer pakket", "int", (r) => r.elementsPacked),
   col("Start", "datetime", (r) => r.startAt),
   col("Pakket", "datetime", (r) => r.packedAt),
+  col("Status", "text", (r) => r.statusLabel, 16),
+  col("Produktionstid", "duration", (r) => r.work.seconds),
   col("Gennemløbstid", "duration", (r) => r.lead.seconds),
   col("Heraf ventetid", "duration", (r) => r.wait.seconds),
-  col("Produktionstid", "duration", (r) => r.work.seconds),
   col("Omarbejde", "int", (r) => r.reworkCount),
   col("Mangler ud-scanning", "int", (r) => r.missingScanOutCount),
-  col("Status", "text", (r) => r.statusLabel, 16),
 ];
 
 const inProgressColumns: ExportColumn<InProgressOrderRow>[] = [
