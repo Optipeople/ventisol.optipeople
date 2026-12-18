@@ -452,7 +452,11 @@ export async function removeMachineEventsOutside(db: Db, span: { from: string; t
   return gone.length;
 }
 
-/** The route events of these orders, for deriveOrders. */
+/**
+ * The route events of these orders, for deriveOrders. A Schirmer part comes
+ * with the label printed before it on the machine, whatever its order
+ * (`previousAt`): derive counts the part's cut back to it.
+ */
 export async function loadOrderMachineEvents(db: Db, orderNos: number[]): Promise<OrderMachineEvent[]> {
   const real = orderNos.filter((no) => no >= MIN_REAL_ORDER_NO);
   if (real.length === 0) return [];
@@ -463,10 +467,18 @@ export async function loadOrderMachineEvents(db: Db, orderNos: number[]): Promis
     ended_at: Date | null;
     order_no: number;
     barcode: string | null;
+    previous_at: Date | null;
   }>(
-    `select machine, event_type, event_at, ended_at, order_no, barcode
-       from core.machine_events where order_no = any($1::int[]) and ${ROUTE_EVENTS}
-      order by event_at, source_id`,
+    `select e.machine, e.event_type, e.event_at, e.ended_at, e.order_no, e.barcode,
+            case when e.machine = 'schirmer' then
+              (select max(p.event_at) from core.machine_events p
+                where p.machine = 'schirmer' and p.event_type = 'part' and p.event_at < e.event_at)
+            end as previous_at
+       from core.machine_events e
+      where e.order_no = any($1::int[])
+        and ((e.machine = 'schirmer' and e.event_type = 'part')
+          or (e.event_type = 'run' and e.machine in ('kmw_welding', 'kmw_corner_cleaning', 'buffer')))
+      order by e.event_at, e.source_id`,
     [real]
   );
   return rows.map((r) => ({
@@ -476,6 +488,8 @@ export async function loadOrderMachineEvents(db: Db, orderNos: number[]): Promis
     endedAt: r.ended_at ? r.ended_at.toISOString() : null,
     orderNo: r.order_no,
     barcode: r.barcode,
+    // Null also says "no earlier label": derive must not look for one itself.
+    ...(r.machine === "schirmer" ? { previousAt: r.previous_at ? r.previous_at.toISOString() : null } : {}),
   }));
 }
 

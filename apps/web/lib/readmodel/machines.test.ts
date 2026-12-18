@@ -144,6 +144,29 @@ beforeEach(async () => {
 afterAll(() => db.close());
 
 describe("applyMachineChanges", () => {
+  it("counts a Schirmer cut back to the previous label on the machine, whatever its order", async () => {
+    // A test part is labelled 06:58, two minutes before MACHINE_ONLY's only part.
+    await insert("raw.schirmer_parts", [
+      { part_id: "P9", element_barcode: null, order_no: TEST_ORDER, lot: null, length_mm: null, label_time: iso(at("06:58")) },
+    ]);
+    await applyMachineChanges({ orderNos: [SCANNED, MACHINE_ONLY, TEST_ORDER], localDays: [DAY] }, NOW);
+    const work = (order: number) =>
+      query<{ start_at: Date; end_at: Date; work_seconds: number; wait_seconds: number }>(
+        "select start_at, end_at, work_seconds, wait_seconds from core.order_steps where order_no = $1 and step = 'schirmer'",
+        [order]
+      );
+    const [only] = await work(MACHINE_ONLY);
+    expect(only.start_at.toISOString()).toBe(iso(at("06:58")));
+    expect(only).toMatchObject({ work_seconds: 120, wait_seconds: 0 });
+    // SCANNED: the machine's first label (the cap), then 20 minutes to its second (the cap again).
+    const [scanned] = await work(SCANNED);
+    expect(scanned.start_at.toISOString()).toBe(iso(at("05:55")));
+    expect(scanned.end_at.toISOString()).toBe(iso(at("06:20")));
+    expect(scanned).toMatchObject({ work_seconds: 600, wait_seconds: 900 });
+    // The order's work: assembly, packing, the KMW runs and the two cuts, not the wait between them.
+    expect(await orderRow(SCANNED)).toMatchObject({ work_seconds: 3600 + 600 + 900 + 600 });
+  });
+
   it("writes the machine events, the orders' steps 1 to 4 and the machine station days", async () => {
     await applyScanChanges(changed(), NOW);
     const result = await applyMachineChanges({ orderNos: [SCANNED, MACHINE_ONLY, TEST_ORDER], localDays: [DAY] }, NOW);
@@ -176,14 +199,16 @@ describe("applyMachineChanges", () => {
     );
     expect(events.every((e) => e.station_no != null)).toBe(true);
 
-    // The scanned order: start at the first label, the four steps measured, the sum kept.
+    // The scanned order: start where its first part's cut began (5 minutes
+    // before the machine's first label), the four steps measured, the sum kept.
     const scanned = await orderRow(SCANNED);
     // No document: packed only after 12 quiet hours, so in progress at noon.
-    expect(scanned).toMatchObject({ status: "in_progress", start_source: "machine", elapsed_seconds: (NOW - at("06:00")) / 1000 });
-    expect((scanned.start_at as Date).toISOString()).toBe(iso(at("06:00")));
+    expect(scanned).toMatchObject({ status: "in_progress", start_source: "machine", elapsed_seconds: (NOW - at("05:55")) / 1000 });
+    expect((scanned.start_at as Date).toISOString()).toBe(iso(at("05:55")));
     const route = await steps(SCANNED);
     expect(route.map((s) => [s.step, s.source, s.duration_seconds])).toEqual([
-      ["schirmer", "machine", 1200],
+      // Labels 06:00 and 06:20: two cuts of 5 minutes and the 15 minutes between them.
+      ["schirmer", "machine", 1500],
       ["wait_kmw", "machine", 600],
       ["kmw", "machine", 900],
       ["buffer", "machine", 4500],
@@ -196,7 +221,8 @@ describe("applyMachineChanges", () => {
     // The order with machine events only: in progress, in the buffer.
     const machineOnly = await orderRow(MACHINE_ONLY);
     expect(machineOnly).toMatchObject({ status: "in_progress", start_source: "machine", current_step: "buffer", elements_seen: 0 });
-    expect((machineOnly.first_scan_at as Date).toISOString()).toBe(iso(at("07:00")));
+    // Its label is 07:00, 40 minutes after the previous one on the machine: cut from 06:55.
+    expect((machineOnly.first_scan_at as Date).toISOString()).toBe(iso(at("06:55")));
     expect((await steps(MACHINE_ONLY)).find((s) => s.step === "buffer")).toMatchObject({ source: "machine", is_open: true, end_at: null });
 
     // A test order keeps its events but gets no order.

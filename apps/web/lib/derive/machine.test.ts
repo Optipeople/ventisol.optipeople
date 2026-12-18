@@ -8,6 +8,10 @@ import {
   machineOf,
   orderMachine,
   originOf,
+  SCHIRMER_CUT_CAP_SECONDS,
+  schirmerCuts,
+  schirmerCutSpan,
+  withPreviousLabels,
   type MachineStation,
   type RawMachineData,
 } from "./machine";
@@ -187,8 +191,10 @@ describe("deriveMachineEvents", () => {
 // ---------------------------------------------------------------------------
 
 describe("steps 1 to 4 from machine events", () => {
-  // Schirmer 06:00 to 06:20, wait, KMW 06:30 to 06:40 (+ cleaning to 06:45),
-  // buffer 06:45 to 08:00, assembly 08:00 to 09:00, packing 09:30 to 09:40.
+  // Schirmer labels 06:00 and 06:20 (each part cut in the 5 minutes before its
+  // label: 05:55 to 06:00 and 06:15 to 06:20), wait, KMW 06:30 to 06:40
+  // (+ cleaning to 06:45), buffer 06:45 to 08:00, assembly 08:00 to 09:00,
+  // packing 09:30 to 09:40.
   const machineEvents = [
     label(at("06:00")),
     label(at("06:20")),
@@ -202,19 +208,20 @@ describe("steps 1 to 4 from machine events", () => {
   ];
   const ctx = { now: at("12:00"), calendar: DEFAULT_CALENDAR, machineEvents };
 
-  it("measures the four steps, starts the order at the first machine event and keeps the sum", () => {
+  it("measures the four steps, starts the order where the first part's cut began and keeps the sum", () => {
     const d = deriveOrder(scans, info, ctx) as DerivedOrder;
     expect(d.order).toMatchObject({
       status: "packed",
-      startAt: iso(at("06:00")),
+      startAt: iso(at("05:55")),
       startSource: "machine",
       firstScanAt: iso(at("08:00")),
-      leadSeconds: (at("09:40") - at("06:00")) / 1000,
+      leadSeconds: (at("09:40") - at("05:55")) / 1000,
       startLocalDay: "2026-10-21",
     });
     expect(step(d, "schirmer")).toMatchObject({
-      source: "machine", countsInLead: true, startAt: iso(at("06:00")), endAt: iso(at("06:20")),
-      durationSeconds: 1200, workSeconds: 1200, waitSeconds: 0, touchSeconds: null, isOpen: false,
+      source: "machine", countsInLead: true, startAt: iso(at("05:55")), endAt: iso(at("06:20")),
+      // Two cuts of 5 minutes; the 15 minutes between them the order waits.
+      durationSeconds: 1500, workSeconds: 600, waitSeconds: 900, touchSeconds: null, isOpen: false,
     });
     expect(step(d, "wait_kmw")).toMatchObject({
       source: "machine", countsInLead: true, startAt: iso(at("06:20")), endAt: iso(at("06:30")), durationSeconds: 600, waitSeconds: 600, workSeconds: 0,
@@ -228,14 +235,14 @@ describe("steps 1 to 4 from machine events", () => {
     expect(step(d, "assembly").durationSeconds).toBe(3600);
     expect(leadSum(d, "durationSeconds")).toBe(d.order.leadSeconds);
     expect(leadSum(d, "durationWorkingSeconds")).toBe(d.order.leadWorkingSeconds);
-    // Work: assembly, packing, KMW runs and the Schirmer span.
-    expect(d.order.workSeconds).toBe(3600 + 600 + 900 + 1200);
+    // Work: assembly, packing, KMW runs and the Schirmer cuts, not the wait between them.
+    expect(d.order.workSeconds).toBe(3600 + 600 + 900 + 600);
     expect(d.order.workSeconds + d.order.waitSeconds).toBe(d.order.elapsedSeconds);
   });
 
   it("a measured Schirmer step replaces the assumed one", () => {
     const d = deriveOrder(scans, info, { ...ctx, params: { schirmerAssumedSeconds: 3600 } }) as DerivedOrder;
-    expect(step(d, "schirmer")).toMatchObject({ source: "machine", durationSeconds: 1200, countsInLead: true });
+    expect(step(d, "schirmer")).toMatchObject({ source: "machine", durationSeconds: 1500, workSeconds: 600, countsInLead: true });
     const without = deriveOrder(scans, info, { ...ctx, machineEvents: [], params: { schirmerAssumedSeconds: 3600 } }) as DerivedOrder;
     expect(step(without, "schirmer")).toMatchObject({ source: "assumed", durationSeconds: 3600, countsInLead: false });
   });
@@ -300,10 +307,10 @@ describe("steps 1 to 4 from machine events", () => {
       orderNo: ORDER,
       status: "in_progress",
       startSource: "machine",
-      startAt: iso(at("06:00")),
-      firstScanAt: iso(at("06:00")),
+      startAt: iso(at("05:55")),
+      firstScanAt: iso(at("05:55")),
       lastScanAt: iso(at("06:40")),
-      elapsedSeconds: 3 * 3600,
+      elapsedSeconds: 3 * 3600 + 300,
       elementsSeen: 0,
       currentStep: "buffer",
       currentStationNos: [],
@@ -358,6 +365,117 @@ describe("steps 1 to 4 from machine events", () => {
     const [scanned] = deriveOrders(pass(nov("08:00"), nov("09:00"), { barcode: el(1), piece: 1 }), [], { now: at("12:00", "2026-12-17"), calendar: DEFAULT_CALENDAR, machineEvents: events });
     expect(scanned.order.currentStep).not.toBeNull();
     expect(step(scanned, "wait_kmw")).toMatchObject({ isOpen: false, endAt: iso(nov("08:00")) });
+  });
+
+  describe("Schirmer work is the time the order's own parts were cut", () => {
+    const CAP = SCHIRMER_CUT_CAP_SECONDS * 1000;
+    const S = 1000;
+    const t0 = at("10:00");
+
+    it("counts a part back to the previous label on the machine, at most the cap", () => {
+      expect(SCHIRMER_CUT_CAP_SECONDS).toBe(300);
+      // 90 seconds after the previous label: cut in those 90 seconds.
+      expect(schirmerCutSpan({ at: t0, previousAt: t0 - 90 * S })).toEqual([t0 - 90 * S, t0]);
+      // The first label of the machine: the cap.
+      expect(schirmerCutSpan({ at: t0, previousAt: null })).toEqual([t0 - CAP, t0]);
+      // A gap above the cap (the machine stood still, or the operator was away): the cap.
+      expect(schirmerCutSpan({ at: t0, previousAt: t0 - 3 * 3600 * S })).toEqual([t0 - CAP, t0]);
+      // Exactly the cap.
+      expect(schirmerCutSpan({ at: t0, previousAt: t0 - CAP })).toEqual([t0 - CAP, t0]);
+    });
+
+    it("joins the cuts of parts labelled back to back, and keeps apart what another order split", () => {
+      // Two parts of the order back to back, then another order's part, then a third.
+      const cuts = schirmerCuts([
+        { at: t0, previousAt: t0 - 60 * S },
+        { at: t0 + 40 * S, previousAt: t0 },
+        { at: t0 + 200 * S, previousAt: t0 + 120 * S },
+      ]);
+      expect(cuts).toEqual([
+        [t0 - 60 * S, t0 + 40 * S],
+        [t0 + 120 * S, t0 + 200 * S],
+      ]);
+      // Two labels in the same second: one cut, counted once.
+      expect(schirmerCuts([{ at: t0, previousAt: t0 - 30 * S }, { at: t0, previousAt: t0 - 30 * S }])).toEqual([[t0 - 30 * S, t0]]);
+      expect(schirmerCuts([])).toEqual([]);
+    });
+
+    it("finds the previous label among the events handed in, any order, unless it is given", () => {
+      const other = label(t0 - 70 * S, 1, 58557);
+      const test = { ...label(t0 + 30 * S, 1, 2), orderNo: null };
+      const mine = [label(t0), label(t0 + 50 * S, 2)];
+      const filled = withPreviousLabels([other, ...mine, test]);
+      expect(filled.map((e) => e.previousAt)).toEqual([null, iso(t0 - 70 * S), iso(t0 + 30 * S), iso(t0)]);
+      // Given, also as null: left alone.
+      const given = [{ ...label(t0), previousAt: null }, { ...label(t0 + 50 * S, 2), previousAt: iso(t0 + 45 * S) }];
+      expect(withPreviousLabels([other, ...given])).toEqual([{ ...other, previousAt: null }, ...given]);
+      expect(orderMachine(given, t0 + 3600 * S)).toMatchObject({
+        firstAt: t0 - CAP,
+        schirmer: [t0 - CAP, t0 + 50 * S],
+        schirmerCuts: [[t0 - CAP, t0], [t0 + 45 * S, t0 + 50 * S]],
+      });
+      // Only its own labels known: each is measured against the one before it.
+      expect(orderMachine(mine, t0 + 3600 * S)?.schirmerCuts).toEqual([[t0 - CAP, t0 + 50 * S]]);
+    });
+
+    it("an order cut in three rounds between other orders and a long stop: minutes of work, the rest waiting (order 59070)", () => {
+      // 14 December 2026, local time (winter time). One door, eight parts. The
+      // labels of 59070 span 4 h 40 min, but the machine cut other orders in
+      // between and stood still from 08:38 to 11:10.
+      const dec = (hhmmss: string) => Date.parse(`2026-12-14T${hhmmss}+01:00`);
+      const door = (hhmmss: string, piece = 1) => label(dec(hhmmss), piece, 59070);
+      const others = (hhmmss: string, orderNo: number | null = 59071): OrderMachineEvent => ({ ...label(dec(hhmmss), 1, 59071), orderNo });
+      const events = [
+        others("08:01:20"),
+        door("08:03:38"), // 138 s since the other order's label
+        others("08:05:10"),
+        others("08:20:00", 59072),
+        others("08:38:00", 59072),
+        // The machine stands still for two and a half hours.
+        door("11:10:32"), // the cap: 300 s
+        door("11:12:07"), // back to back: 95 s
+        others("11:15:34", null),
+        door("11:16:59"), // 85 s
+        others("12:38:50"),
+        door("12:40:32"), // 102 s
+        door("12:40:39"), // 7 s
+        others("12:41:30", 59072),
+        door("12:42:56"), // 86 s
+        door("12:43:53"), // 57 s
+      ];
+      const now = dec("13:00:00");
+      const derived = deriveOrders([], [], { now, calendar: ALWAYS_OPEN, machineEvents: events });
+      const d = derived.find((x) => x.order.orderNo === 59070) as DerivedOrder;
+      const work = 138 + 300 + 95 + 85 + 102 + 7 + 86 + 57;
+      expect(work).toBe(870); // 14.5 minutes
+      const spanSeconds = (dec("12:43:53") - dec("08:01:20")) / 1000;
+      expect(step(d, "schirmer")).toMatchObject({
+        source: "machine",
+        startAt: iso(dec("08:01:20")),
+        endAt: iso(dec("12:43:53")),
+        durationSeconds: spanSeconds,
+        workSeconds: work,
+        workWorkingSeconds: work,
+        waitSeconds: spanSeconds - work,
+      });
+      expect(step(d, "wait_kmw")).toMatchObject({ startAt: iso(dec("12:43:53")), isOpen: true, workSeconds: 0 });
+      expect(d.order).toMatchObject({
+        startAt: iso(dec("08:01:20")),
+        workSeconds: work,
+        waitSeconds: d.order.elapsedSeconds - work,
+      });
+      expect(leadSum(d, "durationSeconds")).toBe(d.order.elapsedSeconds);
+      expect(orderMachine(withPreviousLabels(events).filter((e) => e.orderNo === 59070), now)?.schirmerCuts).toEqual([
+        [dec("08:01:20"), dec("08:03:38")],
+        [dec("11:05:32"), dec("11:12:07")],
+        [dec("11:15:34"), dec("11:16:59")],
+        [dec("12:38:50"), dec("12:40:39")],
+        [dec("12:41:30"), dec("12:43:53")],
+      ]);
+      // The other orders are unchanged by it: 59071's first label is the machine's first.
+      const first = derived.find((x) => x.order.orderNo === 59071) as DerivedOrder;
+      expect(first.order.startAt).toBe(iso(dec("08:01:20") - CAP));
+    });
   });
 
   it("keeps a part still in the buffer open on the step (endAt null)", () => {

@@ -9,7 +9,7 @@ import type { Scan } from "@/lib/scans";
 import { addDays, dayKey, dayStart } from "@/lib/time";
 import { isoWeekMonday, workingMsBetween } from "./calendar";
 import { forecastOrder, type ForecastInput } from "./forecast";
-import { machineEventsByOrder, orderMachine, type OrderMachine } from "./machine";
+import { machineEventsByOrder, orderMachine, withPreviousLabels, type OrderMachine } from "./machine";
 import { endOrNow, pairHistory, type PairedInterval } from "./pairing";
 import {
   DEFAULT_PARAMS,
@@ -131,12 +131,34 @@ interface ElementState {
   group: ExpectedGroup | undefined;
 }
 
-type Bucket = "schirmer" | "waitKmw" | "kmwWork" | "kmwWait" | "buffer" | "asmWork" | "asmWait" | "waitPack" | "packWork";
-const BUCKETS: Bucket[] = ["schirmer", "waitKmw", "kmwWork", "kmwWait", "buffer", "asmWork", "asmWait", "waitPack", "packWork"];
+type Bucket =
+  | "schirmer"
+  | "schirmerWait"
+  | "waitKmw"
+  | "kmwWork"
+  | "kmwWait"
+  | "buffer"
+  | "asmWork"
+  | "asmWait"
+  | "waitPack"
+  | "packWork";
+const BUCKETS: Bucket[] = [
+  "schirmer",
+  "schirmerWait",
+  "waitKmw",
+  "kmwWork",
+  "kmwWait",
+  "buffer",
+  "asmWork",
+  "asmWait",
+  "waitPack",
+  "packWork",
+];
 
 /** The step each bucket counts to. */
 const BUCKET_STEP: Record<Bucket, StepKey> = {
   schirmer: "schirmer",
+  schirmerWait: "schirmer",
   waitKmw: "wait_kmw",
   kmwWork: "kmw",
   kmwWait: "kmw",
@@ -161,16 +183,19 @@ interface BucketTotals {
  *   2. else one is at the packing station: Pakning, work
  *   3. else a frame of the order is in a KMW welding or corner cleaning run:
  *      KMW, work
- *   4. else between the first and the last Schirmer label: Schirmer
- *   5. else a part of the order is in the buffer: Buffer
- *   6. else nothing is being worked on. Before the order's first scan, the
+ *   4. else a part of the order is being cut at Schirmer (its cut span,
+ *      machine.schirmerCuts): Schirmer, work
+ *   5. else between the first cut and the last Schirmer label: Schirmer,
+ *      waiting (the machine cuts other orders, or stands still)
+ *   6. else a part of the order is in the buffer: Buffer
+ *   7. else nothing is being worked on. Before the order's first scan, the
  *      machine step it waits in: Venter før KMW until the first weld, KMW
  *      (waiting) until the last KMW run ends, then Buffer (with no KMW or
  *      buffer data at all, Venter før KMW). From the first scan on: Montage
  *      (wait) while assembly work still lies ahead, otherwise Venter før
  *      pakning.
  * So assembly wins an overlap with packing, and both win over the machines.
- * Without machine events rules 3 to 5 never apply and rule 6 starts at the
+ * Without machine events rules 3 to 6 never apply and rule 7 starts at the
  * first scan, which is the start: the scan-only split. With check-outs, the
  * caller hands in the span from the first to the last as one packing pass
  * (Pakning work while no element is at assembly, docs/read-model.md §5).
@@ -190,10 +215,11 @@ function partition(
   ) as Record<Bucket, BucketTotals>;
   if (!(end > start)) return { totals, lastBucket: null };
 
-  type Kind = "assembly" | "packing" | "kmw" | "schirmer" | "buffer";
+  type Kind = "assembly" | "packing" | "kmw" | "schirmerCut" | "schirmer" | "buffer";
   const clipped = [
     ...counted.map((iv) => ({ kind: iv.stationKind as Kind, s: iv.start, e: endOrNow(iv, now) })),
     ...(machine?.kmwRuns ?? []).map(([s, e]) => ({ kind: "kmw" as Kind, s, e })),
+    ...(machine?.schirmerCuts ?? []).map(([s, e]) => ({ kind: "schirmerCut" as Kind, s, e })),
     ...(machine?.schirmer ? [{ kind: "schirmer" as Kind, s: machine.schirmer[0], e: machine.schirmer[1] }] : []),
     ...(machine?.bufferRuns ?? []).map(([s, e]) => ({ kind: "buffer" as Kind, s, e })),
   ]
@@ -217,7 +243,8 @@ function partition(
     if (on.has("assembly")) bucket = "asmWork";
     else if (on.has("packing")) bucket = "packWork";
     else if (on.has("kmw")) bucket = "kmwWork";
-    else if (on.has("schirmer")) bucket = "schirmer";
+    else if (on.has("schirmerCut")) bucket = "schirmer";
+    else if (on.has("schirmer")) bucket = "schirmerWait";
     else if (on.has("buffer")) bucket = "buffer";
     else if (p < scanStart) {
       bucket =
@@ -482,7 +509,7 @@ function deriveOne(
       data: machine?.schirmer != null,
       startAt: machine?.schirmer?.[0] ?? null,
       endAt: schirmerEnd,
-      buckets: ["schirmer"],
+      buckets: ["schirmer", "schirmerWait"],
       work: ["schirmer"],
     },
     wait_kmw: {
@@ -630,7 +657,8 @@ function deriveOne(
         .filter((m) => m.packed < m.expected || (elementsCheckedOut > 0 && m.checkedOut < m.expected))
     : null;
 
-  // Work: an element at a station, a frame in a KMW run, or the Schirmer span.
+  // Work: an element at a station, a frame in a KMW run, or a part being cut
+  // at Schirmer. The rest of the Schirmer span is waiting.
   const workBuckets: Bucket[] = ["asmWork", "packWork", "kmwWork", "schirmer"];
   const workSeconds = sum(workBuckets.map((b) => seconds[b].wall));
   const workWorkingSeconds = sum(workBuckets.map((b) => seconds[b].working));
@@ -812,7 +840,9 @@ export function deriveOrders(scans: Scan[], infos: OrderInfo[], ctx: DeriveConte
     if (list) list.push(iv);
     else intervalsByOrder.set(iv.orderNo, [iv]);
   }
-  const machineByOrder = machineEventsByOrder(ctx.machineEvents ?? []);
+  // Before the events are sorted by order: a Schirmer cut is counted back to
+  // the previous label on the machine, whatever order that label is of.
+  const machineByOrder = machineEventsByOrder(withPreviousLabels(ctx.machineEvents ?? []));
   const manualByOrder = new Map<number, ManualOrderEvent[]>();
   for (const m of ctx.manualEvents ?? []) {
     if (m.orderNo < MIN_REAL_ORDER_NO) continue;

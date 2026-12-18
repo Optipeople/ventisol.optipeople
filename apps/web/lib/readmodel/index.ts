@@ -141,8 +141,12 @@ export const REBUILD_STATE = "readmodel_rebuild";
  * 2026-12-01: machine review fixes: a machine with no list rows that day is counted by its main
  * counter, no row for a station derive cannot name, list rows without a known id go to the
  * station the list's other rows name.
+ * 2026-12-18: Schirmer work is the time the order's own parts were cut (each part counted back
+ * from its label to the previous label on the machine, at most 5 minutes); the rest of the
+ * span from the first cut to the last label is waiting, and the order starts at its first cut
+ * (docs/machine-data.md §4).
  */
-export const DERIVE_VERSION = "2026-12-01-machine-review";
+export const DERIVE_VERSION = "2026-12-18-schirmer-cuts";
 
 /** An unfinished rebuild older than this is not resumed: it starts over. */
 const RESUME_MAX_AGE_MS = 24 * 3_600_000;

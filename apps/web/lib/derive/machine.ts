@@ -461,13 +461,67 @@ export function originOf(sourceId: string): MachineEventOrigin | null {
 /** A span [s, e) in epoch ms. */
 export type Span = [number, number];
 
+/**
+ * The longest a Schirmer part is taken to have been cut for before its label
+ * was printed (docs/machine-data.md §4). The label is the only time the
+ * machine gives, so the cut is counted back from it.
+ */
+export const SCHIRMER_CUT_CAP_SECONDS = 300;
+
+/** One Schirmer label: when it was printed, and the label before it on the machine (any order). */
+export interface SchirmerLabel {
+  at: number;
+  /** Null: no earlier label is known. */
+  previousAt: number | null;
+}
+
+/**
+ * The time one part was cut in: from the previous label on the machine (any
+ * order) to its own label, at most SCHIRMER_CUT_CAP_SECONDS. With no earlier
+ * label, the cap.
+ */
+export function schirmerCutSpan(label: SchirmerLabel): Span {
+  const cap = SCHIRMER_CUT_CAP_SECONDS * 1000;
+  const gap = label.previousAt != null && label.previousAt <= label.at ? label.at - label.previousAt : cap;
+  return [label.at - Math.min(gap, cap), label.at];
+}
+
+/** Schirmer work on some parts: their cut spans, overlapping and touching ones as one, oldest first. */
+export function schirmerCuts(labels: SchirmerLabel[]): Span[] {
+  return union(labels.map(schirmerCutSpan));
+}
+
+const isSchirmerPart = (e: OrderMachineEvent) => e.machine === "schirmer" && e.eventType === "part";
+
+/**
+ * Gives every Schirmer part that carries no `previousAt` the latest earlier
+ * label among the events handed in (any order, test orders too). A part that
+ * has one, also null, keeps it. So a caller either hands in the machine's
+ * whole label sequence, or says what came before each label.
+ */
+export function withPreviousLabels(events: OrderMachineEvent[]): OrderMachineEvent[] {
+  if (!events.some((e) => isSchirmerPart(e) && e.previousAt === undefined)) return events;
+  const times = [...new Set(events.filter(isSchirmerPart).map((e) => Date.parse(e.eventAt)))].sort((a, b) => a - b);
+  const before = new Map(times.map((t, i) => [t, i > 0 ? times[i - 1] : null]));
+  return events.map((e) => {
+    if (!isSchirmerPart(e) || e.previousAt !== undefined) return e;
+    const previous = before.get(Date.parse(e.eventAt)) ?? null;
+    return { ...e, previousAt: previous != null ? iso(previous) : null };
+  });
+}
+
 /** What steps 1 to 4 of one order are cut from. Null fields: no such events. */
 export interface OrderMachine {
-  /** The first machine event: where lead time starts when it is earlier than the scans. */
+  /**
+   * The first machine event: where lead time starts when it is earlier than
+   * the scans. For a Schirmer part that is the start of its cut, not its label.
+   */
   firstAt: number;
   lastAt: number;
-  /** First and last Schirmer label. */
+  /** From the start of the first cut to the last Schirmer label. */
   schirmer: Span | null;
+  /** The cut spans of the order's parts (schirmerCuts): Schirmer work. The rest of `schirmer` is waiting. */
+  schirmerCuts: Span[];
   /** KMW welding and corner cleaning runs, each [start, end]. */
   kmwRuns: Span[];
   /** First welding start; last corner cleaning end, else last welding end. */
@@ -498,12 +552,20 @@ export function machineEventsByOrder(events: OrderMachineEvent[]): Map<number, O
   return byOrder;
 }
 
-/** The spans of one order's route events. Null with none. */
+/**
+ * The spans of one order's route events. Null with none. A Schirmer part
+ * without `previousAt` is measured against the other labels handed in.
+ */
 export function orderMachine(events: OrderMachineEvent[], now: number): OrderMachine | null {
-  const route = events.filter(isRouteEvent);
+  const route = withPreviousLabels(events).filter(isRouteEvent);
   if (route.length === 0) return null;
   const t = (v: string) => Date.parse(v);
   const labels = route.filter((e) => e.machine === "schirmer").map((e) => t(e.eventAt));
+  const cuts = schirmerCuts(
+    route
+      .filter((e) => e.machine === "schirmer")
+      .map((e) => ({ at: t(e.eventAt), previousAt: e.previousAt != null ? t(e.previousAt) : null }))
+  );
   const welds = route.filter((e) => e.machine === "kmw_welding");
   const cleans = route.filter((e) => e.machine === "kmw_corner_cleaning");
   const parts = route.filter((e) => e.machine === "buffer");
@@ -532,10 +594,13 @@ export function orderMachine(events: OrderMachineEvent[], now: number): OrderMac
       : null;
 
   const instants = route.flatMap((e) => [t(e.eventAt), ...(e.endedAt != null ? [t(e.endedAt)] : [])]);
+  // A label is the end of its cut: the order's work began where the cut did.
+  const firstCut = cuts.length > 0 ? cuts[0][0] : Infinity;
   return {
-    firstAt: Math.min(...route.map((e) => t(e.eventAt))),
+    firstAt: Math.min(firstCut, ...route.map((e) => t(e.eventAt))),
     lastAt: Math.max(...instants),
-    schirmer: labels.length > 0 ? [Math.min(...labels), Math.max(...labels)] : null,
+    schirmer: labels.length > 0 ? [Math.min(firstCut, ...labels), Math.max(...labels)] : null,
+    schirmerCuts: cuts,
     kmwRuns,
     kmw,
     bufferRuns,

@@ -136,6 +136,9 @@ export interface DeriveContext {
    * matter (Schirmer parts, KMW welding and corner cleaning runs, buffer
    * runs); others are ignored. An order with machine events and no scans is
    * derived too. Orders below MIN_REAL_ORDER_NO are test data and ignored.
+   * A Schirmer part says which label came before it on the machine
+   * (`previousAt`); without it, the latest earlier Schirmer label in this
+   * list is used, so then hand in the labels of the other orders too.
    */
   machineEvents?: OrderMachineEvent[];
   /**
@@ -216,7 +219,14 @@ export interface MachineEventRow {
 export type OrderMachineEvent = Pick<
   MachineEventRow,
   "machine" | "eventType" | "eventAt" | "endedAt" | "orderNo" | "barcode"
->;
+> & {
+  /**
+   * A Schirmer part only: the label printed before this one on the machine,
+   * whatever its order (its cut is counted back to it, docs/machine-data.md
+   * §4). Null: none known. Left out: derive looks among the events handed in.
+   */
+  previousAt?: Iso | null;
+};
 
 // ---------------------------------------------------------------------------
 // Shared vocab
