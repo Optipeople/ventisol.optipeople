@@ -14,7 +14,8 @@ all three, in one file, for one week.
    `rpt.week_plan_documents(year, week)` takes each order's newest list,
    adds the positions only its newest BS list has (bue/skrå, see
    docs/order-documents.md, "An order's positions on the web"; an order with
-   a BS list alone is read from that), and
+   a BS list alone is read from that), marks every position the BS list has
+   with `bs: true` (migration `20261218120000_week_plan_bs_positions.sql`), and
    then keeps the orders of that delivery week, also those not scanned yet
    (they have no row in `core.orders`). An order moved to another week leaves
    its old one. The week is the one `core.orders` gives the order when it has
@@ -55,6 +56,8 @@ production status and writes the workbook (`lib/weekplan/workbook.ts`). One
 | Svejs i alt | Σ Antal × (1 + fields with a sash size) | Σ Stück × (frames + `AnzFlg`) |
 | Fragt | none | the text of the freight position (`P_Art` 3) |
 | Pakkeinfo (Kim) | "Pakke info." in the header | none (an order in both keeps the list's) |
+| Bue/Skrå/TAG (BKS), Spec. (Kim) | the frames of the positions on the order's BS list (`bs`), see "Bue/skrå" below | none: the lists' bue/skrå frames are moved in 3E's counts (`carryBsCounts`) |
+| Påklæ (Kim) | "x" when a position's note says "påklæbet sprosse" (`hasGluedBars`, case does not matter) | the same on free field 6 and the position texts; an order in both: either |
 
 **Folie** is read from the colours: a foiled profile has a two-sided colour,
 outside/inside ("Anthrazitgrå fin struktur/hvid", "Lightgrau/hvid", in the
@@ -70,9 +73,35 @@ number ("Frit felt 4"). Field 4 is Partas (HTM): it says "Bestilt" on exactly
 the orders whose articles come from HTM.
 
 Left empty, filled in as before: budget and capacity (yellow), spec.
-elementer, bue/skrå/tag, poste, sprosser, kobling, afsendelse, afsendt,
-påklædning and the carrier. Totals are Excel formulas, so hand edits add up.
-The "Om udtrækket" sheet says which orders came from where.
+elementer (hours), TAG, poste, sprosser, kobling, afsendelse, afsendt and
+the carrier. Totals are Excel formulas, so hand edits add up. The "Om
+udtrækket" sheet says which orders came from where.
+
+### Bue/skrå
+
+Bente Sørensen, 18-12-2026 ("Rettelser til uge 1 og 2"): arched and sloped
+frames ("buet", "skrå") belong in BKS "Bue/Skrå/TAG" and Kim's "Spec.", not
+in their type's column; Kontor keeps them under their type (her week 1 and 2
+sheets leave Kontor as it was). Week 1 2027: 59046, 8 arched fixed stable
+windows ("8 Buer flyttes til Bue/Skrå/TAG"); 58986, 2 sloped of 21 Danline
+frames ("21 19 2 skrå flyttes til Spec"). Week 2: 59047, 1 arched; 59052, 3
+arched.
+
+Neither the production list nor the 3E file says on the position that it is
+arched or sloped. What does say it is the BS list: 3E prints an order's
+ordinary positions on the production list and its bue/skrå positions on the
+BS list (docs/order-documents.md). So `rpt.merged_positions` marks every
+position the newest BS list has with `bs: true`, `rpt.week_plan_documents`
+passes it on, and `orderFromDocument` counts those frames in a `TypeCount`
+of their own with `bs: true` (the type is kept, so Kontor still counts them).
+`countOf(..., "plain")` leaves them out of the type columns of BKS and Kim,
+`bsCount` puts them in Bue/Skrå/TAG and Spec. Elementer i alt and Svejs i alt
+are unchanged. TAG is still typed by hand.
+
+The 3E file has no known column for it, so an order read from the file alone
+has no bue/skrå frames. For an order in both, `carryBsCounts` moves the
+lists' bue/skrå frames in 3E's counts, type by type and never more than 3E
+has of the type. Not checked against a real 3E export yet.
 
 ## Element types
 
@@ -99,6 +128,18 @@ An SV system (`SV_SYSTEM`) is any system with the word SV, SJ or SJV or
 rule. A stable window must never count as D/K: it goes in BKS "SV" and "Antal
 sv" and in Kim's "SV - SJV".
 
+The system decides for a one-sash window. Bente, 18-12-2026: "DK er vinduer
+med en ramme, drej-kip, topstyret, sidehængt og kip i System: Softline eller
+70 mm Industri." So a top hung (TS), side hung (SH) or top swing (TV) sash is
+a Danline type only in Danline; in Softline and 70 mm Industri it is DK (DB DK
+with two sashes). Week 1 2027, order 59079: 40 "Topstyret" windows in 70 mm
+Industri went to TS; they are DK. In the SV & SJV system such a sash is a
+stable window (SV): Bente's note on the BKS sheet heads the SV columns
+"System: SJV & SV", the TS to TV columns "System: Danline" and the door and
+D/K columns "System: 70 mm Industri og Softline". A bottom hung sash (BH,
+"kip") was DK outside the SV system already; in Danline it stays DK, there
+being no Danline column for it (no case seen).
+
 | Part | Type |
 | --- | --- |
 | BH with "SV" or "stald" on the part ("Bundhængt SV", "BH-SV") or an SV system | SV |
@@ -108,23 +149,32 @@ sv" and in Kim's "SV - SJV".
 | TD opening out (HU, VU) | TD |
 | TD opening in (HI, VI, d/k) | DK TD |
 | DK | DK |
-| TS | TS |
-| TV ("Topvende") | TV |
-| KS ("Kip / skydedør") | KS dør |
+| TS in Danline | TS |
+| TV ("Topvende") in Danline | TV |
 | SH in Danline | SH |
-| SH or "Sideh." elsewhere | DK |
+| TS, TV, SH or "Sideh." in the SV system | SV |
+| TS, TV, SH or "Sideh." elsewhere (Softline, 70 mm Industri) | DK |
+| KS ("Kip / skydedør") | KS dør |
 | 3E Typnummer "Scan type 26/10/16/20/41", or T26/T10/T16/T20/T41 in the opening text | T26 ... T41 |
+
+A frame's type says nothing about bue/skrå; that is the `bs` mark on the
+count (see "Bue/skrå").
 
 Loose panels (3E Typnummer "Fyldning") and article lines (`P_Art` 3) are no
 elements. A position the rules do not know is counted in Elementer i alt and
 listed on "Om udtrækket".
 
-Kontor groups the types: D.døre (DB doors), døre (SD, FD/ID, TD, DK TD, KS
-dør), D/K (DK, DB DK, FK, Scan), Danline (TS, SH, FK DL), sv (SV, FK S).
+Kontor groups the types (`OFFICE_GROUPS`): D.døre (DB doors), døre (SD,
+FD/ID, TD, DK TD, KS dør), D/K (DK, DB DK, FK, Scan, TV), Danline (TS, DB TS,
+SH, DB SH, FK DL), sv (SV, FK S). Kontor counts bue/skrå frames under their
+type. TV is a Danline frame since 18-12-2026 but stays under Kontor's D/K, as
+the office's week 48 sheet had it; ask Bente whether it belongs under Danline
+there (Kim's sheet has it under Danline).
 Kim groups the types too (`PRODUCTION_GROUPS`), each type in exactly one
 column: SV - SJV (SV, FK S), Døre (SD, FD/ID, TD, DK TD, KS dør), DB døre
 (DB SD, DB FD/ID, DB TD, DB DK TD), Dr/ki (DK, DB DK), Fast (FK), Danline (TS,
-DB TS, FK DL, SH, DB SH, TV), Scanvogn (T26, T10, T16, T20, T41).
+DB TS, FK DL, SH, DB SH, TV), Scanvogn (T26, T10, T16, T20, T41). A bue/skrå
+frame goes to Spec. instead of its group's column.
 
 ## Batchforslag
 
@@ -208,6 +258,16 @@ On the 26 sample lists (week 46) it gives 21 batches, all within the week,
 81 to 90 welds a day; Link Betong's 105 SV windows (58786) are 9 batches.
 
 ## Checked against real data
+
+- **Production lists, weeks 1 and 2 2027**, Bente's corrections of
+  18-12-2026 (mail "Rettelser til uge 1 og 2", the two workbooks marked in
+  red): 59079's 40 TS in 70 mm Industri are DK; the arched and sloped frames
+  of 59046, 58986, 59047 and 59052 go to Bue/Skrå/TAG and Spec.; 59046, 59061
+  and 59068 have påklæbet sprosse. The fixed rules give her figures (tests in
+  `weekplan.test.ts` and `portal.test.ts`); the BS mark on those four orders'
+  positions is not verified against the portal's files yet. Open: she wrote
+  that an answer she got in the app's chat for week 1 was not reflected in
+  week 2; what that was is for Morten to ask her.
 
 - **3E database, week 48 2026**, against the office's own sheets: elements,
   welds and the type columns agree for 46 of 48 orders. The two others are

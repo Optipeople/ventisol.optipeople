@@ -12,7 +12,7 @@ import { documentFrameType, PRODUCTION_GROUPS } from "./classify";
 import { handleWeekPlan } from "./handler";
 import { readWeekPlanTables } from "./mdb";
 import { dayLabel, proposalBasis, weekPlanProposal } from "./batches";
-import { initialsOf, mergeWeekPlans, orderFromDocument, portalWeekPlan, weekPlanFor } from "./portal";
+import { carryBsCounts, initialsOf, mergeWeekPlans, orderFromDocument, portalWeekPlan, weekPlanFor } from "./portal";
 import { tables } from "./test-support";
 import type { WeekPlan } from "./types";
 import {
@@ -87,6 +87,16 @@ describe("from the production lists", () => {
     expect(t(["Dreje venstre", "Fast karm", "Dreje højre"], "SOFTLINE")).toBe("DB DK");
     expect(t(["Fast karm", "Drej Kip H.I.", "Fast karm"], "SOFTLINE")).toBe("DK");
     expect(t(["Topstyret ud"], "DANLINE")).toBe("TS");
+    // Bente, 18-12-2026 (order 59079, week 1 2027): "DK er vinduer med en ramme, drej-kip, topstyret, sidehængt og kip
+    // i System: Softline eller 70 mm Industri." 40 top hung windows in 70 mm Industri went to TS; they are DK.
+    expect(t(["Topstyret ud"], "70 mm Industri")).toBe("DK");
+    expect(t(["Topstyret ud"], "SOFTLINE")).toBe("DK");
+    expect(t(["Topstyret ud", "Topstyret ud"], "70 mm Industri")).toBe("DB DK");
+    expect(t(["Topvende"], "SOFTLINE")).toBe("DK");
+    expect(t(["Topvende"], "70 mm Industri")).toBe("DK");
+    // In the stable window system a sash is a stable window.
+    expect(t(["Topstyret ud"], "70 mm SV & SJV")).toBe("SV");
+    expect(t(["Sidehængt højre ud"], "70 mm SV & SJV")).toBe("SV");
     expect(t(["Terrassedør d/k H.I."], "SOFTLINE")).toBe("DK TD");
     expect(t(["Terrassedør V.U. m/iso. trin"], "SOFTLINE")).toBe("TD");
     expect(t(["Terrassedør drej/kip"], "SOFTLINE")).toBe("DK TD");
@@ -159,6 +169,90 @@ describe("from the production lists", () => {
     ]);
     expect(o.unknown).toEqual(["Pos. 3: Montageskinne"]);
     expect(orderFromDocument({ order_no: 1, ...productionList(1) }, null, DEFAULT_ELEMENT_TYPE_RULES, 2648).hours).toBeNull();
+  });
+
+  it("counts the BS list's positions as bue/skrå and reads påklæbet sprosse (Bente, 18-12-2026)", () => {
+    const list = productionList(59046);
+    const [door, windows, rail] = list.positions;
+    // The two windows are on the order's BS list (rpt.week_plan_documents marks them), with påklæbet sprosse.
+    const doc = {
+      order_no: 59046,
+      header: list.header,
+      positions: [door, { ...windows, bs: true, notes: ["Påklæbet sprosse monteret fra fabrik", "Glasset kan ikke udtages ved montage"] }, rail],
+    };
+    const o = orderFromDocument(doc, null, DEFAULT_ELEMENT_TYPE_RULES, 2701);
+    // The type is kept (Kontor counts it there); the mark moves it in BKS and Kim.
+    expect(o.types).toEqual([
+      { type: "DB SD", base: "ID", count: 1 },
+      { type: "TS", base: "TS", count: 2, bs: true },
+    ]);
+    expect(o.elements).toBe(4);
+    expect(o.gluedBars).toBe(true);
+    // The same type with and without the mark are two entries.
+    const mixed = orderFromDocument(
+      { order_no: 58986, header: list.header, positions: [windows, { ...windows, number: 4, quantity: 1, bs: true }] },
+      null,
+      DEFAULT_ELEMENT_TYPE_RULES,
+      2701
+    );
+    expect(mixed.types).toEqual([
+      { type: "TS", base: "TS", count: 2 },
+      { type: "TS", base: "TS", count: 1, bs: true },
+    ]);
+    expect(mixed.gluedBars).toBe(false);
+    const glued = { order_no: 59068, header: list.header, positions: [{ ...door, notes: ["påklæbet sprosse udv. & indv."] }] };
+    expect(orderFromDocument(glued, null, DEFAULT_ELEMENT_TYPE_RULES, 2702).gluedBars).toBe(true);
+  });
+
+  it("moves the lists' bue/skrå frames in the 3E file's counts, which do not know them", () => {
+    const mdb = [
+      { type: "TS" as const, base: "TS" as const, count: 4 },
+      { type: "TD" as const, base: "TD" as const, count: 1 },
+    ];
+    expect(carryBsCounts(mdb, [{ type: "TS", base: "TS", count: 2, bs: true }])).toEqual([
+      { type: "TS", base: "TS", count: 2 },
+      { type: "TD", base: "TD", count: 1 },
+      { type: "TS", base: "TS", count: 2, bs: true },
+    ]);
+    // Never more than 3E has of the type; a type 3E does not have moves nothing.
+    expect(
+      carryBsCounts(mdb, [
+        { type: "TD", base: "TD", count: 3, bs: true },
+        { type: "FK", base: "FK", count: 1, bs: true },
+      ])
+    ).toEqual([
+      { type: "TS", base: "TS", count: 4 },
+      { type: "TD", base: "TD", count: 1, bs: true },
+    ]);
+    // Nothing to move, or 3E already says: as it is.
+    expect(carryBsCounts(mdb, [{ type: "TS", base: "TS", count: 2 }])).toEqual(mdb);
+    expect(carryBsCounts(mdb, undefined)).toBe(mdb);
+    const marked = [...mdb, { type: "TS" as const, base: "TS" as const, count: 1, bs: true }];
+    expect(carryBsCounts(marked, [{ type: "TD", base: "TD", count: 1, bs: true }])).toBe(marked);
+
+    // Through the merge: the lists' order 58781 has two bue/skrå TS windows and påklæbet sprosse.
+    const list = productionList(58781);
+    const [door, windows] = list.positions;
+    const portal: WeekPlan = {
+      year: 2026,
+      week: 48,
+      fileName: null,
+      orders: [
+        orderFromDocument(
+          { order_no: 58781, header: list.header, positions: [door, { ...windows, bs: true, notes: ["Påklæbet sprosse"] }] },
+          null,
+          DEFAULT_ELEMENT_TYPE_RULES,
+          2648
+        ),
+      ],
+    };
+    const merged = mergeWeekPlans(portal, readWeekPlanTables(tables(), "Uge 48.MDB"));
+    expect(merged.orders[0]).toMatchObject({ orderNo: 58781, source: "begge", gluedBars: true });
+    expect(merged.orders[0].types).toEqual([
+      { type: "TS", base: "TS", count: 2 },
+      { type: "TD", base: "TD", count: 1 },
+      { type: "TS", base: "TS", count: 2, bs: true },
+    ]);
   });
 
   it("puts the 3E file on top of the lists", () => {
@@ -419,13 +513,22 @@ describe("handleWeekPlan", () => {
     );
     const plan = await db.withUser(viewer, (tx) => portalWeekPlan(tx, 2026, 48));
     const both = plan.orders.find((o) => o.orderNo === 58931)!;
-    // The list's door and rail, and the two windows of the BS list. The door is counted once.
+    // The list's door and rail, and the two windows of the BS list. The door is counted once, with the
+    // list's count. Every position the BS list has is bue/skrå (the door is on it too).
     expect(both.elements).toBe(4);
     expect(both.types).toEqual(
-      expect.arrayContaining([expect.objectContaining({ type: "TS", count: 2 }), expect.objectContaining({ count: 1 })])
+      expect.arrayContaining([
+        { type: "TS", base: "TS", count: 2, bs: true },
+        { type: "DB SD", base: "ID", count: 1, bs: true },
+      ])
     );
     const alone = plan.orders.find((o) => o.orderNo === 8931)!;
     expect(alone).toMatchObject({ elements: 2, customer: "Kongerslev Trælast Aps" });
+    expect(alone.types).toEqual([{ type: "TS", base: "TS", count: 2, bs: true }]);
+    // An ordinary order carries no mark.
+    const ordinary = plan.orders.filter((o) => o.orderNo !== 58931 && o.orderNo !== 8931);
+    expect(ordinary.length).toBeGreaterThan(0);
+    expect(ordinary.every((o) => o.types.every((t) => !t.bs))).toBe(true);
   });
 
   it("refuses: 401 signed out, 429 over the limit, 400 for no plan or no week, 413 too big", async () => {

@@ -66,8 +66,19 @@ export function columnLetter(index: number): string {
   return s;
 }
 
-function countOf(order: WeekPlanOrder, types: readonly ElementType[]): number {
-  return order.types.filter((t) => types.includes(t.type)).reduce((n, t) => n + t.count, 0);
+/**
+ * The order's frames of `types`: all of them (Kontor), or "plain" without the
+ * bue/skrå frames (the type columns of BKS and Kim, which count those apart).
+ */
+function countOf(order: WeekPlanOrder, types: readonly ElementType[], which: "all" | "plain" = "all"): number {
+  return order.types
+    .filter((t) => types.includes(t.type) && (which === "all" || !t.bs))
+    .reduce((n, t) => n + t.count, 0);
+}
+
+/** The order's arched and sloped frames (bue/skrå): BKS "Bue/Skrå/TAG", Kim "Spec.". */
+function bsCount(order: WeekPlanOrder): number {
+  return order.types.filter((t) => t.bs).reduce((n, t) => n + t.count, 0);
 }
 
 /** "20-11-2026". */
@@ -172,7 +183,7 @@ function bksSheet(plan: WeekPlan, status: Map<number, ProductionStatus>): { data
   const typeColumns: Column[] = ELEMENT_TYPES.map((type) => ({
     header: type,
     width: 6,
-    value: (o) => int(countOf(o, [type])),
+    value: (o) => int(countOf(o, [type], "plain")),
     sum: true,
   }));
   const manual = (header: string): Column => ({ header, width: 7, value: () => null, sum: true });
@@ -180,7 +191,8 @@ function bksSheet(plan: WeekPlan, status: Map<number, ProductionStatus>): { data
     ...officeColumns(),
     { header: "Batch nr.", width: 15, value: (o) => text(o.batches.join(", ")) },
     ...typeColumns,
-    manual("Bue/Skrå/TAG"),
+    // The bue/skrå frames, out of their type columns (Bente, 18-12-2026). TAG is still typed by hand.
+    { header: "Bue/Skrå/TAG", width: 7, value: (o) => int(bsCount(o)), sum: true },
     manual("Poste"),
     manual("Sprosser"),
     manual("Kobling"),
@@ -233,7 +245,7 @@ function productionSheet(plan: WeekPlan, status: Map<number, ProductionStatus>):
   const group = (header: string, g: ProductionGroup): Column => ({
     header,
     width: 8,
-    value: (o) => int(countOf(o, PRODUCTION_GROUPS[g])),
+    value: (o) => int(countOf(o, PRODUCTION_GROUPS[g], "plain")),
     sum: true,
   });
   const columns: Column[] = [
@@ -260,8 +272,10 @@ function productionSheet(plan: WeekPlan, status: Map<number, ProductionStatus>):
     group("Dr/ki", "turnTilt"),
     group("Fast", "fixed"),
     group("Danline", "danline"),
-    { header: "Spec.", width: 7, value: () => null, sum: true },
-    { header: "Påklæ", width: 7, value: () => null },
+    // The bue/skrå frames, out of their group columns (Bente, 18-12-2026).
+    { header: "Spec.", width: 7, value: (o) => int(bsCount(o)), sum: true },
+    // "Påklæbet sprosse" on a position; a plain cell, so Kim can still set or clear it.
+    { header: "Påklæ", width: 7, value: (o) => text(o.gluedBars ? "x" : null) },
     group("Scanvogn", "scan"),
     { header: "Total antal", width: 8, value: (o) => int(o.elements), sum: true },
     { header: "Pakkeinfo", width: 20, value: (o) => text(o.packageInfo, { wrap: true }) },
@@ -347,15 +361,17 @@ export function infoLines(plan: WeekPlan, status: Map<number, ProductionStatus>,
     "Fra produktionslisterne: kunde, ordre, ansvarlig (initialer af sagsbehandlerens navn), pakkeinfo, elementtyper, elementer og",
     "svejsninger (en pr. karm og en pr. ramme), timer (portalens kalkulerede tid pr. elementtype), bemærkningerne på positionerne",
     "og folie: en todelt farve, ude/inde (\"Lightgrau/hvid\"), er folie. Folie når alle elementer er folierede, Delvis folie når nogle er.",
+    "Bue/Skrå/TAG (BKS) og Spec. (Kim): elementerne på ordrens BS-liste (bue/skrå). De tælles ikke i typekolonnerne, men i Kontor",
+    "under deres type som før. TAG skrives stadig i hånden. Påklæ (Kim): x når en position har \"påklæbet sprosse\" i bemærkningen.",
     "Fra 3E-filen, når den er trukket ind: beløb (ordresum ekskl. moms), batch nr. (serienumre), fragtlinjen, folie godkendt",
     "(frit felt 2 eller 3 = ja), HTM (artikler fra leverandøren HTM, og frit felt 4, Partas), bemærkning (frit felt 6), alle frie",
     "felter på arket Frie felter, 3E's egne timer og 3E's eksakte optælling (hver karm i koblede elementer for sig, Scan-typer).",
-    "Står en ordre begge steder, gælder 3E-filen.",
+    "Står en ordre begge steder, gælder 3E-filen; bue/skrå kender 3E-filen ikke, så BS-listens elementer flyttes i dens tal.",
     "Fra scanningerne: Prod. og Klar til afsendt.",
     "Batchforslag: et forslag til ugens batches og rækkefølge efter Bentes regler, ud fra system, farve, døre/vinduer og",
     "svejsninger pr. position. Arket siger selv, hvad det antager.",
-    "Udfyldes som før: budget, kapacitet (gule felter), spec. elementer, bue/skrå/tag, poste, sprosser, kobling,",
-    "afsendelse, afsendt, påklædning og fragtmand.",
+    "Udfyldes som før: budget, kapacitet (gule felter), spec. elementer (timer), TAG, poste, sprosser, kobling,",
+    "afsendelse, afsendt og fragtmand.",
   ];
   if (!plan.fileName) lines.push("", "Uden 3E-filen er beløb, batch nr., folie godkendt, HTM og de frie felter tomme.");
   if (plan.orders.some((o) => o.hours === null)) {

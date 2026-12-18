@@ -5,7 +5,18 @@
 
 import { readSheet } from "read-excel-file/node";
 import { describe, expect, it } from "vitest";
-import { foilText, frameFields, frameType, isFoilColour, orderFoil, parseParts, positionFrameTypes, PRODUCTION_GROUPS, type PositionFacts } from "./classify";
+import {
+  foilText,
+  frameFields,
+  frameType,
+  hasGluedBars,
+  isFoilColour,
+  orderFoil,
+  parseParts,
+  positionFrameTypes,
+  PRODUCTION_GROUPS,
+  type PositionFacts,
+} from "./classify";
 import { readWeekPlanTables, splitYearWeek } from "./mdb";
 import { tables } from "./test-support";
 import { ELEMENT_TYPES, type ElementType } from "./types";
@@ -70,6 +81,38 @@ describe("classify", () => {
     expect(typeOf(facts("3 * FK / TS", "70 mm DANLINE"))).toBe("TS");
     expect(typeOf(facts("DK VI", "70 mm Industri", "", "S70Scan type10B"))).toBe("T10");
     expect(typeOf(facts("Montage:", "70 mm DANLINE"))).toBeNull();
+  });
+
+  it("types a top hung, side hung or top swing sash by its system (Bente, 18-12-2026)", () => {
+    // "DK er vinduer med en ramme, drej-kip, topstyret, sidehængt og kip i System: Softline eller 70 mm Industri."
+    // Order 59079: 40 top hung windows in 70 mm Industri went to TS (Danline); they are DK.
+    expect(typeOf(facts("TS", "70 mm Industri"))).toBe("DK");
+    expect(typeOf(facts("TS", "70 mm softline"))).toBe("DK");
+    expect(typeOf(facts("TS / TS", "70 mm Industri"))).toBe("DB DK");
+    expect(typeOf(facts("FK / TS", "SOFTLINE"))).toBe("DK");
+    expect(positionFrameTypes(facts("TS", "70 mm Industri"), ["00~00"]).map((t) => t?.type)).toEqual(["DK"]);
+    // In Danline they are Danline types, as before.
+    expect(typeOf(facts("TS", "70 mm DANLINE"))).toBe("TS");
+    expect(typeOf(facts("TS / TS", "70 mm DANLINE"))).toBe("DB TS");
+    expect(typeOf(facts("SH", "70 mm DANLINE"))).toBe("SH");
+    expect(typeOf(facts("TV", "70 mm DANLINE"))).toBe("TV");
+    // Topvende and sidehængt follow the same rule.
+    expect(typeOf(facts("TV", "70 mm softline"))).toBe("DK");
+    expect(typeOf(facts("TV", "70 mm Industri"))).toBe("DK");
+    expect(typeOf(facts("SH", "70 mm Industri"))).toBe("DK");
+    // Kip (bottom hung) outside the stable window system was DK already.
+    expect(typeOf(facts("BH", "70 mm Industri"))).toBe("DK");
+    // In the stable window system a sash is a stable window, never D/K and never Danline.
+    for (const line of ["TS", "SH", "TV"]) expect(typeOf(facts(line, "70 mm SV & SJV")), line).toBe("SV");
+  });
+
+  it("reads påklæbet sprosse from a remark, whatever the case", () => {
+    expect(hasGluedBars(["Påklæbet sprosse monteret fra fabrik", "Glasset kan ikke udtages ved montage"])).toBe(true);
+    expect(hasGluedBars(["Hvid pvc 116 mm karm med 55 mm", "påklæbet sprosse udv. & indv."])).toBe(true);
+    expect(hasGluedBars(["PÅKLÆBET  SPROSSE"])).toBe(true);
+    expect(hasGluedBars(["Tilbudt med 55 mm påklæbede sprosser"])).toBe(true);
+    expect(hasGluedBars(["Sprosser mellem glas", null, undefined])).toBe(false);
+    expect(hasGluedBars([])).toBe(false);
   });
 
   it("types each frame of a coupled element by its own fields", () => {
@@ -138,6 +181,14 @@ describe("readWeekPlanTables", () => {
       htm: "HTM bestilt",
       freeFields: { "4": "Bestilt", "36": "sidste felt" },
     });
+    // Påklæbet sprosse: in the order's remark (free field 6) or on a position's text.
+    expect(o.gluedBars).toBe(false);
+    const t = tables();
+    t.A_KopfFreie[0].Feld6 = "Påklæbet sprosse monteret fra fabrik";
+    expect(readWeekPlanTables(t, null).orders[0].gluedBars).toBe(true);
+    const t2 = tables();
+    t2.P_Allgemein[1].Positionstext = "TS\r\nTopstyret\r\n55 mm påklæbet sprosse udv. & indv.";
+    expect(readWeekPlanTables(t2, null).orders[0].gluedBars).toBe(true);
     // An older export without colours and articles still reads.
     const bare = readWeekPlanTables({ ...tables(), P_Werkstoffe: undefined, P_Artikel: undefined }, null);
     expect(bare.orders[0]).toMatchObject({ foil: null, htm: null });
@@ -217,6 +268,61 @@ describe("workbook", () => {
     for (const h of ["Dr/ki", "Fast"]) expect(kim[2][kim[1].indexOf(h)] ?? 0, h).toBe(0);
   });
 
+  it("counts bue/skrå frames in BKS Bue/Skrå/TAG and Kim's Spec., in Kontor under their type", async () => {
+    const plan = readWeekPlanTables(tables(), "Uge 48.MDB");
+    const base = plan.orders[0];
+    // Order 59046 (week 1 2027): 8 arched fixed stable windows, with påklæbet sprosse. Bente: "8 Buer flyttes til
+    // Bue/Skrå/TAG", in Kim's sheet to Spec., and an x in Påklæ.
+    const arched = {
+      ...base,
+      orderNo: 59046,
+      elements: 8,
+      welds: 8,
+      gluedBars: true,
+      types: [{ type: "FK S" as const, base: "FK" as const, count: 8, bs: true }],
+    };
+    // Order 58986: 21 Danline frames, 2 of the fixed ones sloped. Bente: "2 Skrå" to Bue/Skrå/TAG, "21 19 2 skrå flyttes til Spec".
+    const sloped = {
+      ...base,
+      orderNo: 58986,
+      elements: 21,
+      gluedBars: false,
+      types: [
+        { type: "TS" as const, base: "TS" as const, count: 10 },
+        { type: "FK DL" as const, base: "FK" as const, count: 9 },
+        { type: "FK DL" as const, base: "FK" as const, count: 2, bs: true },
+      ],
+    };
+    const buffer = await weekPlanWorkbook({ plan: { ...plan, orders: [arched, sloped] }, status: new Map(), generated: "Dannet" });
+
+    const kontor = await readSheet(buffer, "Kontor");
+    const kh = kontor[7];
+    expect(kontor[8][kh.indexOf("Antal sv")]).toBe(8);
+    expect(kontor[9][kh.indexOf("Antal Danline")]).toBe(21);
+
+    const bks = await readSheet(buffer, "BKS");
+    const head = bks[7];
+    const [row1, row2] = [bks[8], bks[9]];
+    expect(row1[head.indexOf("FK S")] ?? 0).toBe(0);
+    expect(row1[head.indexOf("Bue/Skrå/TAG")]).toBe(8);
+    expect(row1[head.indexOf("Antal sv")]).toBe(8);
+    expect(row1[head.indexOf("Elementer i alt")]).toBe(8);
+    expect(row2[head.indexOf("TS")]).toBe(10);
+    expect(row2[head.indexOf("FK DL")]).toBe(9);
+    expect(row2[head.indexOf("Bue/Skrå/TAG")]).toBe(2);
+    expect(row2[head.indexOf("Antal Danline")]).toBe(21);
+
+    const kim = await readSheet(buffer, "Kim_Produktion");
+    const kimHead = kim[1];
+    expect(kim[2][kimHead.indexOf("SV - SJV")] ?? 0).toBe(0);
+    expect(kim[2][kimHead.indexOf("Spec.")]).toBe(8);
+    expect(kim[2][kimHead.indexOf("Påklæ")]).toBe("x");
+    expect(kim[2][kimHead.indexOf("Total antal")]).toBe(8);
+    expect(kim[3][kimHead.indexOf("Danline")]).toBe(19);
+    expect(kim[3][kimHead.indexOf("Spec.")]).toBe(2);
+    expect(kim[3][kimHead.indexOf("Påklæ")] ?? null).toBeNull();
+  });
+
   it("counts Dr/ki and Fast apart in Kim's sheet: a turn and tilt window is never a fixed one", async () => {
     const plan = readWeekPlanTables(tables(), "Uge 48.MDB");
     const base = plan.orders[0].types[0].base;
@@ -235,6 +341,8 @@ describe("workbook", () => {
     const lines = infoLines(plan, new Map(), "Dannet");
     expect(lines).toContain("  58790 : uge 49 2026");
     expect(lines.at(-1)).toBe("Ikke set i produktionen endnu: 58781, 58790");
+    expect(lines.some((l) => l.startsWith("Bue/Skrå/TAG (BKS) og Spec. (Kim): elementerne på ordrens BS-liste"))).toBe(true);
+    expect(lines.join("\n")).not.toContain("påklædning");
     // No en or em dashes in any text (docs/portal-architecture.md).
     expect(lines.join("\n")).not.toMatch(new RegExp("[\\u2013\\u2014]"));
   });

@@ -175,7 +175,10 @@ Where it is used:
 - The order page (`orderLists` in `apps/web/lib/orders-view/documents.ts`): the element count of an order
   not scanned yet, and the BS positions listed after the list's own, marked "BS". The PDF shown is unchanged.
 - Ugeplan and Ordrer, "Alle ordrer": `rpt.order_positions()` behind `rpt.week_plan_documents` and
-  `rpt.all_orders_base` (migration `20261127100000_bs_positions.sql`).
+  `rpt.all_orders_base` (migration `20261127100000_bs_positions.sql`). Since
+  `20261218120000_week_plan_bs_positions.sql` the SQL marks every position the BS list has with
+  `bs: true`; the week plan counts those frames as bue/skrå (docs/ugeplan.md). The TypeScript
+  `mergeBsPositions` adds no mark: the order page finds its BS positions by the file.
 
 The rules live twice and must be changed together: `apps/web/lib/orderdoc/order-lists.ts` and the SQL
 helpers of that migration (`rpt.document_kind`, `rpt.bs_list_date`, `rpt.merged_positions`). A test in

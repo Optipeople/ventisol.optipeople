@@ -9,7 +9,7 @@ import { classifyElementType, type ElementTypeRule } from "@/lib/orderdoc/elemen
 import type { OrderPosition } from "@/lib/orderdoc/types";
 import { rulesFromConfig } from "@/lib/readmodel/orderinfo";
 import { addPlanLine } from "./batches";
-import { documentFrameType, isFoilColour, orderFoil } from "./classify";
+import { documentFrameType, hasGluedBars, isFoilColour, orderFoil } from "./classify";
 import type { PlanLine, TypeCount, WeekPlan, WeekPlanOrder } from "./types";
 
 /** One production list as rpt.week_plan_documents returns it. */
@@ -32,6 +32,8 @@ interface DocPosition {
   sashColour?: string | null;
   notes?: string[];
   fields?: DocField[];
+  /** On the order's BS list: an arched or sloped element (bue/skrå). rpt.week_plan_documents sets it. */
+  bs?: boolean;
 }
 
 const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 3)}...` : s);
@@ -115,8 +117,10 @@ export function orderFromDocument(
       unknown.push(cut(`Pos. ${p.number ?? "?"}: ${fields.map((f) => f?.opening ?? "").join(" / ") || "uden åbningsfunktion"}`, 200));
       continue;
     }
-    const key = `${ft.type}|${ft.base}`;
-    const entry = counts.get(key) ?? { type: ft.type, base: ft.base, count: 0 };
+    // A bue/skrå frame keeps its type (Kontor counts it there) but is counted apart for BKS and Kim.
+    const bs = p.bs === true;
+    const key = `${ft.type}|${ft.base}|${bs ? "bs" : ""}`;
+    const entry = counts.get(key) ?? { type: ft.type, base: ft.base, count: 0, ...(bs ? { bs: true } : {}) };
     entry.count += quantity;
     counts.set(key, entry);
   }
@@ -139,6 +143,7 @@ export function orderFromDocument(
     batches: [],
     freight: null,
     packageInfo: packageInfo ? cut(packageInfo, 500) : null,
+    gluedBars: hasGluedBars(notes),
     types: [...counts.values()],
     elements,
     welds,
@@ -209,6 +214,9 @@ export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan
       foil: m.foil ?? p.foil,
       // 3E has no package info: the list's.
       packageInfo: m.packageInfo ?? p.packageInfo ?? null,
+      gluedBars: Boolean(m.gluedBars || p.gluedBars),
+      // The 3E file does not say which frames are bue/skrå: the lists' BS positions are moved in its counts.
+      types: carryBsCounts(m.types, p.types),
       // An older 3E export without systems or colours: the list's.
       lines: m.lines?.length && m.lines.some((l) => l.colour) ? m.lines : p.lines?.length ? p.lines : m.lines,
       source: "begge",
@@ -217,4 +225,25 @@ export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan
   for (const m of fromMdb.values()) orders.push({ ...m, source: "3e" });
   orders.sort((a, b) => a.orderNo - b.orderNo);
   return { year: portal.year, week: portal.week, fileName: mdb.fileName, orders };
+}
+
+/**
+ * 3E's counts with the lists' bue/skrå frames marked. The 3E file does not say
+ * which frames are arched or sloped (no column for it is known), the lists do
+ * (the BS list). For each type the lists mark as bue/skrå, that many of 3E's
+ * frames of the same type are moved to a bue/skrå entry; never more than 3E
+ * has of the type. 3E counts that already carry the mark are kept as they are.
+ */
+export function carryBsCounts(mdbTypes: TypeCount[], portalTypes: TypeCount[] | undefined): TypeCount[] {
+  if (!portalTypes || mdbTypes.some((t) => t.bs)) return mdbTypes;
+  const result = mdbTypes.map((t) => ({ ...t }));
+  for (const bs of portalTypes.filter((t) => t.bs && t.count > 0)) {
+    const plain = result.find((t) => t.type === bs.type && !t.bs);
+    if (!plain) continue;
+    const moved = Math.min(plain.count, bs.count);
+    if (moved === 0) continue;
+    plain.count -= moved;
+    result.push({ type: plain.type, base: plain.base, count: moved, bs: true });
+  }
+  return result.filter((t) => t.count > 0);
 }

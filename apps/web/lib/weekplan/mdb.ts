@@ -18,7 +18,7 @@
 // P_Werkstoffe and P_Artikel are read when the file has them.
 
 import { addPlanLine } from "./batches";
-import { isFoilColour, orderFoil, positionFrameTypes, type PositionFacts } from "./classify";
+import { hasGluedBars, isFoilColour, orderFoil, positionFrameTypes, type PositionFacts } from "./classify";
 import {
   FREE_FIELD_COUNT,
   type ElementType,
@@ -254,6 +254,8 @@ export function readWeekPlanTables(tables: WeekPlanTables, fileName: string | nu
       foilApproved: [fields.Feld2, fields.Feld3].some((v) => str(v).toLowerCase() === "ja"),
       foil: foiledPosition.size > 0 ? orderFoil(foiled, plain) : null,
       htm: htm ? cut(htm, 200) : null,
+      // "Påklæbet sprosse" in the order's remark or on a position's text.
+      gluedBars: hasGluedBars([remark, ...[...texts.values()].flat()]),
       freeFields,
       hours: Math.round((minutes / 60) * 10) / 10,
       batches: [...batches].sort((a, b) => a - b),

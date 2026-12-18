@@ -120,7 +120,12 @@ describe("the SQL helpers", () => {
       JSON.stringify(list),
       JSON.stringify(bs),
     ]);
-    expect(merged).toEqual([...list, { number: 2 }, { number: 3, subNumber: 2 }]);
+    // The same positions as mergeBsPositions, and every position the BS list has is marked "bs": true
+    // (the week plan counts those as bue/skrå; the order page finds its BS positions by the file).
+    const bs1 = { bs: true };
+    expect(merged).toEqual([{ ...list[0] as object, ...bs1 }, { ...list[1] as object, ...bs1 }, "odd", { number: 2, ...bs1 }, { number: 3, subNumber: 2, ...bs1 }]);
+    const stripped = (merged as unknown[]).map((p) => (p && typeof p === "object" ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== "bs")) : p));
+    expect(stripped).toEqual(mergeBsPositions(list as { number: number }[], bs as { number: number }[]));
     expect(await value<unknown[]>("rpt.merged_positions(null, '{}'::jsonb)")).toEqual([]);
   });
 });

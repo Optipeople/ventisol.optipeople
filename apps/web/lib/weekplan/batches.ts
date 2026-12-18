@@ -103,7 +103,7 @@ export function orderLines(order: WeekPlanOrder): { lines: PlanLine[]; fromTypes
   const lines: PlanLine[] = [];
   for (const t of order.types) {
     if (t.count <= 0) continue;
-    const group = t.base === "SV" || t.type === "FK S" ? "sv" : ["TS", "DB TS", "SH", "DB SH", "FK DL"].includes(t.type) ? "danline" : null;
+    const group = t.base === "SV" || t.type === "FK S" ? "sv" : ["TS", "DB TS", "SH", "DB SH", "FK DL", "TV"].includes(t.type) ? "danline" : null;
     addPlanLine(lines, {
       system: group ? SYSTEM_LABEL[group] : null,
       ...(group ? { group } : {}),

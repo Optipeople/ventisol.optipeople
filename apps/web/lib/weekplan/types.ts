@@ -53,6 +53,13 @@ export interface TypeCount {
   type: ElementType;
   base: FrameBase;
   count: number;
+  /**
+   * Arched or sloped frames ("bue/skrå"): the position is on the order's BS
+   * list. BKS counts them in "Bue/Skrå/TAG" and Kim in "Spec." instead of the
+   * type's column; Kontor counts them under the type as before. Left out when
+   * false.
+   */
+  bs?: boolean;
 }
 
 export interface WeekPlanOrder {
@@ -91,6 +98,8 @@ export interface WeekPlanOrder {
   freight: string | null;
   /** "Pakke info." from the production list's header (lists only; the 3E file has none). */
   packageInfo?: string | null;
+  /** A position's remark says "påklæbet sprosse" (glued-on glazing bars): Kim's "Påklæ" gets an x. */
+  gluedBars?: boolean;
   /** Frames counted by type. */
   types: TypeCount[];
   /** Σ Stück × frames. */
@@ -154,6 +163,7 @@ const typeCount = z.object({
   type: z.enum(ELEMENT_TYPES),
   base: z.enum(FRAME_BASES),
   count: z.number().int().min(0).max(100_000),
+  bs: z.boolean().optional(),
 });
 
 const text = (max: number) => z.string().max(max);
@@ -175,7 +185,9 @@ export const weekPlanOrderSchema = z.object({
   batches: z.array(z.number().int()).max(100),
   freight: text(500).nullable(),
   packageInfo: text(500).nullable().default(null),
-  types: z.array(typeCount).max(ELEMENT_TYPES.length * FRAME_BASES.length),
+  gluedBars: z.boolean().optional(),
+  // One entry per type and base, and one more each for the bue/skrå frames.
+  types: z.array(typeCount).max(ELEMENT_TYPES.length * FRAME_BASES.length * 2),
   elements: z.number().int().min(0),
   welds: z.number().int().min(0),
   week: z.number().int().nullable(),

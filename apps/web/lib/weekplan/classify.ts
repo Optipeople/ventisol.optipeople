@@ -120,7 +120,8 @@ function scanTypeOfParts(parts: Part[]): ElementType | null {
 
 /**
  * The type of one frame holding `parts`, or null when no part is known.
- * `facts` is the position the frame belongs to.
+ * `facts` is the position the frame belongs to. The type says nothing about
+ * bue/skrå: that is read from the BS list (lib/weekplan/portal.ts).
  */
 export function frameType(parts: Part[], facts: PositionFacts): FrameType | null {
   const system = (facts.system ?? "").toUpperCase();
@@ -159,15 +160,20 @@ export function frameType(parts: Part[], facts: PositionFacts): FrameType | null
         : { type: db("TD", "DB TD"), base: "TD" };
     case "DK":
       return { type: db("DK", "DB DK"), base: "DK" };
+    // Bente, 18-12-2026: "DK er vinduer med en ramme, drej-kip, topstyret, sidehængt og kip i System:
+    // Softline eller 70 mm Industri." A top hung, side hung or top swing sash is a Danline type only in
+    // Danline; in the stable window system it is a stable window (BKS's SV columns are that system,
+    // Bente's note on the sheet); elsewhere (Softline, 70 mm Industri) it is DK.
     case "TS":
-      return { type: db("TS", "DB TS"), base: "TS" };
+      if (danline) return { type: db("TS", "DB TS"), base: "TS" };
+      return svSystem ? { type: "SV", base: "SV" } : { type: db("DK", "DB DK"), base: "DK" };
     case "SH":
-      // A side hung sash outside Danline is the industrial turn window.
-      return danline ? { type: db("SH", "DB SH"), base: "SH" } : { type: db("DK", "DB DK"), base: "DK" };
+      if (danline) return { type: db("SH", "DB SH"), base: "SH" };
+      return svSystem ? { type: "SV", base: "SV" } : { type: db("DK", "DB DK"), base: "DK" };
     case "TV":
-      // A top swing window ("Topvende": the sash turns right round). Counted with the turn and tilt
-      // windows, in Danline too, as Kontor's sheet does.
-      return { type: "TV", base: "DK" };
+      // A top swing window ("Topvende": the sash turns right round).
+      if (danline) return { type: "TV", base: "DK" };
+      return svSystem ? { type: "SV", base: "SV" } : { type: db("DK", "DB DK"), base: "DK" };
     case "KS":
       // A tilt and slide door ("Kip / skydedør": the sash slides over the fixed light beside it).
       return { type: "KS dør", base: "TD" };
@@ -189,7 +195,12 @@ export function positionFrameTypes(facts: PositionFacts, frames: string[]): (Fra
   return fieldsPerFrame.map((fields) => frameType(fits ? fields.map((i) => parts[i]) : parts, facts));
 }
 
-/** Kontor's count columns, from the element types. */
+/**
+ * Kontor's count columns, from the element types. Kontor counts bue/skrå
+ * frames under their type too (`TypeCount.bs`); only BKS and Kim move them.
+ * TV (a Danline top swing window since 18-12-2026) stays under D/K here, as
+ * the office's week 48 sheet had it; Bente has not said otherwise.
+ */
 export const OFFICE_GROUPS = {
   doubleDoors: ["DB SD", "DB FD/ID", "DB TD", "DB DK TD"],
   doors: ["SD", "FD/ID", "TD", "DK TD", "KS dør"],
@@ -198,7 +209,10 @@ export const OFFICE_GROUPS = {
   sv: ["SV", "FK S"],
 } as const satisfies Record<string, readonly ElementType[]>;
 
-/** Kim's count columns, from the element types (Bente, 12-2026). Every type is in exactly one. */
+/**
+ * Kim's count columns, from the element types (Bente, 12-2026). Every type is
+ * in exactly one. A bue/skrå frame (`TypeCount.bs`) goes to "Spec." instead.
+ */
 export const PRODUCTION_GROUPS = {
   sv: OFFICE_GROUPS.sv,
   doors: OFFICE_GROUPS.doors,
@@ -310,4 +324,17 @@ export function foilText(o: { foilApproved: boolean; foil: "folie" | "delvis" | 
   if (o.foil === "folie") return "Folie";
   if (o.foil === "delvis") return "Delvis folie";
   return null;
+}
+
+/**
+ * Kim's "Påklæ": the order has glued-on glazing bars when a position's remark
+ * says "påklæbet sprosse" ("Påklæbet sprosse monteret fra fabrik", "påklæbet
+ * sprosse udv. & indv.", also "påklæbede sprosser"). Case does not matter.
+ */
+export const GLUED_BARS = /påklæbe\S*\s+sprosse/iu;
+
+/** True when any of `texts` says "påklæbet sprosse". */
+export function hasGluedBars(texts: Iterable<string | null | undefined>): boolean {
+  for (const t of texts) if (typeof t === "string" && GLUED_BARS.test(t)) return true;
+  return false;
 }
