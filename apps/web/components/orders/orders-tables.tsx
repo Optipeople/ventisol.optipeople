@@ -131,10 +131,10 @@ export function FinishedOrdersTable({
           <DataTableHeader>Leveringsuge</DataTableHeader>
           {head("start", "Start")}
           {head("packed", "Pakket")}
+          {head("status", "Status")}
+          {head("work", "Produktionstid", "right")}
           {head("lead", "Gennemløbstid", "right")}
           {head("wait", "Heraf ventetid", "right")}
-          {head("work", "Produktionstid", "right")}
-          {head("status", "Status")}
         </DataTableHead>
         <DataTableBody>
           {rows.map((r) => (
@@ -152,11 +152,9 @@ export function FinishedOrdersTable({
               </DataTableCell>
               <DataTableCell className="whitespace-nowrap tabular-nums">{formatDayTime(r.startAt)}</DataTableCell>
               <DataTableCell className="whitespace-nowrap tabular-nums">{formatDayTime(r.packedAt)}</DataTableCell>
-              <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
-                {formatDuration(r.lead.seconds)}
-              </DataTableCell>
-              <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
-                {formatDuration(r.wait.seconds)}
+              <DataTableCell className="whitespace-nowrap">
+                <DeliveryStatusTag status={r.status} label={r.statusLabel} />
+                <Badges manual={manual} orderNo={r.orderNo} />
               </DataTableCell>
               <DataTableCell
                 align="right"
@@ -165,9 +163,11 @@ export function FinishedOrdersTable({
               >
                 {formatDuration(restSeconds(r.lead.seconds, r.wait.seconds, r.work.seconds))}
               </DataTableCell>
-              <DataTableCell className="whitespace-nowrap">
-                <DeliveryStatusTag status={r.status} label={r.statusLabel} />
-                <Badges manual={manual} orderNo={r.orderNo} />
+              <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
+                {formatDuration(r.lead.seconds)}
+              </DataTableCell>
+              <DataTableCell align="right" className="whitespace-nowrap tabular-nums">
+                {formatDuration(r.wait.seconds)}
               </DataTableCell>
             </DataTableRow>
           ))}
