@@ -147,8 +147,10 @@ export const REBUILD_STATE = "readmodel_rebuild";
  * (docs/machine-data.md §4).
  * 2026-12-18: a list position printed "5.1" is barcode sub-position 01, not 02, so a coupled
  * order no longer expects one element too many (lib/readmodel/orderinfo.ts).
+ * 2026-12-18: the KMW welder's main counter is welds, not welded (MAIN_COUNTERS in
+ * lib/derive/machine.ts), so a welder day without frame rows counts its welds.
  */
-export const DERIVE_VERSION = "2026-12-18-coupled-sub-position";
+export const DERIVE_VERSION = "2026-12-18-welder-welds";
 
 /** An unfinished rebuild older than this is not resumed: it starts over. */
 const RESUME_MAX_AGE_MS = 24 * 3_600_000;
