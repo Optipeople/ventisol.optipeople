@@ -147,6 +147,20 @@ public sealed record Barcode(string Raw, int Order, int Position, int SubPositio
         return a <= b ? orderFirst : positionFirst;
     }
 
-    // "Pos. 5.1" as printed on the label. Sub-position 01 is the position itself.
-    public string PositionLabel => SubPosition <= 1 ? $"Pos. {Position}" : $"Pos. {Position}.{SubPosition - 1}";
+    // The one rule between a production list position and the barcode (as the portal's
+    // subPositionOfListed, apps/web lib/orderdoc/position.ts): the printed sub-number IS the barcode's
+    // sub-position, and a position printed without one is sub-position 01. So "3" is 03.01, "1.1" is
+    // 01.01, "1.2" is 01.02, and a gap in the printed sub-numbers stays a gap ("1.1" and "1.3" are
+    // 01.01 and 01.03). Antal counts up the piece, never the sub-position: "5.1" with Antal 4 is
+    // 05.01.01 to 05.01.04. Checked against the live data on 2026-12-18 (docs/order-documents.md).
+    // An earlier version took "5.1" for sub-position 02, which made the checklist of a coupled order
+    // expect a piece that does not exist.
+    public static int SubPositionOfListed(int? subNumber) => subNumber is >= 1 ? subNumber.Value : 1;
+
+    // The list position of a barcode when no list is at hand, the rule read backwards: "5" for
+    // sub-position 01 (the list may print it "5" or "5.1"), "5.2" for sub-position 02.
+    public static string ListLabel(int position, int subPosition) => subPosition <= 1 ? $"{position}" : $"{position}.{subPosition}";
+
+    // "Pos. 5.2" for sub-position 02; sub-position 01 is "Pos. 5".
+    public string PositionLabel => $"Pos. {ListLabel(Position, SubPosition)}";
 }

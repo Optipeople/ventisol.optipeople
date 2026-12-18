@@ -375,7 +375,7 @@ public sealed class OrderDocumentsTests : IDisposable
     {
         var sheet = ElementSheet.For(Code("058556050203"));
         Assert.Equal("58556", sheet.Order);
-        Assert.Equal("5.1", sheet.Position);
+        Assert.Equal("5.2", sheet.Position);
         Assert.Equal("3", sheet.Piece);
         Assert.Null(sheet.Customer);
         Assert.Empty(sheet.Facts);

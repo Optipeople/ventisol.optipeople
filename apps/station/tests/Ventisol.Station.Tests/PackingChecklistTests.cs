@@ -240,4 +240,95 @@ public class PackingChecklistTests
         Assert.True(c.IsComplete);
         Assert.Equal(c.Expected, c.Count);
     }
+
+    // Order 59057: one coupled element printed "1.1" and "1.2". Its labels are 01.01 and 01.02.
+    static PackingList Coupled59057() =>
+        PackingList.FromDocument(59057, PackingDocs.Document(59057, PackingDocs.Position(1, 1, sub: 1), PackingDocs.Position(1, 1, sub: 2)));
+
+    [Fact]
+    public void A_scan_of_a_coupled_piece_lands_on_its_own_line_and_the_pair_completes_the_order()
+    {
+        var c = new PackingChecklist(59057, Coupled59057());
+
+        var first = c.Check(Code("059057010101"), T0);
+        Assert.Equal((false, 1, 2, false), (first.Extra, first.Count, first.Expected, first.Completed));
+        var second = c.Check(Code("059057010201"), T0.AddMinutes(1));
+        Assert.Equal((false, 2, true), (second.Extra, second.Count, second.Completed));
+
+        Assert.Equal(["1.1", "1.2"], c.Rows().Select(r => r.Position.Label));
+        Assert.All(c.Rows(), r => Assert.True(r.Done));
+        Assert.DoesNotContain(c.Rows(), r => r.Extra);
+    }
+
+    [Fact]
+    public void An_old_check_out_of_a_piece_that_does_not_exist_is_an_extra_and_never_counts()
+    {
+        // The earlier rule expected 01.02 and 01.03 for "1.1" and "1.2". 01.02 was scanned and 01.03,
+        // which has no label, was checked out by a tap on its chip. The rows still hold both.
+        var c = new PackingChecklist(59057, Coupled59057());
+        c.Apply([CheckOut("059057010201", T0), CheckOut("059057010301", T0.AddMinutes(1))]);
+
+        Assert.False(c.IsComplete);
+        Assert.Equal((1, 2, 1), (c.Count, c.Expected, c.Missing));
+        Assert.Equal(2, c.CheckedOut);
+        Assert.True(c.IsExtra(Code("059057010301")));
+        Assert.Equal(["059057010101"], c.Remaining().Select(b => b.Raw));
+
+        var rows = c.Rows();
+        Assert.Equal([("1.1", false), ("1.2", false), ("1.3", true)], rows.Select(r => (r.Position.Label, r.Extra)));
+        Assert.Equal([PackingRowState.Untouched, PackingRowState.Complete, PackingRowState.Extra], rows.Select(r => r.State));
+        Assert.Null(rows[2].Position.Text);
+
+        // The real piece completes the order; the phantom stays an extra beside it.
+        var last = c.Check(Code("059057010101"), T0.AddMinutes(5));
+        Assert.Equal((false, 2, true), (last.Extra, last.Count, last.Completed));
+        Assert.True(c.IsComplete);
+        Assert.Empty(c.Remaining());
+        Assert.Single(c.Rows(), r => r.Extra);
+    }
+
+    [Fact]
+    public void An_order_checked_out_only_by_phantoms_is_open_again_with_nothing_counted()
+    {
+        // Order 58676 style: "1.1" and "2.1" on the list, their real labels 01.01 and 02.01 never
+        // scanned. The earlier rule expected 01.02 and 02.02, which were checked out by hand.
+        var list = PackingList.FromDocument(58676, PackingDocs.Document(58676, PackingDocs.Position(1, 1, sub: 1), PackingDocs.Position(2, 1, sub: 1)));
+        var c = new PackingChecklist(58676, list);
+        c.Apply([CheckOut("058676010201", T0), CheckOut("058676020201", T0.AddMinutes(1))]);
+
+        Assert.False(c.IsComplete);
+        Assert.Equal((0, 2), (c.Count, c.Expected));
+        Assert.Equal(["058676010101", "058676020101"], c.Remaining().Select(b => b.Raw));
+        Assert.Equal([("1.1", false), ("2.1", false), ("1.2", true), ("2.2", true)], c.Rows().Select(r => (r.Position.Label, r.Extra)));
+        Assert.True(PackingStation.IsOpen(c));
+
+        foreach (var b in c.Remaining()) c.Check(b, T0.AddMinutes(9));
+        Assert.True(c.IsComplete);
+    }
+
+    [Fact]
+    public void A_phantom_tick_kept_in_the_store_comes_back_as_an_extra()
+    {
+        // packing.json as an earlier version wrote it: the order active, 01.02 and the phantom 01.03.
+        var json = """
+            { "version": 1, "stations": [ { "number": 7, "active": 59057, "orders": [ { "order": 59057, "ticks": [
+              { "barcode": "059057010201", "at": "2026-12-17T10:00:00+01:00" },
+              { "barcode": "059057010301", "at": "2026-12-17T10:01:00+01:00" } ] } ] } ] }
+            """;
+        var p = new PackingStation();
+        Assert.True(PackingStore.Load(json, new Dictionary<int, PackingStation> { [7] = p }));
+        p.SetList(Coupled59057());
+
+        var c = p.Active!;
+        Assert.False(c.IsComplete);
+        Assert.Equal((1, 2), (c.Count, c.Expected));
+        Assert.Single(c.Rows(), r => r.Extra);
+
+        // The real 01.01 scanned after the update completes it.
+        var station = TestStations.Named[6] with { WorkMode = StationWorkMode.Pakning };
+        var outcome = p.Scan(station, Code("059057010101"), new DateTimeOffset(2026, 12, 18, 9, 0, 0, TimeSpan.FromHours(1)));
+        Assert.True(outcome.Packing!.Completed);
+        Assert.False(outcome.Packing.Extra);
+        Assert.Equal((2, 2), (outcome.Packing.Count, outcome.Packing.Expected));
+    }
 }

@@ -13,17 +13,19 @@ public sealed record OrderDocument(
     public static OrderDocument Empty(string? filePath, int pageCount, string problem) =>
         new(filePath, pageCount, OrderDocumentHeader.Empty, [], [problem]);
 
-    // The position a barcode belongs to. The PDF numbers positions 1, 2, 3 (never 5.1 in the samples),
-    // so sub-position 01 and any other sub-position land on the same position. If a document ever
-    // prints a sub-position ("Position: 5.1"), the barcode's sub-position 02 picks it (see Barcode.PositionLabel).
+    // The position a barcode belongs to: the one whose printed sub-number is the barcode's
+    // sub-position (01 is "5" or "5.1", 02 is "5.2": Barcode.SubPositionOfListed). A sub-position 02 or
+    // more that no position prints falls back on the position printed without a sub-number, so its
+    // pieces still get that position's sheet. A position printed with sub-numbers ("1.1", "1.2") names
+    // its parts itself: a sub-position it does not print is on no position (null), as the portal's
+    // positionFor (apps/web lib/orderdoc/position.ts).
     public OrderPosition? PositionFor(Barcode barcode) => PositionFor(barcode.Position, barcode.SubPosition);
 
     public OrderPosition? PositionFor(int position, int subPosition = 1)
     {
-        int? sub = subPosition <= 1 ? null : subPosition - 1;
-        return Positions.FirstOrDefault(p => p.Number == position && p.SubNumber == sub)
-            ?? Positions.FirstOrDefault(p => p.Number == position && p.SubNumber is null)
-            ?? Positions.FirstOrDefault(p => p.Number == position);
+        var sub = Math.Max(subPosition, 1);
+        return Positions.FirstOrDefault(p => p.Number == position && Barcode.SubPositionOfListed(p.SubNumber) == sub)
+            ?? Positions.FirstOrDefault(p => p.Number == position && p.SubNumber is null);
     }
 }
 
@@ -47,7 +49,7 @@ public sealed record OrderDocumentHeader(
 
 // One position: an element type, made Quantity times. It starts at the top of page PageIndex
 // (0-based) and runs over PageCount pages; the pages after the first hold only the rest of the
-// cutting list or hardware. Label is the position as printed ("5", or "5.1" should one appear).
+// cutting list or hardware. Label is the position as printed ("5", or "5.1" and "5.2" on a coupled order).
 public sealed record OrderPosition(
     string Label,
     int Number,

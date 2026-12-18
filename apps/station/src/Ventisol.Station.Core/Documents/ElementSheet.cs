@@ -48,8 +48,8 @@ public sealed record ElementSheet(
     static List<SheetPartRow> AddOnProfilesOf(OrderPosition p) =>
         [.. p.Accessories.Where(IsAddOnProfile).Select(r => new SheetPartRow(false, r.Description, r.Quantity, r.Colour, r.Size, r.Mounting, r.Placement))];
 
-    // "5", or "5.1" for sub-position 02, as on the label.
-    static string PositionOf(Barcode b) => b.SubPosition <= 1 ? b.Position.ToString(Da) : $"{b.Position}.{b.SubPosition - 1}";
+    // "5", or "5.2" for sub-position 02 (Barcode.ListLabel).
+    static string PositionOf(Barcode b) => Barcode.ListLabel(b.Position, b.SubPosition);
 
     static List<SheetFact> FactsOf(OrderPosition p)
     {

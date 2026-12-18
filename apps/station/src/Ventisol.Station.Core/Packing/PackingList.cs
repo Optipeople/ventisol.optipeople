@@ -8,8 +8,8 @@ namespace Ventisol.Station.Core.Packing;
 // produktionsliste"); such a list never makes the order complete on the station.
 public enum PackingListSource { Document, Scans }
 
-// One position of the list. Number and SubPosition as on the label (sub-position 01 is the position
-// itself; a "5.1" in the PDF is sub-position 02). Label as printed ("5", "5.1"). Text: the element
+// One position of the list. Number and SubPosition as on the label (a "5" and a "5.1" in the PDF are
+// both sub-position 01, a "5.2" is 02: Barcode.SubPositionOfListed). Label as printed ("5", "5.1"). Text: the element
 // type (System), Opening: the first field's opening, Size: "Mål u/kobling" as printed. Quantity: Antal,
 // null when the PDF's could not be read or the list comes from the scans.
 public sealed record PackingPosition(int Number, int SubPosition, string Label, string? Text, string? Opening, string? Size, int? Quantity)
@@ -42,7 +42,8 @@ public sealed record PackingList(int Order, string? Customer, int? DeliveryWeek,
             ? Positions.Where(p => p.Quantity is not null).SelectMany(p => Enumerable.Range(1, p.Quantity!.Value).Select(n => p.Piece(Order, n)))
             : [];
 
-    // From the order's production list. A position printed "5.1" is the barcode's sub-position 02.
+    // From the order's production list. A position printed "5.1" is the barcode's sub-position 01,
+    // "5.2" is 02 (Barcode.SubPositionOfListed).
     public static PackingList FromDocument(int order, OrderDocument document) => FromDocuments(order, document, null);
 
     // From the order's production list and its BS list (bue/skrå), as the portal counts an order's
@@ -66,15 +67,16 @@ public sealed record PackingList(int Order, string? Customer, int? DeliveryWeek,
     public static PackingList? FromLoad(int order, OrderListsLoad load) =>
         load.List is { } list && FromDocuments(order, list, load.BsList) is { Positions.Count: > 0 } l ? l : null;
 
-    // A position the list has twice (same number and printed sub-number) is one position with the
-    // Antal summed, its pieces 1 to the sum, the rest as its first row; an unreadable Antal on either
-    // makes it unknown. As the portal's Pakkeliste panel and read model (apps/web
-    // lib/orders-view/packing.ts, lib/derive/order.ts expectedGroups).
+    // A position the list has twice (same number and sub-position on the label) is one position with
+    // the Antal summed, its pieces 1 to the sum, the rest as its first row; an unreadable Antal on
+    // either makes it unknown. As the portal's Pakkeliste panel and read model (apps/web
+    // lib/orders-view/packing.ts, lib/derive/order.ts expectedGroups). A "5" and a "5.1" are the same
+    // sub-position 01 and so one position too; no real list has printed both.
     static PackingPosition[] PositionsOf(IEnumerable<OrderPosition> positions) =>
         [.. positions
             .Select(p => new PackingPosition(
                 p.Number,
-                p.SubNumber is { } sub ? sub + 1 : 1,
+                Barcode.SubPositionOfListed(p.SubNumber),
                 p.Label,
                 p.System,
                 p.Fields.Select(f => f.Opening).FirstOrDefault(o => !string.IsNullOrWhiteSpace(o)),
@@ -95,8 +97,8 @@ public sealed record PackingList(int Order, string? Customer, int? DeliveryWeek,
             .Select(p => new PackingPosition(p.Position, p.SubPosition, Label(p.Position, p.SubPosition), null, null, null, null))],
         PackingListSource.Scans);
 
-    // "5", or "5.1" for sub-position 02.
-    public static string Label(int position, int subPosition) => subPosition <= 1 ? $"{position}" : $"{position}.{subPosition - 1}";
+    // "5" for sub-position 01, "5.2" for sub-position 02 (Barcode.ListLabel).
+    public static string Label(int position, int subPosition) => Barcode.ListLabel(position, subPosition);
 
     // The 12-digit label of a piece: 0, the order in 5 digits, position, sub-position, piece.
     public static Barcode Code(int order, int position, int subPosition, int piece) =>
