@@ -145,8 +145,10 @@ export const REBUILD_STATE = "readmodel_rebuild";
  * from its label to the previous label on the machine, at most 5 minutes); the rest of the
  * span from the first cut to the last label is waiting, and the order starts at its first cut
  * (docs/machine-data.md §4).
+ * 2026-12-18: a list position printed "5.1" is barcode sub-position 01, not 02, so a coupled
+ * order no longer expects one element too many (lib/readmodel/orderinfo.ts).
  */
-export const DERIVE_VERSION = "2026-12-18-schirmer-cuts";
+export const DERIVE_VERSION = "2026-12-18-coupled-sub-position";
 
 /** An unfinished rebuild older than this is not resumed: it starts over. */
 const RESUME_MAX_AGE_MS = 24 * 3_600_000;

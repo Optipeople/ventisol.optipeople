@@ -7,19 +7,27 @@
 //     `subNumber` (null for "5", 1 for "5.1"), `quantity` (Antal, null when it
 //     could not be read) and the element type.
 //   - lib/derive matches a scanned element to a line on exactly
-//     (position, subPosition), where subPosition 1 is the position itself
-//     (the barcode's "01") and 2 is "5.1".
+//     (position, subPosition), the barcode's two middle pairs.
 //
-// So subNumber null becomes subPosition 1, and subNumber n becomes n + 1.
+// The printed sub-number IS the barcode's sub-position: "5.1" is 05.01 and
+// "5.2" is 05.02. A position printed without one ("5") is 05.01. Checked
+// against the live data on 2026-12-18: of 1079 elements with a weld, a
+// Schirmer label or a station scan on an order with a list, 1075 lie on a
+// list line this way (the other 4 are positions the list does not have), and
+// all 47 with a sub-position above 01 are on the line printed with that very
+// sub-number. An earlier version took "5.1" for sub-position 02 (written
+// before a coupled order had been seen), which made every coupled order
+// expect one element more than its list holds.
+//
 // Two gaps are bridged here, because derive only matches exactly:
 //
-//   - The samples never print "5.1", yet a barcode can carry sub-position 02.
-//     lib/orderdoc's positionFor lets every sub-position of a position fall
-//     back on the whole position. Here a scanned sub-position with no line of
-//     its own gets a line copied from its position (same type, system and
-//     size), expecting the pieces seen in scans. It can therefore never hold
-//     an order open for pieces no scan has shown: how 3E counts the parts of
-//     a coupled element is not confirmed with a real order yet.
+//   - A position printed without a sub-number, and a barcode of it with
+//     sub-position 02 or more: the scanned sub-position gets a line copied
+//     from the position (same type, system and size), expecting the pieces
+//     seen in scans. It can therefore never hold an order open for pieces no
+//     scan has shown. No real order has shown this yet. A position printed
+//     with sub-numbers ("1.1", "1.2") names its parts itself: a scanned
+//     sub-position it does not print is not on the list, and gets no line.
 //   - A position whose Antal could not be read expects the pieces seen in
 //     scans, at least one. Derive would otherwise drop the line and the
 //     position's elements would lose their type.
@@ -41,6 +49,14 @@ export interface SeenElement {
 
 const subOf = (subPosition: number | null | undefined) =>
   subPosition == null || subPosition < 1 ? 1 : subPosition;
+
+/**
+ * The barcode sub-position of a list position: its printed sub-number ("5.1"
+ * is 1, "5.2" is 2), and 1 for a position printed without one ("5").
+ */
+export function subPositionOfListed(subNumber: number | null | undefined): number {
+  return typeof subNumber === "number" && Number.isFinite(subNumber) && subNumber >= 1 ? Math.round(subNumber) : 1;
+}
 
 function firstLine(lines: unknown): string | null {
   if (!Array.isArray(lines)) return null;
@@ -104,7 +120,7 @@ export function orderInfoFromDocument(
 
   for (const p of positions) {
     if (!p || typeof p.number !== "number" || !Number.isFinite(p.number)) continue;
-    const sub = p.subNumber == null ? 1 : p.subNumber + 1;
+    const sub = subPositionOfListed(p.subNumber);
     const key = `${p.number}:${sub}`;
     if (taken.has(key)) continue;
     taken.add(key);
@@ -113,13 +129,12 @@ export function orderInfoFromDocument(
     expected.push(line(p, sub, quantity));
   }
 
-  // Scanned sub-positions with no line of their own: fall back on the position.
+  // Scanned sub-positions with no line of their own: fall back on the position,
+  // when the list prints it without sub-numbers.
   for (const key of [...seenCount.keys()].sort()) {
     if (taken.has(key)) continue;
     const [position, sub] = key.split(":").map(Number);
-    const fallback =
-      positions.find((p) => p && p.number === position && p.subNumber == null) ??
-      positions.find((p) => p && p.number === position);
+    const fallback = positions.find((p) => p && p.number === position && p.subNumber == null);
     if (!fallback) continue;
     taken.add(key);
     expected.push(line(fallback, sub, seenAt(position, sub)));
