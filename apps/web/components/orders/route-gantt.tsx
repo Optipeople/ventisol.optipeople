@@ -1,5 +1,7 @@
 // The route of one order as a Gantt: a lane per step, Arbejde / Ventetid /
-// Afvigelse, the "Nu" line while in progress and the forecast. The geometry
+// Afvigelse, the "Nu" line while in progress and the forecast. The Schirmer
+// lane shows the stretches the order's parts were cut in on a bar of waiting,
+// and prints the work time (docs/machine-data.md §4). The geometry
 // is lib/orders-view/gantt.ts; this file only draws it. A table with the same
 // numbers can be opened under it (StepsTable), so nothing is in the chart alone.
 
@@ -12,8 +14,9 @@ import {
   DataTableRow,
 } from "@optipeople/ui";
 import { TableFrame } from "@optipeople/ui/blocks";
-import { ganttLayout, type GanttTone } from "@/lib/orders-view/gantt";
-import { formatDayTime, formatDuration, formatForecast, NO_DATA } from "@/lib/reports/format";
+import { SCHIRMER_CUT_CAP_SECONDS } from "@/lib/derive";
+import { ganttLayout, type GanttBar, type GanttTone } from "@/lib/orders-view/gantt";
+import { formatCount, formatDayTime, formatDuration, formatForecast, NO_DATA } from "@/lib/reports/format";
 import type { OrderHeader, OrderStep } from "@/lib/reports/types";
 import { formatDateTime } from "@/lib/time";
 
@@ -29,6 +32,37 @@ function sourceText(step: OrderStep): string {
   if (step.source === "none") return "Ingen data endnu";
   if (step.source === "assumed") return "Antaget, ikke målt";
   return "Ikke nået endnu";
+}
+
+/**
+ * The hover text of a bar. A step drawn as stretches of work (Schirmer) says
+ * what it is made from: the labels, the work, and the waiting between.
+ */
+function barTitle(label: string, step: OrderStep, bar: GanttBar): string {
+  const period = `${formatDateTime(bar.start)} til ${bar.open ? "nu" : formatDateTime(bar.end)}`;
+  if (bar.segments) {
+    return [
+      `${label}: ${bar.segments.some((s) => s.tone === "deviation") ? "Afvigelse" : "Arbejde og ventetid"}${bar.open ? ", i gang" : ""}`,
+      period,
+      step.labels
+        ? `Første label: ${formatDayTime(step.labels.firstAt)}. Sidste label: ${formatDayTime(step.labels.lastAt)} (${formatCount(step.labels.count, "del", "dele")})`
+        : "",
+      `Arbejde: ${formatDuration(step.work.seconds)}`,
+      `Ventetid mellem delene: ${formatDuration(step.wait.seconds)}`,
+      `Målt af maskinen ud fra labeltiderne. Hver del regnes fra forrige label på maskinen, højst ${SCHIRMER_CUT_CAP_SECONDS / 60} min.`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+  return [
+    `${label}: ${TONE_LABEL[bar.tone]}${bar.open ? ", i gang" : ""}`,
+    period,
+    `Tid: ${formatDuration(step.duration.seconds)}`,
+    step.source === "machine" ? "Målt af maskinen" : "",
+    step.kind === "work" && step.wait.seconds ? `Heraf ventetid: ${formatDuration(step.wait.seconds)}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function RouteGantt({ order, steps, now }: { order: OrderHeader; steps: OrderStep[]; now: number }) {
@@ -52,17 +86,9 @@ export function RouteGantt({ order, steps, now }: { order: OrderHeader; steps: O
         {g.lanes.map((lane) => {
           const step = byStep.get(lane.step as OrderStep["step"])!;
           const bar = lane.bar;
-          const title = bar
-            ? [
-                `${lane.label}: ${TONE_LABEL[bar.tone]}${bar.open ? ", i gang" : ""}`,
-                `${formatDateTime(bar.start)} til ${bar.open ? "nu" : formatDateTime(bar.end)}`,
-                `Tid: ${formatDuration(step.duration.seconds)}`,
-                step.source === "machine" ? "Målt af maskinen" : "",
-                step.kind === "work" && step.wait.seconds ? `Heraf ventetid: ${formatDuration(step.wait.seconds)}` : "",
-              ]
-                .filter(Boolean)
-                .join("\n")
-            : `${lane.label}: ${sourceText(step)}`;
+          const title = bar ? barTitle(lane.label, step, bar) : `${lane.label}: ${sourceText(step)}`;
+          // A step drawn as stretches of work prints its work, not its whole span.
+          const figure = bar?.segments ? step.work.seconds : step.duration.seconds;
           return (
             <div key={lane.step} className="contents">
               <div
@@ -80,11 +106,21 @@ export function RouteGantt({ order, steps, now }: { order: OrderHeader; steps: O
                   />
                 ))}
                 {bar ? (
-                  <span
-                    title={title}
-                    className={`absolute top-[8px] h-[18px] rounded-[2px] border ${TONE_CLASS[bar.tone]} ${bar.open ? "border-r-0 opacity-80" : ""}`}
-                    style={{ left: `${bar.left}%`, width: `${bar.width}%` }}
-                  />
+                  <>
+                    <span
+                      title={title}
+                      className={`absolute top-[8px] h-[18px] rounded-[2px] border ${TONE_CLASS[bar.tone]} ${bar.open ? "border-r-0 opacity-80" : ""}`}
+                      style={{ left: `${bar.left}%`, width: `${bar.width}%` }}
+                    />
+                    {bar.segments?.map((seg) => (
+                      <span
+                        key={seg.start}
+                        title={title}
+                        className={`absolute top-[8px] h-[18px] rounded-[2px] border ${TONE_CLASS[seg.tone]}`}
+                        style={{ left: `${seg.left}%`, width: `${seg.width}%` }}
+                      />
+                    ))}
+                  </>
                 ) : (
                   <span className="absolute left-1 top-[8px] text-[12px] leading-[18px] text-[var(--ds-grey-medium-05)]" title={title}>
                     {sourceText(step)}
@@ -102,7 +138,7 @@ export function RouteGantt({ order, steps, now }: { order: OrderHeader; steps: O
                 )}
               </div>
               <div className="flex h-[34px] items-center justify-end tabular-nums text-[var(--ds-grey-dark-09)]">
-                {step.duration.seconds != null ? formatDuration(step.duration.seconds) : ""}
+                {figure != null ? formatDuration(figure) : ""}
               </div>
             </div>
           );

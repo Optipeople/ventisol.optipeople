@@ -385,6 +385,34 @@ describe("the order's part path", () => {
     expect((await getOrderRoute(viewer, { orderNo: 50004, now: NOW }))?.partPaths).toHaveLength(1);
   });
 
+  it("gives a measured Schirmer step its labels and the stretches its parts were cut in", async () => {
+    const before = await getOrderDetail(viewer, { orderNo: 50004, now: NOW });
+    // Not measured by the machine in core.order_steps: one piece, no labels read.
+    expect(before?.steps.every((s) => s.workSpans == null && s.labels == null)).toBe(true);
+
+    await db.withService((tx) =>
+      tx.query("update core.order_steps set source = 'machine' where order_no = 50004 and step = 'schirmer'")
+    );
+    // Another order's label one minute before 50004's first: the cut is counted back to it.
+    await insertEvents(db, [
+      { machine: "schirmer", stationNo: 901, type: "part", at: at("07:59", "2026-10-23", "+02:00"), orderNo: 50001, barcode: barcode(50001) },
+    ]);
+    const detail = await getOrderDetail(viewer, { orderNo: 50004, now: NOW });
+    const schirmer = detail?.steps.find((s) => s.step === "schirmer");
+    expect(schirmer?.labels).toEqual({
+      firstAt: at("08:00", "2026-10-23", "+02:00"),
+      lastAt: at("08:02", "2026-10-23", "+02:00"),
+      count: 2,
+    });
+    // 07:59 to 08:00 and 08:00 to 08:02 touch: one stretch of three minutes.
+    expect(schirmer?.workSpans).toEqual([
+      { startAt: at("07:59", "2026-10-23", "+02:00"), endAt: at("08:02", "2026-10-23", "+02:00") },
+    ]);
+    expect(detail?.steps.filter((s) => s.step !== "schirmer").every((s) => s.workSpans == null && s.labels == null)).toBe(true);
+    const route = await getOrderRoute(viewer, { orderNo: 50004, now: NOW });
+    expect(route?.steps.find((s) => s.step === "schirmer")?.workSpans).toHaveLength(1);
+  });
+
   it("a part still in the buffer has no exit and its time runs to now", async () => {
     const detail = await getOrderDetail(viewer, { orderNo: 50006, now: NOW });
     expect(detail?.partPaths[0]).toMatchObject({ bufferOutAt: null, bufferOpen: 1, bufferSeconds: 5 * 3600 + 8 * 60 });

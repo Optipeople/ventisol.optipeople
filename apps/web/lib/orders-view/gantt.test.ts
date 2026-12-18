@@ -61,6 +61,58 @@ describe("ganttLayout", () => {
     expect(g.axisEnd - g.axisStart).toBeGreaterThanOrEqual(H);
     expect(g.lanes[0].bar!.width).toBeGreaterThanOrEqual(0.6);
   });
+
+  it("draws a step with stretches of work as segments on a bar of waiting", () => {
+    // Schirmer: cut 06:00 to 06:05 and 09:55 to 10:00, waiting in between.
+    const M = 60_000;
+    const g = ganttLayout(
+      { status: "packed", startAt: iso(t0), packedAt: iso(t0 + 10 * H), forecastReadyAt: null },
+      [
+        step({
+          step: "schirmer",
+          source: "machine",
+          startAt: iso(t0),
+          endAt: iso(t0 + 4 * H),
+          workSpans: [
+            { startAt: iso(t0), endAt: iso(t0 + 5 * M) },
+            { startAt: iso(t0 + 4 * H - 5 * M), endAt: iso(t0 + 4 * H) },
+          ],
+        }),
+        step({ step: "assembly", startAt: iso(t0 + 4 * H), endAt: iso(t0 + 10 * H) }),
+      ],
+      t0 + 100 * H
+    );
+    const [schirmer, assembly] = g.lanes;
+    expect(schirmer.bar).toMatchObject({ left: 0, tone: "wait", start: t0, end: t0 + 4 * H });
+    expect(schirmer.bar!.width).toBeCloseTo((4 / 10.2) * 100, 5);
+    const [first, second] = schirmer.bar!.segments!;
+    expect(first).toMatchObject({ left: 0, tone: "work", start: t0, end: t0 + 5 * M });
+    expect(first.width).toBeCloseTo((5 / (10.2 * 60)) * 100, 5);
+    expect(second.left + second.width).toBeCloseTo(schirmer.bar!.left + schirmer.bar!.width, 5);
+    // A step without them is one piece, as before.
+    expect(assembly.bar).toMatchObject({ tone: "work", segments: null });
+  });
+
+  it("keeps a cut of seconds visible and marks the segments of a flagged step", () => {
+    const g = ganttLayout(
+      { status: "packed", startAt: iso(t0), packedAt: iso(t0 + 10 * H), forecastReadyAt: null },
+      [
+        step({
+          step: "schirmer",
+          startAt: iso(t0),
+          endAt: iso(t0 + 10 * H),
+          deviation: true,
+          workSpans: [{ startAt: iso(t0 + 10 * H - 7000), endAt: iso(t0 + 10 * H) }],
+        }),
+      ],
+      t0
+    );
+    const [seg] = g.lanes[0].bar!.segments!;
+    expect(seg.tone).toBe("deviation");
+    expect(seg.width).toBeGreaterThanOrEqual(0.6);
+    expect(seg.left + seg.width).toBeLessThanOrEqual(100);
+    expect(g.lanes[0].bar!.tone).toBe("wait");
+  });
 });
 
 describe("ganttTicks", () => {

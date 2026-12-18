@@ -8,6 +8,8 @@ import type { Claims, Db } from "@/lib/db";
 import {
   STEP_LABELS,
   currentLabel,
+  schirmerCuts,
+  type SchirmerLabel,
   type ElementRow,
   type OrderRow,
   type OrderStepRow,
@@ -596,6 +598,30 @@ async function namedPartPathsOn(
   return labelPartPaths(paths, orderNo, positions, types);
 }
 
+/**
+ * The Schirmer labels of one order, each with the label printed before it on
+ * the machine (any order): what the route draws the Schirmer row from. The
+ * same read as the order rebuild makes (loadOrderMachineEvents); the rule is
+ * derive's (schirmerCuts).
+ */
+async function schirmerLabelsOn(db: Db, orderNo: number): Promise<SchirmerLabel[]> {
+  const list = await db.query<{ event_at: Date | string; previous_at: Date | string | null }>(
+    `select e.event_at,
+            (select max(p.event_at) from core.machine_events p
+              where p.machine = 'schirmer' and p.event_type = 'part' and p.event_at < e.event_at) as previous_at
+       from core.machine_events e
+      where e.order_no = $1::integer and e.machine = 'schirmer' and e.event_type = 'part'
+      order by e.event_at`,
+    [orderNo]
+  );
+  return list.map((r) => ({
+    at: new Date(r.event_at).getTime(),
+    previousAt: r.previous_at ? new Date(r.previous_at).getTime() : null,
+  }));
+}
+
+const isoOf = (ms: number) => new Date(ms).toISOString();
+
 interface OrderParts {
   order: OrderHeader;
   steps: OrderStep[];
@@ -635,14 +661,25 @@ async function orderPartsOn(db: Db, ctx: ReportContext, orderNo: number, now: nu
   const notes = deviationNotes(o, raw.elements, intervals, ctx, now);
   const flagged = new Set(notes.map((n) => n.step));
 
-  const steps: OrderStep[] = raw.steps.map((s) => ({
-    ...s,
-    label: STEP_LABELS[s.step],
-    duration: duration(s.durationSeconds, s.durationWorkingSeconds, ctx.useWorking),
-    work: duration(s.workSeconds, s.workWorkingSeconds, ctx.useWorking),
-    wait: duration(s.waitSeconds, s.waitWorkingSeconds, ctx.useWorking),
-    deviation: flagged.has(s.step),
-  }));
+  // The Schirmer step in detail, when the machine measured it.
+  const labels = raw.steps.some((s) => s.step === "schirmer" && s.source === "machine")
+    ? await schirmerLabelsOn(db, orderNo)
+    : [];
+  const steps: OrderStep[] = raw.steps.map((s) => {
+    const cut = s.step === "schirmer" && s.source === "machine" && labels.length > 0;
+    return {
+      ...s,
+      label: STEP_LABELS[s.step],
+      duration: duration(s.durationSeconds, s.durationWorkingSeconds, ctx.useWorking),
+      work: duration(s.workSeconds, s.workWorkingSeconds, ctx.useWorking),
+      wait: duration(s.waitSeconds, s.waitWorkingSeconds, ctx.useWorking),
+      deviation: flagged.has(s.step),
+      workSpans: cut ? schirmerCuts(labels).map(([from, to]) => ({ startAt: isoOf(from), endAt: isoOf(to) })) : null,
+      labels: cut
+        ? { firstAt: isoOf(labels[0].at), lastAt: isoOf(labels[labels.length - 1].at), count: labels.length }
+        : null,
+    };
+  });
 
   const elements: OrderElement[] = raw.elements.map((e) => ({
     ...e,

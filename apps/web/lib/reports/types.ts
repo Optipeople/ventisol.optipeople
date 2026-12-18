@@ -544,6 +544,15 @@ export interface OrderStep extends OrderStepRow {
   wait: Duration;
   /** A deviation note points at this step: draw it as "Afvigelse". */
   deviation: boolean;
+  /**
+   * Schirmer, measured: the stretches the order's own parts were cut in,
+   * oldest first (docs/machine-data.md §4). Between them the order waits
+   * while the machine cuts other orders or stands still. Null on every other
+   * step: its bar is one piece.
+   */
+  workSpans: { startAt: Iso; endAt: Iso }[] | null;
+  /** Schirmer, measured: the labels the step is made from. Null on every other step. */
+  labels: { firstAt: Iso; lastAt: Iso; count: number } | null;
 }
 
 export interface OrderElement extends ElementRow {

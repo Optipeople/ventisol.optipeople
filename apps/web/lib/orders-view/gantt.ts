@@ -1,5 +1,7 @@
 // Geometry of the route Gantt on the order page: one lane per step, a bar from
-// the step's first to its last instant, the "Nu" marker and the forecast.
+// the step's first to its last instant, the "Nu" marker and the forecast. A
+// step that knows its stretches of work (Schirmer) gets them as segments on a
+// bar that is waiting otherwise.
 // Pure: the steps and `now` in, percentages out. Ticks are Copenhagen time.
 
 import type { StepKind, StepSource } from "@/lib/derive";
@@ -16,6 +18,12 @@ export interface GanttStepInput {
   endAt: string | null;
   isOpen: boolean;
   deviation: boolean;
+  /**
+   * The stretches of work inside the step, when it is not work from start to
+   * end (Schirmer: the cuts of the order's own parts). Null or left out: the
+   * bar is one piece.
+   */
+  workSpans?: { startAt: string; endAt: string }[] | null;
 }
 
 export interface GanttOrderInput {
@@ -25,15 +33,27 @@ export interface GanttOrderInput {
   forecastReadyAt: string | null;
 }
 
+export interface GanttSegment {
+  /** Percent of the axis from the left. */
+  left: number;
+  width: number;
+  tone: GanttTone;
+  start: number;
+  end: number;
+}
+
 export interface GanttBar {
   /** Percent of the axis from the left. */
   left: number;
   width: number;
+  /** With segments: "wait", the time between them. */
   tone: GanttTone;
   /** Still running at `now`: drawn open-ended. */
   open: boolean;
   start: number;
   end: number;
+  /** The stretches of work drawn on the bar, oldest first. Null: the bar is one piece in its tone. */
+  segments: GanttSegment[] | null;
 }
 
 export interface GanttLane {
@@ -133,12 +153,25 @@ export function ganttLayout(order: GanttOrderInput, steps: GanttStepInput[], now
     const left = pct(t.start, axisStart, span);
     const width = Math.max(MIN_WIDTH, Math.min(100 - left, pct(t.end, axisStart, span) - left));
     const tone: GanttTone = s.deviation ? "deviation" : s.kind === "wait" ? "wait" : "work";
+    const segments =
+      s.workSpans == null
+        ? null
+        : s.workSpans.flatMap((w): GanttSegment[] => {
+            const from = parse(w.startAt);
+            const to = parse(w.endAt);
+            if (from == null || to == null || to < from) return [];
+            // A cut of a minute still shows, and never runs off the axis.
+            const segWidth = Math.max(MIN_WIDTH, pct(to, axisStart, span) - pct(from, axisStart, span));
+            const segLeft = Math.min(pct(from, axisStart, span), 100 - segWidth);
+            return [{ left: segLeft, width: segWidth, tone, start: from, end: to }];
+          });
     return {
       step: s.step,
       label: s.label,
       kind: s.kind,
       source: s.source,
-      bar: { left, width, tone, open: t.open, start: t.start, end: t.end },
+      // Between the stretches of work the step waits: the bar under them is waiting.
+      bar: { left, width, tone: segments ? "wait" : tone, open: t.open, start: t.start, end: t.end, segments },
     };
   });
 
