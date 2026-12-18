@@ -507,7 +507,7 @@ midnight for a past day, and keeps `open: true`), `runningSeconds` and
 `stoppedSeconds` (null without state data), `stops` with `reason` ("Ikke
 registreret" when none was given), `category` and `planned`, `stopReasons`
 (the day per reason, longest first), the hourly `counters` with Danish labels,
-`counterTotals` and `mainCounter` (Schirmer `snit`, KMW `welded`, buffer `ud`).
+`counterTotals` and `mainCounter` (Schirmer `snit`, KMW `welds`, buffer `ud`).
 For the buffer also `buffer`: the 5-minute fill slots of the day against
 `buffer_capacity` (elements), with the peak and the average.
 

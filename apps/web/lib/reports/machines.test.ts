@@ -592,7 +592,7 @@ describe("pure pieces", () => {
   it("counterTotals picks the main counter of each machine", () => {
     const hour = (counter: string, produced: number) => ({ counter, label: counter, hourStart: at("06:00"), produced, rejected: 0 });
     expect(counterTotals([hour("ind", 4), hour("ud", 3), hour("element", 1)]).main).toBe("ud");
-    expect(counterTotals([hour("welds", 9), hour("welded", 2)]).main).toBe("welded");
+    expect(counterTotals([hour("welds", 9), hour("welded", 2)]).main).toBe("welds");
     expect(counterTotals([hour("zeta", 1), hour("alpha", 1)]).main).toBe("alpha");
     expect(counterTotals([]).main).toBeNull();
   });

@@ -113,7 +113,7 @@ As built (`orderMachine` in `lib/derive/machine.ts`, the split in `lib/derive/or
 
 `core.station_day_facts` rows for stations 901, 902, 904 per local day, same columns:
 
-- `count_through`: Schirmer parts labelled; welder frames that left the welder; buffer parts that left the buffer. A machine (not the buffer) with none of its list rows that day is counted by the day's sum of its main counter (`counter_hour`; the first of `snit`, `welded`, `welds`, `ud`, `element`, `emne`, else the first by name; `mainCounterOf`), and its time per piece is running seconds ÷ that count. This is how the old machine "KMW" (counter `emne`, no frames) gets its row.
+- `count_through`: Schirmer parts labelled; welder frames that left the welder; buffer parts that left the buffer. A machine (not the buffer) with none of its list rows that day is counted by the day's sum of its main counter (`counter_hour`; the first of `snit`, `welds`, `welded`, `ud`, `element`, `emne`, else the first by name; `mainCounterOf`), and its time per piece is running seconds ÷ that count. This is how the old machine "KMW" (counter `emne`, no frames) gets its row.
 - A station derive cannot name (not Schirmer, KMW or a buffer) has no row: none of its events are stored (§3).
 - `elements_through`: distinct element barcodes in those.
 - `time_per_piece_seconds` (median) / `mean_piece_seconds`: Schirmer: running seconds ÷ parts (one value; median = mean; null with no running data). Welder: median `total_sec`. Buffer: median minutes in buffer × 60 (this is dwell, labelled "Tid i buffer" in the UI); a part with no `buffer_minutes` counts left − entered. The working twin is the same figure (machine time). `pass_seconds_total`: Schirmer its running seconds, else the sum.

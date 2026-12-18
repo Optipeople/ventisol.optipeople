@@ -138,6 +138,13 @@ describe("topStops", () => {
   });
 });
 
+describe("mainCounter", () => {
+  it("the welder counts welds, not welded (welded reads the same as released)", () => {
+    const counters = ["welded", "welds", "released", "notarrived"].map((n) => counter(n, "06:00", 1));
+    expect(mainCounter(counters)).toBe("welds");
+  });
+});
+
 describe("hourBuckets", () => {
   it("the main counter, zero-filled over the shift hours and widened to an hour that counted", () => {
     const counters = [counter("snit", "06:00", 40), counter("snit", "07:00", 55), counter("lot", "08:00", 3), counter("snit", "15:00", 2)];

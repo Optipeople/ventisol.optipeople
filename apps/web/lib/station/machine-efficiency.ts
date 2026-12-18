@@ -22,7 +22,7 @@
 //     stoppedSeconds are those same in-shift seconds, so the widget's figures
 //     add up; running outside the shifts (overtime) shows in `states` only.
 //   - main counter: mainCounterOf over every counter the machine sent in the
-//     lookback (snit for Schirmer, welded for the welder, ud for the buffer), so
+//     lookback (snit for Schirmer, welds for the welder, ud for the buffer), so
 //     today and the earlier days count the same thing. Without any counter in
 //     the lookback, label "Produceret" and zeros.
 //   - days: the last five workdays, oldest first, today always last (shift or

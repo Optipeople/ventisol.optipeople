@@ -630,7 +630,7 @@ function clip(spans: Span[], from: number, to: number): Span[] {
 const length = (spans: Span[]) => sum(spans.map(([s, e]) => e - s));
 
 /** The counter a machine is counted and charted by, in this order of preference (docs/machine-data.md §1). */
-export const MAIN_COUNTERS = ["snit", "welded", "welds", "ud", "element", "emne"];
+export const MAIN_COUNTERS = ["snit", "welds", "welded", "ud", "element", "emne"];
 
 /** The main counter among these names: the first of MAIN_COUNTERS, else the first by name. Null with none. */
 export function mainCounterOf(names: string[]): string | null {
