@@ -91,7 +91,7 @@ Per order, from its machine events (matched on `order_no`):
 - The step runs from the start of the first cut to the last label. What is not a cut in it is waiting: `wait_seconds` of the step, and waiting in the order's totals.
 - Example, order 59070 (one door, 8 parts, 2026-12-14): labels 08:03:38, then 11:10:32, 11:12:07, 11:16:59, then 12:40:32, 12:40:39, 12:42:56, 12:43:53. Before: 4 h 40 min of Schirmer work. Now: about 10 to 15 minutes of work, the rest waiting (the test in `lib/derive/machine.test.ts` is modelled on it and gives 14.5 minutes in five stretches).
 - The previous label is read with the order's events (`loadOrderMachineEvents` in `lib/readmodel/machine-write.ts` hands each Schirmer part its `previousAt`). Derive does the rest. A caller that hands derive no `previousAt` must hand in the labels of the other orders too (`withPreviousLabels`).
-- The order page draws the Schirmer row as these stretches (dark) on a bar of waiting (light), and prints the work time. The hover names the first and last label, the work and the waiting between. `lib/reports/orders.ts` reads the labels and uses the same `schirmerCuts`, so nothing but the rule in derive decides.
+- The order page draws the Schirmer row as these stretches (dark) on a bar of waiting (light), and prints the work time and, from a minute up, the waiting beside it. The hover names the first and last label, the work and the waiting between. `lib/reports/orders.ts` reads the labels and uses the same `schirmerCuts`, so nothing but the rule in derive decides.
 - A label that arrives late and lies before another order's label does not rebuild that other order by itself (labels come in time order, so this is the first read and repairs only). The full rebuild puts it right.
 
 - A step with no events keeps today's behaviour: `none`, or `assumed` for Schirmer when the setting is set. **A measured Schirmer step replaces the assumed one.**
@@ -131,7 +131,7 @@ Status (Normal / Stod stille / Langsommere) then works through `stationStatus` a
 - Stationer and station detail: machine rows show their facts. Station detail of a machine shows a state timeline (running/stopped), stops with reasons, hourly counters and, for the buffer, fill level over the day and the longest-waiting orders/parts.
 - New page **Buffer** (`/buffer`): fill level now and over time vs `buffer_capacity`, parts over 4 h / 24 h, orders waiting longest, parts per order.
 - Oversigt: the today strip counts machine stations; steps 1 to 4 drop out of "Ingen data endnu" once measured.
-- Ordre detail and Gantt: steps 1 to 4 with real times, the Schirmer row as its stretches of work on a bar of waiting with the work time printed (§4); the part path per element (Schirmer label → weld → buffer → station).
+- Ordre detail and Gantt: steps 1 to 4 with real times, the Schirmer row as its stretches of work on a bar of waiting with the work and waiting printed (§4, and reports.md "How the route shows them"); the part path per element (Schirmer label → weld → buffer → station).
 - Ledelse: bottleneck and step times include the machine steps; stop reasons per machine for the month.
 - Exports and chat tools: the same queries, plus `machine_day`, `machine_stops`, `buffer_now`.
 

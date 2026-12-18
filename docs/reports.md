@@ -229,7 +229,13 @@ passes) and `rpt.order_documents`. Null when the order does not exist.
 - `order`: the `core.orders` row with `lead`, `work`, `wait` or `elapsed` as
   durations, `currentLabel`, delivery status and label.
 - `steps`: the seven steps (section 5) with `deviation: true` where a note
-  points at the step.
+  points at the step, and `workSpans`: the stretches of work inside the step.
+  Schirmer: the cuts of the order's parts (machine-data.md §4). Montage and
+  Pakning: the order's passes at the stations, merged where they overlap, each
+  with its stations as `label` (`stationWorkSpans` in
+  `lib/reports/route-stretches.ts`). A pass still open runs to now; a paused
+  row, a missing scan-out and a check-out are not work. Null where there is
+  none (Pakning with check-outs only).
 - `elements`: section 6, with `pathLabels` (the stations in order).
 - `intervals`: every pass with duration, wait before, the normal time for the
   station and element type, and `deviationPercent` against it. A check-out at
@@ -251,7 +257,8 @@ passes) and `rpt.order_documents`. Null when the order does not exist.
 - `documents`: section 5 of this file.
 
 **Deviation notes.** Each note has a `severity`, a `code`, a Danish `text`
-and, where it applies, step, station, barcode and seconds.
+and, where it applies, step, station, barcode, seconds and `stretch`: the
+part of the route the note is about.
 
 | Code | Severity | When |
 |---|---|---|
@@ -268,6 +275,38 @@ The headline is "Her gik det galt" with at least one problem, "Hold øje med"
 with only watch notes, and "Ingen afvigelser" with none. A pass that lies
 wholly outside the shifts has zero working time. It is not compared with the
 normal time on the working clock (`deviationPercent` null).
+
+**How the route shows them.** In "Ruten gennem fabrikken" colour says the kind
+of time only: work is dark, waiting is light. No step is drawn as one red bar.
+
+- Schirmer, Montage and Pakning are a light bar of waiting over the step's
+  span with the stretches of work (`workSpans`) dark on top. Where no waiting
+  is counted to the step between its passes (under a minute, as when Pakning
+  runs beside Montage) the passes sit on a thin line, not on a bar of waiting.
+- A note marks the stretch it is about with a red line under the bar
+  (`stretch`, cut to the step's bar):
+
+  | Code | Stretch |
+  |---|---|
+  | `long_wait` | the wait before the pass: from the end of the same element's previous pass (the step's start without one) to the start of the pass |
+  | `slow_pass`, `rework` | the pass itself (a pass still open: to the end of the step) |
+  | `missing_scan_out` | the moment of the scan-in |
+  | `packed_late`, `missing_elements` | none: the Pakning row gets the reason, no mark |
+  | `deadline_passed`, `forecast_late` | none, and no step: nothing in the route |
+
+- A row with notes has a warning mark by the step's name and one line under
+  it: the text of its first note (problems come first) and "+N flere". The
+  line is a link to that note in the "Afvigelser" section, which keeps a
+  linked note out of "Vis N mere". Hovering a marked stretch gives the same
+  reason and its times.
+- The figure of a work step that also waited at least a minute is split:
+  "25 min arbejde" and "14 t 09 min ventetid" (the step's `work` and `wait`,
+  on the chosen clock). A wait step, and a work step with no notable waiting,
+  prints its time alone.
+
+The geometry is `lib/orders-view/gantt.ts`, the row texts
+`lib/orders-view/route-notes.ts`. The steps table and the export keep
+`deviation` per step.
 
 Any role.
 
