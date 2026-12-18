@@ -21,7 +21,7 @@ import {
 import { readWeekPlanTables, splitYearWeek } from "./mdb";
 import { tables } from "./test-support";
 import { ELEMENT_TYPES, type ElementType } from "./types";
-import { bsWelds, columnLetter, infoLines, productionText, weekPlanFileName, weekPlanWorkbook } from "./workbook";
+import { bsWelds, columnLetter, infoLines, unitsWithoutSystem, productionText, weekPlanFileName, weekPlanWorkbook } from "./workbook";
 
 const facts = (firstLine: string, system: string, secondLine = "", typeNumber: string | null = null): PositionFacts => ({
   firstLine,
@@ -394,10 +394,30 @@ describe("workbook", () => {
     expect(lines.at(-1)).toBe("Ikke set i produktionen endnu: 58781, 58790");
     expect(lines.some((l) => l.startsWith("Bue/Skrå/TAG (BKS) og Spec. (Kim): elementerne på ordrens BS-liste"))).toBe(true);
     expect(lines.join("\n")).not.toContain("påklædning");
-    expect(lines.join("\n")).not.toContain("Bue/skrå fra BS-listen");
-    const odd = infoLines({ ...plan, orders: [{ ...plan.orders[0], bsUnplaced: 2 }] }, new Map(), "Dannet");
-    expect(odd).toContain("  58781 Kongerslev Trælast Aps: 2 elementer");
-    expect(odd.some((l) => l.startsWith("Bue/skrå fra BS-listen, som ikke kunne placeres i 3E-filens tal"))).toBe(true);
+    // Which source decides: the list for what is counted on the positions.
+    expect(lines.some((l) => l.startsWith("Står en ordre begge steder, bestemmer produktionslisten"))).toBe(true);
+    expect(lines.join("\n")).not.toContain("gælder 3E-filen");
+    // Every position of the fixture has a system and no order is in both sources: no warnings.
+    expect(lines.join("\n")).not.toContain("uden system");
+    expect(lines.join("\n")).not.toContain("Elementer i alt er ikke det samme");
+    // An order in both whose 3E count differs from the list's (a coupled element: one frame on the list, two in 3E).
+    const both = { ...plan.orders[0], source: "begge" as const, elements: 3, elements3e: 5 };
+    const same = { ...plan.orders[0], orderNo: 58782, source: "begge" as const, elements: 4, elements3e: 4 };
+    const differs = infoLines({ ...plan, orders: [both, same] }, new Map(), "Dannet");
+    expect(differs.some((l) => l.startsWith("Elementer i alt er ikke det samme i produktionslisten og 3E-filen"))).toBe(true);
+    expect(differs).toContain("  58781 Kongerslev Trælast Aps: listen 3, 3E-filen 5");
+    expect(differs.some((l) => l.startsWith("  58782"))).toBe(false);
+    // An order only in the 3E file with positions without a system: its types may be wrong.
+    const bare = tables();
+    bare.P_Technik = bare.P_Technik.map((t) => (t.Position === 1 ? { ...t, FSystem: null } : t));
+    const barePlan = readWeekPlanTables(bare, "Uge 48.MDB");
+    expect(unitsWithoutSystem(barePlan.orders[0])).toBe(4);
+    const warned = infoLines(barePlan, new Map(), "Dannet");
+    expect(warned.some((l) => l.startsWith("Kun i 3E-filen og med positioner uden system"))).toBe(true);
+    expect(warned).toContain("  58781 Kongerslev Trælast Aps: 4 elementer uden system");
+    // In both sources the list decides the types, so there is nothing to warn about.
+    const listed = infoLines({ ...barePlan, orders: [{ ...barePlan.orders[0], source: "begge" }] }, new Map(), "Dannet");
+    expect(listed.join("\n")).not.toContain("uden system");
     // No en or em dashes in any text (docs/portal-architecture.md).
     expect(lines.join("\n")).not.toMatch(new RegExp("[\\u2013\\u2014]"));
   });

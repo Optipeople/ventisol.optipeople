@@ -12,7 +12,7 @@ import { documentFrameType, PRODUCTION_GROUPS } from "./classify";
 import { handleWeekPlan } from "./handler";
 import { readWeekPlanTables } from "./mdb";
 import { dayLabel, proposalBasis, weekPlanProposal } from "./batches";
-import { carryBsCounts, initialsOf, mergeWeekPlans, orderFromDocument, portalWeekPlan, weekPlanFor } from "./portal";
+import { initialsOf, mergeOrder, mergeWeekPlans, orderFromDocument, portalWeekPlan, weekPlanFor } from "./portal";
 import { tables } from "./test-support";
 import type { WeekPlan } from "./types";
 import {
@@ -219,76 +219,80 @@ describe("from the production lists", () => {
     expect(orderFromDocument(apart, null, DEFAULT_ELEMENT_TYPE_RULES, 2702).gluedBars).toBe(false);
   });
 
-  it("moves the lists' bue/skrå frames in the 3E file's counts, which do not know them", () => {
-    const mdb = [
-      { type: "TS" as const, base: "TS" as const, count: 4 },
-      { type: "TD" as const, base: "TD" as const, count: 1 },
-    ];
-    expect(carryBsCounts(mdb, [{ type: "TS", base: "TS", count: 2, bs: true }])).toEqual({
-      types: [
-        { type: "TS", base: "TS", count: 2 },
-        { type: "TD", base: "TD", count: 1 },
-        { type: "TS", base: "TS", count: 2, bs: true },
-      ],
-      unplaced: 0,
-    });
-    // Never more than 3E has of the type; a type 3E does not have moves nothing, and both are counted as unplaced.
-    expect(
-      carryBsCounts(mdb, [
-        { type: "TD", base: "TD", count: 3, bs: true },
-        { type: "FK", base: "FK", count: 1, bs: true },
-      ])
-    ).toEqual({
-      types: [
-        { type: "TS", base: "TS", count: 4 },
-        { type: "TD", base: "TD", count: 1, bs: true },
-      ],
-      unplaced: 3,
-    });
-    // The same type with two bases (FD/ID as ID and as FD): the lists' base first, then the other.
-    const doors = [
-      { type: "FD/ID" as const, base: "ID" as const, count: 1 },
-      { type: "FD/ID" as const, base: "FD" as const, count: 2 },
-    ];
-    expect(carryBsCounts(doors, [{ type: "FD/ID", base: "FD", count: 3, bs: true }]).types).toEqual([
-      { type: "FD/ID", base: "FD", count: 2, bs: true },
-      { type: "FD/ID", base: "ID", count: 1, bs: true },
-    ]);
-    // Nothing to move, or 3E already says: as it is.
-    expect(carryBsCounts(mdb, [{ type: "TS", base: "TS", count: 2 }]).types).toEqual(mdb);
-    expect(carryBsCounts(mdb, undefined).types).toBe(mdb);
-    const marked = [...mdb, { type: "TS" as const, base: "TS" as const, count: 1, bs: true }];
-    expect(carryBsCounts(marked, [{ type: "TD", base: "TD", count: 1, bs: true }]).types).toBe(marked);
-
-    // Through the merge: the lists' order 58781 has two bue/skrå TS windows and påklæbet sprosse.
+  it("lets the production list decide what is counted on the positions of an order in both", () => {
+    // The list's order 58781: a double door and two bue/skrå TS windows with påklæbet sprosse. 3E's: four TS and a TD.
     const list = productionList(58781);
     const [door, windows] = list.positions;
-    const portal: WeekPlan = {
-      year: 2026,
-      week: 48,
-      fileName: null,
-      orders: [
-        orderFromDocument(
-          { order_no: 58781, header: list.header, positions: [door, { ...windows, bs: true, notes: ["Påklæbet sprosse"] }] },
-          null,
-          DEFAULT_ELEMENT_TYPE_RULES,
-          2648
-        ),
-      ],
-    };
-    const merged = mergeWeekPlans(portal, readWeekPlanTables(tables(), "Uge 48.MDB"));
-    expect(merged.orders[0]).toMatchObject({ orderNo: 58781, source: "begge", gluedBars: true });
-    expect(merged.orders[0].types).toEqual([
-      { type: "TS", base: "TS", count: 2 },
-      { type: "TD", base: "TD", count: 1 },
+    const fromList = orderFromDocument(
+      { order_no: 58781, header: list.header, positions: [door, { ...windows, bs: true, notes: ["Påklæbet sprosse"] }] },
+      null,
+      DEFAULT_ELEMENT_TYPE_RULES,
+      2648
+    );
+    const portal: WeekPlan = { year: 2026, week: 48, fileName: null, orders: [fromList] };
+    const mdb = readWeekPlanTables(tables(), "Uge 48.MDB");
+    const fromMdb = mdb.orders[0];
+    const merged = mergeWeekPlans(portal, mdb).orders[0];
+    expect(merged).toMatchObject({ orderNo: 58781, source: "begge", gluedBars: true });
+    // From the list: types with the bue/skrå mark, elements, welds, foil, unknown positions and batch lines.
+    expect(merged.types).toEqual([
+      { type: "DB SD", base: "ID", count: 1 },
       { type: "TS", base: "TS", count: 2, bs: true },
     ]);
-    expect(merged.orders[0].bsUnplaced).toBeUndefined();
-    // 3E typed the frames otherwise (a Scan type): the lists' bue/skrå frames are reported, not lost silently.
-    const scan: WeekPlan = { ...portal, orders: [{ ...portal.orders[0], types: [{ type: "T26", base: "T", count: 2, bs: true }] }] };
-    const odd = mergeWeekPlans(scan, readWeekPlanTables(tables(), "Uge 48.MDB")).orders[0];
-    expect(odd.bsUnplaced).toBe(2);
-    expect(odd.types.every((t) => !t.bs)).toBe(true);
+    expect(merged.elements).toBe(3);
+    expect(merged.welds).toBe(fromList.welds);
+    expect(merged.unknown).toEqual(fromList.unknown);
+    expect(merged.lines).toEqual(fromList.lines);
+    expect(merged.foil).toBe(fromList.foil);
+    // 3E counted 5 frames: kept for "Om udtrækket", not used.
+    expect(fromMdb.elements).toBe(5);
+    expect(merged.elements3e).toBe(5);
+    // From 3E: what the lists do not print, and its own hours.
+    expect(merged).toMatchObject({
+      amount: 21528,
+      hours: 7.9,
+      batches: [260825, 260827],
+      remark: "Kogreb knop begge sider",
+      foilApproved: true,
+      freight: fromMdb.freight,
+      freeFields: fromMdb.freeFields,
+      htm: fromMdb.htm,
+      week: 2648,
+      responsible: "fbv",
+    });
+    // The list's package info and, without a 3E remark, its notes.
+    expect(merged.packageInfo).toBe("Lavt pakket på palle");
+    expect(mergeOrder(fromList, { ...fromMdb, remark: null }).remark).toBe(fromList.remark);
+
+    // The planner's error (59079): "Topstyret" in 70 mm Industri. A 3E position without FSystem is typed TS; the list says DK.
+    const industri = orderFromDocument(
+      { order_no: 58781, header: list.header, positions: [{ ...windows, quantity: 40, system: "70 mm Industri" }] },
+      null,
+      DEFAULT_ELEMENT_TYPE_RULES,
+      2648
+    );
+    const noSystem = tables();
+    noSystem.P_Technik = noSystem.P_Technik.map((t) => ({ ...t, FSystem: null }));
+    const typedBy3e = readWeekPlanTables(noSystem, "Uge 48.MDB").orders[0];
+    expect(typedBy3e.types).toContainEqual({ type: "TS", base: "TS", count: 4 });
+    expect(mergeOrder(industri, typedBy3e).types).toEqual([{ type: "DK", base: "DK", count: 40 }]);
+
+    // A coupled bue/skrå position: one frame on the list, two in 3E. The list's one is counted, the difference kept.
+    const coupled = mergeOrder(
+      { ...fromList, types: [{ type: "DB DK", base: "DK", count: 1, bs: true }], elements: 1, welds: 3 },
+      { ...fromMdb, types: [{ type: "DK", base: "DK", count: 2 }], elements: 2, welds: 4 }
+    );
+    expect(coupled).toMatchObject({ types: [{ type: "DB DK", base: "DK", count: 1, bs: true }], elements: 1, welds: 3, elements3e: 2 });
+
+    // A list with no countable position (not parsed yet) decides nothing: 3E's figures, as for an order without a list.
+    const empty = orderFromDocument({ order_no: 58781, header: list.header, positions: [] }, null, DEFAULT_ELEMENT_TYPE_RULES, 2648);
+    const fallback = mergeOrder(empty, fromMdb);
+    expect(fallback).toMatchObject({ types: fromMdb.types, elements: 5, welds: fromMdb.welds, lines: fromMdb.lines, source: "begge" });
+    expect(fallback.elements3e).toBeUndefined();
+
+    // An order only the 3E file has is kept whole.
+    const only3e = mergeWeekPlans(portal, mdb).orders[1];
+    expect(only3e).toEqual({ ...mdb.orders[1], source: "3e" });
   });
 
   it("puts the 3E file on top of the lists", () => {
@@ -309,6 +313,8 @@ describe("from the production lists", () => {
       [58790, "3e"],
     ]);
     expect(merged.orders[1]).toMatchObject({ amount: 21528, hours: 7.9, batches: [260825, 260827], remark: "Kogreb knop begge sider" });
+    // The list's counts: a double door, two TS windows and a rail (3E has four TS and a TD).
+    expect(merged.orders[1]).toMatchObject({ elements: 4, elements3e: 5, types: portal.orders[1].types });
     // 3E has no package info: the list's is kept.
     expect(merged.orders[1].packageInfo).toBe("Lavt pakket på palle");
     expect(mergeWeekPlans(portal, null)).toBe(portal);

@@ -1,8 +1,9 @@
 // The week plan from what the portal already has: the 3E production lists of
 // the delivery week (rpt.week_plan_documents), typed by their opening
 // functions, with hours from the calculated times. The 3E database (.MDB) is
-// optional on top: it adds what the lists do not print and replaces the
-// counts with its exact ones (mergeWeekPlans). Docs: docs/ugeplan.md.
+// optional on top: it adds what the lists do not print (mergeWeekPlans). What
+// is counted on the positions is the list's whenever the order has one; 3E
+// decides it only for an order without a list. Docs: docs/ugeplan.md.
 
 import { withUser, type Claims, type Db } from "@/lib/db";
 import { classifyElementType, type ElementTypeRule } from "@/lib/orderdoc/element-types";
@@ -194,10 +195,10 @@ export function loadPortalWeekPlan(claims: Claims, year: number, week: number): 
 }
 
 /**
- * The portal's plan with the 3E database's on top. An order in both takes
- * everything 3E has (its counts are exact: frames of coupled elements, Scan
- * types, 3E's own hours) and keeps the portal's notes when 3E has no remark.
- * Orders only one of them has are kept as they are.
+ * The portal's plan with the 3E database's on top. An order in both is merged
+ * by mergeOrder: the list decides what is counted on the positions, 3E adds
+ * what the lists do not print. Orders only one of them has are kept as they
+ * are, so 3E is the whole source for an order without a list.
  */
 export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan {
   if (!mdb) return portal;
@@ -210,23 +211,7 @@ export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan
       continue;
     }
     fromMdb.delete(p.orderNo);
-    const bs = carryBsCounts(m.types, p.types);
-    orders.push({
-      ...m,
-      remark: m.remark ?? p.remark,
-      customer: m.customer || p.customer,
-      // An older 3E export without colours: the list's.
-      foil: m.foil ?? p.foil,
-      // 3E has no package info: the list's.
-      packageInfo: m.packageInfo ?? p.packageInfo ?? null,
-      gluedBars: Boolean(m.gluedBars || p.gluedBars),
-      // The 3E file does not say which frames are bue/skrå: the lists' BS positions are moved in its counts.
-      types: bs.types,
-      ...(bs.unplaced > 0 ? { bsUnplaced: bs.unplaced } : {}),
-      // An older 3E export without systems or colours: the list's.
-      lines: m.lines?.length && m.lines.some((l) => l.colour) ? m.lines : p.lines?.length ? p.lines : m.lines,
-      source: "begge",
-    });
+    orders.push(mergeOrder(p, m));
   }
   for (const m of fromMdb.values()) orders.push({ ...m, source: "3e" });
   orders.sort((a, b) => a.orderNo - b.orderNo);
@@ -234,39 +219,53 @@ export function mergeWeekPlans(portal: WeekPlan, mdb: WeekPlan | null): WeekPlan
 }
 
 /**
- * 3E's counts with the lists' bue/skrå frames marked. The 3E file does not say
- * which frames are arched or sloped (no column for it is known), the lists do
- * (the BS list). For each type the lists mark as bue/skrå, that many of 3E's
- * frames of the same type (and base, else type alone) are moved to a bue/skrå
- * entry; never more than 3E has. `unplaced` is how many of the lists' bue/skrå
- * frames found no 3E frame of their type (3E typed them otherwise: a Scan type,
- * a coupled element frame by frame); "Om udtrækket" lists them. 3E counts that
- * already carry the mark are kept as they are.
+ * One order that has both a production list (`p`) and a row in the 3E file
+ * (`m`). The list decides everything derived from its positions: the element
+ * types with their bue/skrå marks, the element count, the welds, the foil
+ * read from the colours, the positions without a known type and the batch
+ * lines. Every live list position carries a system, which a 3E position may
+ * lack (then "Topstyret" in 70 mm Industri came out as TS, not DK), and only
+ * the lists know bue/skrå. 3E adds what the lists do not print: amount,
+ * batch numbers, freight, foil approval, HTM, the free fields, the remark
+ * (free field 6), its own hours (Σ Stück × PosZeit, not made from the type
+ * counts), its week and its loose panels.
+ *
+ * The list counts a coupled element as one frame and 3E every frame, so 3E's
+ * element count is kept in `elements3e` for "Om udtrækket" to compare.
+ *
+ * A list with no countable position (not parsed yet) decides nothing: then
+ * the position figures are 3E's, as for an order without a list.
  */
-export function carryBsCounts(
-  mdbTypes: TypeCount[],
-  portalTypes: TypeCount[] | undefined
-): { types: TypeCount[]; unplaced: number } {
-  if (!portalTypes || mdbTypes.some((t) => t.bs)) return { types: mdbTypes, unplaced: 0 };
-  const result = mdbTypes.map((t) => ({ ...t }));
-  let unplaced = 0;
-  for (const bs of portalTypes.filter((t) => t.bs && t.count > 0)) {
-    let left = bs.count;
-    const candidates = [
-      ...result.filter((t) => t.type === bs.type && t.base === bs.base && !t.bs),
-      ...result.filter((t) => t.type === bs.type && t.base !== bs.base && !t.bs),
-    ];
-    for (const plain of candidates) {
-      const moved = Math.min(plain.count, left);
-      if (moved === 0) continue;
-      plain.count -= moved;
-      left -= moved;
-      const marked = result.find((t) => t.type === plain.type && t.base === plain.base && t.bs);
-      if (marked) marked.count += moved;
-      else result.push({ type: plain.type, base: plain.base, count: moved, bs: true });
-      if (left === 0) break;
-    }
-    unplaced += left;
-  }
-  return { types: result.filter((t) => t.count > 0), unplaced };
+export function mergeOrder(p: WeekPlanOrder, m: WeekPlanOrder): WeekPlanOrder {
+  const counted = p.elements > 0 ? p : m;
+  return {
+    orderNo: p.orderNo,
+    // In both, 3E's first, as before.
+    customer: m.customer || p.customer,
+    responsible: m.responsible,
+    remark: m.remark ?? p.remark,
+    // 3E has no package info: the list's.
+    packageInfo: m.packageInfo ?? p.packageInfo ?? null,
+    // "Påklæbet sprosse" in either: the list's position notes, 3E's free field 6 and position texts.
+    gluedBars: Boolean(m.gluedBars || p.gluedBars),
+    // Only 3E has these.
+    amount: m.amount,
+    foilApproved: m.foilApproved,
+    htm: m.htm,
+    freeFields: m.freeFields,
+    hours: m.hours,
+    batches: m.batches,
+    freight: m.freight,
+    week: m.week,
+    looseParts: m.looseParts,
+    // Counted on the positions: the list's.
+    types: counted.types,
+    elements: counted.elements,
+    welds: counted.welds,
+    unknown: counted.unknown,
+    foil: counted.foil ?? m.foil ?? p.foil,
+    lines: counted.lines?.length ? counted.lines : m.lines,
+    ...(counted === p ? { elements3e: m.elements } : {}),
+    source: "begge",
+  };
 }

@@ -93,6 +93,17 @@ export function bsWelds(orders: readonly WeekPlanOrder[]): number {
     .reduce((n, t) => n + t.count * WELDS_PER_TYPE[t.type], 0);
 }
 
+/**
+ * The frames of an order on positions without a system, as far as its batch
+ * lines say (the 3E file posts one line per system, colour and door or
+ * window). Without the system a 3E position is typed as before Bente's rule
+ * of 18-12-2026 (TS and TV as themselves, a fixed frame as FK), so the types
+ * of such an order may be wrong. 0 for a plan posted without lines.
+ */
+export function unitsWithoutSystem(order: Pick<WeekPlanOrder, "lines">): number {
+  return (order.lines ?? []).filter((l) => !l.system?.trim()).reduce((n, l) => n + l.units, 0);
+}
+
 /** "20-11-2026". */
 function displayDay(iso: string): string {
   const [y, m, d] = iso.split("-");
@@ -383,8 +394,10 @@ export function infoLines(plan: WeekPlan, status: Map<number, ProductionStatus>,
     "under deres type som før. TAG skrives stadig i hånden. Påklæ (Kim): x når en position har \"påklæbet sprosse\" i bemærkningen.",
     "Fra 3E-filen, når den er trukket ind: beløb (ordresum ekskl. moms), batch nr. (serienumre), fragtlinjen, folie godkendt",
     "(frit felt 2 eller 3 = ja), HTM (artikler fra leverandøren HTM, og frit felt 4, Partas), bemærkning (frit felt 6), alle frie",
-    "felter på arket Frie felter, 3E's egne timer og 3E's eksakte optælling (hver karm i koblede elementer for sig, Scan-typer).",
-    "Står en ordre begge steder, gælder 3E-filen; bue/skrå kender 3E-filen ikke, så BS-listens elementer flyttes i dens tal.",
+    "felter på arket Frie felter og 3E's egne timer.",
+    "Står en ordre begge steder, bestemmer produktionslisten alt, der tælles på positionerne: elementtyper, elementer i alt,",
+    "svejsninger, bue/skrå, folie ud fra farverne og batchforslagets linjer. 3E-filen lægger kun det til, listerne ikke har.",
+    "En ordre, der kun står i 3E-filen, tælles helt efter 3E-filen; den kender ikke bue/skrå.",
     "Fra scanningerne: Prod. og Klar til afsendt.",
     "Batchforslag: et forslag til ugens batches og rækkefølge efter Bentes regler, ud fra system, farve, døre/vinduer og",
     "svejsninger pr. position. Arket siger selv, hvad det antager.",
@@ -397,6 +410,22 @@ export function infoLines(plan: WeekPlan, status: Map<number, ProductionStatus>,
   }
   if (plan.fileName && portalOnly.length > 0) lines.push("", `Kun i produktionslisterne, ikke i 3E-filen: ${portalOnly.join(", ")}`);
   if (plan.fileName && mdbOnly.length > 0) lines.push("", `Kun i 3E-filen, ingen produktionsliste i portalen endnu: ${mdbOnly.join(", ")}`);
+  const noSystem = plan.orders.filter((o) => (o.source ?? "3e") === "3e" && unitsWithoutSystem(o) > 0);
+  if (noSystem.length > 0) {
+    lines.push(
+      "",
+      "Kun i 3E-filen og med positioner uden system: elementtyperne kan være forkerte (f.eks. Topstyret talt som TS i stedet for DK). Kontrollér typekolonnerne:"
+    );
+    for (const o of noSystem) lines.push(`  ${o.orderNo} ${o.customer}: ${unitsWithoutSystem(o)} elementer uden system`);
+  }
+  const counted = plan.orders.filter((o) => o.elements3e !== undefined && o.elements3e !== o.elements);
+  if (counted.length > 0) {
+    lines.push(
+      "",
+      "Elementer i alt er ikke det samme i produktionslisten og 3E-filen (listens tal er brugt; listen tæller et koblet element som én karm, 3E-filen hver karm for sig):"
+    );
+    for (const o of counted) lines.push(`  ${o.orderNo} ${o.customer}: listen ${o.elements}, 3E-filen ${o.elements3e}`);
+  }
   const planned = plan.year && plan.week ? (plan.year - 2000) * 100 + plan.week : null;
   const otherWeek = plan.orders.filter((o) => o.week && planned && o.week !== planned);
   if (otherWeek.length > 0) {
@@ -407,11 +436,6 @@ export function infoLines(plan: WeekPlan, status: Map<number, ProductionStatus>,
   if (unknown.length > 0) {
     lines.push("", "Positioner uden kendt elementtype (talt med i elementer i alt, ikke i typekolonnerne):");
     for (const o of unknown) for (const u of o.unknown) lines.push(`  ${o.orderNo}: ${u}`);
-  }
-  const unplaced = plan.orders.filter((o) => (o.bsUnplaced ?? 0) > 0);
-  if (unplaced.length > 0) {
-    lines.push("", "Bue/skrå fra BS-listen, som ikke kunne placeres i 3E-filens tal (3E typer dem anderledes); ret Bue/Skrå/TAG og Spec. i hånden:");
-    for (const o of unplaced) lines.push(`  ${o.orderNo} ${o.customer}: ${o.bsUnplaced} elementer`);
   }
   const unseen = plan.orders.filter((o) => !status.has(o.orderNo)).map((o) => o.orderNo);
   if (unseen.length > 0) lines.push("", `Ikke set i produktionen endnu: ${unseen.join(", ")}`);

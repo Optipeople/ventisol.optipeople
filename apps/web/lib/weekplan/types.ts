@@ -101,16 +101,17 @@ export interface WeekPlanOrder {
   /** A position's remark says "påklæbet sprosse" (glued-on glazing bars): Kim's "Påklæ" gets an x. */
   gluedBars?: boolean;
   /**
-   * Bue/skrå frames of the lists that found no frame of their type in the 3E
-   * file's counts (an order in both sources, `carryBsCounts`). Set on the
-   * server; "Om udtrækket" lists them.
+   * The 3E file's own element count (Σ Stück × frames), on an order in both
+   * sources whose list decides the counts (`mergeOrder`). The list counts a
+   * coupled element as one frame, 3E every frame, so the two can differ; "Om
+   * udtrækket" lists where they do. Set on the server, never posted.
    */
-  bsUnplaced?: number;
-  /** Frames counted by type. */
+  elements3e?: number;
+  /** Frames counted by type. The list's whenever the order has one, else 3E's. */
   types: TypeCount[];
-  /** Σ Stück × frames. */
+  /** The list: Σ Antal (one frame per position). 3E alone: Σ Stück × frames. */
   elements: number;
-  /** Σ Stück × (frames + sashes): one weld per frame and per sash. */
+  /** One weld per frame and per sash. The list: Σ Antal × (1 + fields with a sash size). 3E alone: Σ Stück × (frames + sashes). */
   welds: number;
   /** "Lev. uge" of the order as 3E has it, yyww: 2648. */
   week: number | null;
@@ -192,7 +193,6 @@ export const weekPlanOrderSchema = z.object({
   freight: text(500).nullable(),
   packageInfo: text(500).nullable().default(null),
   gluedBars: z.boolean().optional(),
-  bsUnplaced: z.number().int().min(0).optional(),
   // One entry per type and base, and one more each for the bue/skrå frames.
   types: z.array(typeCount).max(ELEMENT_TYPES.length * FRAME_BASES.length * 2),
   elements: z.number().int().min(0),

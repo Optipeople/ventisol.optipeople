@@ -33,12 +33,49 @@ all three, in one file, for one week.
 3. **The scans**, always: Prod. and Klar til afsendt.
 
 The server (`lib/weekplan/handler.ts`) builds the plan from the lists
-(`lib/weekplan/portal.ts`), puts the 3E plan on top (`mergeWeekPlans`: an
-order in both takes 3E's figures, an order in only one is kept), adds the
-production status and writes the workbook (`lib/weekplan/workbook.ts`). One
+(`lib/weekplan/portal.ts`), puts the 3E plan on top (`mergeWeekPlans`: see
+"Which source decides", an order in only one is kept), adds the production
+status and writes the workbook (`lib/weekplan/workbook.ts`). One
 `export.weekplan` audit row. Rate limit: the export limits. Role: `reports.view`.
 
+## Which source decides
+
+The production list decides, whenever the order has one (owner's decision,
+18-12-2026). `mergeOrder` in `lib/weekplan/portal.ts`:
+
+- **From the list**, everything derived from its positions: the element types
+  with their bue/skrå marks, Elementer i alt, Svejs i alt, the foil read from
+  the colours (3E's when the list shows none), the positions without a known
+  type and the batch lines of Batchforslag. Also Pakkeinfo.
+- **From 3E**, what the lists do not print: Beløb, Batch nr., Fragt, Folie
+  godkendt, HTM, the free fields, the remark (free field 6; the list's notes
+  when it is empty), the week 3E plans the order in, loose panels, and
+  Timer: 3E's own Σ Stück × PosZeit, which is not made from the type counts,
+  so it stays 3E's. Kunde and Ansv. are 3E's too, as before.
+- **Either**: Påklæ.
+
+Why: every live list position carries a system (1,395 of 1,395), a 3E
+position may lack `FSystem`, and then "Topstyret" in 70 mm Industri came out
+as TS instead of DK (59079, the planner's report). Only the lists know
+bue/skrå, and moving their frames into 3E's counts by type and number went
+wrong for a coupled position (one frame on the list, two in 3E).
+
+3E is the whole source only for an order without a list (and for one whose
+list has no countable position yet). Such an order has no bue/skrå frames,
+and a position without a system is typed as before Bente's rule (TS and TV as
+themselves, SH as DK): "Om udtrækket" names the orders that are only in the
+3E file and have positions without a system (`unitsWithoutSystem`, read from
+the batch lines the browser posts), so their type columns can be checked.
+
+The list counts a coupled element as one frame, 3E every frame. So 3E's
+element count is kept on the merged order (`elements3e`), and "Om udtrækket"
+lists the orders where it differs from the list's: order, the list's count,
+3E's count.
+
 ## Where each column comes from
+
+The table says where each source reads a column. For an order in both, see
+"Which source decides".
 
 | Column | Production list | 3E database |
 | --- | --- | --- |
@@ -56,7 +93,7 @@ production status and writes the workbook (`lib/weekplan/workbook.ts`). One
 | Svejs i alt | Σ Antal × (1 + fields with a sash size) | Σ Stück × (frames + `AnzFlg`) |
 | Fragt | none | the text of the freight position (`P_Art` 3) |
 | Pakkeinfo (Kim) | "Pakke info." in the header | none (an order in both keeps the list's) |
-| Bue/Skrå/TAG (BKS), Spec. (Kim) | the frames of the positions on the order's BS list (`bs`), see "Bue/skrå" below | none: the lists' bue/skrå frames are moved in 3E's counts (`carryBsCounts`) |
+| Bue/Skrå/TAG (BKS), Spec. (Kim) | the frames of the positions on the order's BS list (`bs`), see "Bue/skrå" below | none: an order read from the 3E file alone has no bue/skrå frames |
 | Påklæ (Kim) | "x" when a position's note says "påklæbet sprosse" (`hasGluedBars`, case does not matter; the note's wrapped lines are read as one text, `joinNoteLines`, position by position) | the same on free field 6 and the position texts; an order in both: either |
 
 **Folie** is read from the colours: a foiled profile has a two-sided colour,
@@ -102,15 +139,13 @@ the weld factor of its own type (`bsWelds`; 59046: 8 FK S x 1 = 8); the column
 has no factor of its own, so its "Antal svejsninger pr. element" cell is empty.
 
 The 3E file has no known column for it, so an order read from the file alone
-has no bue/skrå frames. For an order in both, `carryBsCounts` moves the
-lists' bue/skrå frames in 3E's counts, type by type (the lists' base first)
-and never more than 3E has of the type. Frames 3E typed otherwise (a Scan
-type, a coupled element frame by frame) are not moved; their number is
-`bsUnplaced` and "Om udtrækket" lists them, to be put in Bue/Skrå/TAG and
-Spec. by hand. Not checked against a real 3E export yet.
+has no bue/skrå frames. An order in both takes its types from the list, with
+the marks (see "Which source decides"), so nothing has to be moved in 3E's
+counts.
 
-A position without a system (an older 3E export without `FSystem`) is typed
-as before the rule: TS and TV as themselves, SH as DK.
+A 3E position without a system (an older 3E export without `FSystem`) is
+typed as before the rule: TS and TV as themselves, SH as DK. That only shows
+on an order without a list.
 
 ## Element types
 
@@ -200,14 +235,15 @@ The sheet is computed when the file is fetched, so it can still differ from
 the page when (1) lists came in between (the sync, or in fixture mode the
 sample PDFs, which are parsed in the background over the first minute or
 so: reload until the order count stops growing before comparing), or (2) a
-3E file was dropped, whose counts then win. Page and sheet both say how many
+3E file was dropped that holds orders without a list (an order with a list
+keeps the list's lines). Page and sheet both say how many
 orders, and whether a 3E file, the proposal was made from (`proposalBasis`).
 
 Its input is each order's `lines`: elements by system, profile colour and
 door or window, with their welds (one per frame and one per sash, as BKS).
 The lists give them per position (`System`, `Karmfarve`, the frame type);
 the 3E file per position (`FSystem`, `P_Werkstoffe.Farbe1`, the frame
-types). Either way a door is a frame whose type is a door (base ID, FD or
+types), used only for an order without a list. Either way a door is a frame whose type is a door (base ID, FD or
 TD: the leading opening, as the type columns count it), so a turn and tilt
 window coupled with a terrace door is a window. An order without lines falls back to its element types:
 Danline and SV & SJV types give the system, the colour is unknown, and the
