@@ -96,8 +96,8 @@ export function BatchProposalSection({
       <SectionTitle title="Batchforslag" aside={`${basis} Ret og flyt frit.`} />
       <Note>
         Arket Batchforslag i Excel-filen er det samme forslag, regnet når filen hentes. Er der kommet produktionslister til
-        siden, eller er 3E-filen trukket ind (så gælder dens optælling), kan det afvige fra forslaget her. Arket siger selv,
-        hvor mange ordrer det er lavet ud fra.
+        siden, eller er 3E-filen trukket ind (dens optælling gælder kun for ordrer uden produktionsliste), kan det afvige
+        fra forslaget her. Arket siger selv, hvor mange ordrer det er lavet ud fra.
       </Note>
       {proposal.batches.length === 0 ? (
         <EmptyState title="Intet forslag endnu.">Forslaget laves, når ugen har produktionslister.</EmptyState>
